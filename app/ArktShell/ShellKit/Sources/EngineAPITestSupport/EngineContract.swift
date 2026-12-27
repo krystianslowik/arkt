@@ -50,6 +50,7 @@ public struct EngineHarness {
   /// A page with `occurrences` copies of `EngineContract.findWord` in its text and one link, with the text
   /// `EngineContract.findLinkText`, to `link` (rules 22, 23).
   public typealias FindPage = @MainActor (_ occurrences: Int, _ link: URL) throws -> URL
+  public typealias RedirectingPage = @MainActor (_ engine: any EngineClient, _ target: URL) throws -> URL
   /// The text selected in the page of `id` (`window.getSelection().toString()`).
   public typealias SelectedText = @MainActor (_ engine: any EngineClient, _ id: TabID) async throws -> String
   /// Selects the paragraph of a `findPage` page, or with `selects` false removes the page's selection (rule 34).
@@ -109,6 +110,8 @@ public struct EngineHarness {
   public let crashTab: EngineTabAction?
   /// An extension the engine can uninstall, listed in the given windows (rule 27, #721). Nil: not applicable.
   public let removableExtension: RemovableExtension?
+  /// An address that sends the browser on to `target` (rule 28, #612). Nil: not applicable.
+  public let redirectingPage: RedirectingPage?
   /// Docks the tab's Developer Tools (rule 39, #996). Nil: not applicable.
   public let dockTools: DockTools?
 
@@ -137,6 +140,7 @@ public struct EngineHarness {
               downloads: DownloadDrivers? = nil,
               crashTab: EngineTabAction? = nil,
               removableExtension: RemovableExtension? = nil,
+              redirectingPage: RedirectingPage? = nil,
               dockTools: DockTools? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
@@ -153,6 +157,7 @@ public struct EngineHarness {
     self.downloads = downloads
     self.crashTab = crashTab
     self.removableExtension = removableExtension
+    self.redirectingPage = redirectingPage
     self.dockTools = dockTools
   }
 
@@ -217,6 +222,11 @@ public struct EngineHarness {
         let action = ExtensionAction(id: "contract-removable", name: "Contract removable")
         for window in windows { engine.setExtensionActions(engine.extensionActions(in: window) + [action], in: window) }
         return action.extensionID
+      },
+      redirectingPage: { engine, target in
+        let url = URL(string: "arkt-test://redirect.test/Redirect")!
+        try inMemory(engine).redirects[url] = target
+        return url
       },
       dockTools: { engine, id, side in try inMemory(engine).dockTools(of: id, side) }
     )
@@ -340,13 +350,19 @@ public struct EngineHarness {
 ///     `count(matching:)`. `delete(_:source:)` removes the page's visits of that day and source,
 ///     `delete(matching:listedAt:)` those the query lists, an interval without its end, and nothing else. Visits from
 ///     `listedAt` on stay: a page visited before and after it on one day is then listed at the later visit. Observers
-///     hear of both. Not applicable to an engine whose `browsingHistory` is nil; the check for letters needs
-///     `EngineImporting`.
+///     hear of both. `visited(among:)` names the pages a list still shows: a page that only redirected to another one
+///     is neither listed nor named. Not applicable to an engine whose `browsingHistory` is nil; the check for letters
+///     needs `EngineImporting`.
 ///
 /// 34. The page's selection (#568). `selectedText(of:)` is nil until text is selected in the tab's page, then that
 ///     text, and nil again once the user clears it by a click, a new document commits or the tab closes; another tab
 ///     keeps its own. A script that removes the selection is not covered: Chromium may go on reporting the old text.
 ///     Needs `findPage` and `selectText`.
+///
+/// 37. A saved back and forward list (#612). `createTab(history:in:)` opens a tab on the list's current entry with the
+///     entries before and after it as its back and forward list, nearest first; Back and Forward move in it, and
+///     `historyList(of:)` reads the same list again. A list whose index is outside it opens no tab and answers nil. Not
+///     applicable to an engine whose `restoresTabHistory` is false.
 ///
 /// 39. Docked Developer Tools (#996). `dockedTools(of:)` is nil until the tab's tools dock, then has the same view for
 ///     as long as they stay docked, on whatever side; each change is one or more `.dockedToolsChanged` of that tab and
@@ -366,7 +382,7 @@ public struct EngineHarness {
 ///     Control-Tab, the tab switcher. A key they do not use, with or without Command, the engine gives to the main menu
 ///     (a command in no menu, as Command-E, stays out of reach), and an unused F6 to `handleUnhandledKeyDown` with the
 ///     inspected tab. Not applicable to an engine whose `dockedTools` is nil.
-///     (Rules 29 to 33 and 35 to 38 belong to other open work.)
+///     (Rules 29 to 33, 35, 36 and 38 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

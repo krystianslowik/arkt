@@ -185,6 +185,22 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     return insertTab(url: url, window: window, opener: nil, origin: .client, activate: false)
   }
 
+  /// Test hook: false for an engine that cannot open a tab with a list, as Chromium until its half of #612 exists.
+  public var restoresTabHistory = true
+
+  @discardableResult
+  public func createTab(history list: TabHistoryList, in window: EngineWindowID) -> TabID? {
+    precondition(windowIDs.contains(window), "createTab(history:in:) needs a listed window, got \(window)")
+    guard restoresTabHistory, list.entries.indices.contains(list.current) else { return nil }
+    lastActiveWindow = window
+    let page = list.entries[list.current]
+    let id = insertTab(url: nil, window: window, opener: nil, origin: .client, activate: false,
+                       history: (Array(list.entries[..<list.current]),
+                                 Array(list.entries[(list.current + 1)...].reversed())))
+    if let initial = snapshots[id] { load(id, page.url, title: page.title, previous: initial) }
+    return id
+  }
+
   public func closeTab(_ id: TabID) { closeTab(id, mode: .honourUnloadHandlers) }
 
   public func closeTab(_ id: TabID, mode: CloseMode) {
@@ -199,8 +215,15 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Starts a load and commits it at once: url, loading, then (on a host change) the favicon reset. A new
   /// navigation drops the forward history; navigating to the URL the tab already shows leaves the history alone,
   /// like a reload.
+  /// Test hook: addresses that send the browser on to another one, which is the page the tab gets.
+  public var redirects: [URL: URL] = [:]
+
   public func navigate(_ id: TabID, to url: URL) {
     guard let previous = snapshots[id] else { return }
+    if let target = redirects[url] {
+      if reachesHistory(id) { pageHistory.record(url, isListed: false) }
+      return navigate(id, to: target)
+    }
     if let current = previous.url, current != url {
       history[id, default: ([], [])].back.append(HistoryEntry(url: current, title: previous.title))
       history[id, default: ([], [])].forward.removeAll()
@@ -271,7 +294,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     let copy = insertTab(url: nil, window: source.window, opener: nil, origin: .client, activate: false,
                          history: history[id] ?? ([], []))
     if let url = source.url, let initial = snapshots[copy] {
-      load(copy, url, title: source.title, previous: initial)
+      load(copy, url, title: source.title, previous: initial, isVisit: false)
     } else {
       reportHistory(copy)
     }
@@ -796,7 +819,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     return id
   }
 
-  private func load(_ id: TabID, _ url: URL, title: String?, previous: TabSnapshot) {
+  /// `isVisit` false: a copy of a loaded page, which no history lists.
+  private func load(_ id: TabID, _ url: URL, title: String?, previous: TabSnapshot, isVisit: Bool = true) {
     prepareForLoad(id)              // #576: a crashed tab recovers, HTML fullscreen ends
     endDialog(of: id)       // Chromium closes the dialog when a navigation starts
     withdrawPermission(in: id)      // and drops the site's ask
@@ -805,7 +829,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     snapshots[id]?.url = url
     if let title, !title.isEmpty { snapshots[id]?.title = title }
     snapshots[id]?.isLoading = true
-    if reachesHistory(id) { pageHistory.record(url, title: title ?? "") }
+    if isVisit, reachesHistory(id) { pageHistory.record(url, title: title ?? "") }
     hub.emit(.urlChanged(id, url))
     if !previous.isLoading { hub.emit(.loadingChanged(id, isLoading: true)) }
     if previous.url?.host() != url.host(), previous.faviconData != nil {

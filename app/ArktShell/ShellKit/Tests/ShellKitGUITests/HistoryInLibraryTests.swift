@@ -53,6 +53,7 @@ final class GatedHistory: EngineBrowsingHistory {
     if failsDeletions { throw BrowsingHistoryError.unavailable }
     try await memory.delete(matching: query, listedAt: listedAt)
   }
+  func visited(among pages: [URL]) async throws -> Set<URL> { try await memory.visited(among: pages) }
   func favicons(of pages: [URL]) async -> [URL: Data] {
     iconRequests += pages
     return await memory.favicons(of: pages)
@@ -385,7 +386,8 @@ final class HistoryInLibraryTests: XCTestCase {
     let popUp = section.sourcePopUp
     XCTAssertEqual(popUp.itemTitles, ["All history", "This Mac", "Imported"])
     XCTAssertEqual(popUp.itemArray.map { $0.badge?.stringValue }, [nil, nil, "1"])
-    XCTAssertEqual(popUp.cell?.accessibilityLabel(), "Show: All history")
+    XCTAssertEqual(popUp.cell?.accessibilityLabel(), "Show")
+    XCTAssertEqual(popUp.cell?.accessibilityValue() as? String, "All history")
     let width = popUp.frame.width
     popUp.selectItem(at: 2)
     popUp.sendAction(popUp.action, to: popUp.target)
@@ -393,7 +395,8 @@ final class HistoryInLibraryTests: XCTestCase {
     library.window?.contentView?.layoutSubtreeIfNeeded()
     XCTAssertEqual(lines, ["Today", "there"])
     XCTAssertEqual(section.resultsLabel.stringValue, "1 result")
-    XCTAssertEqual(popUp.cell?.accessibilityLabel(), "Show: Imported")
+    XCTAssertEqual(popUp.cell?.accessibilityLabel(), "Show")
+    XCTAssertEqual(popUp.cell?.accessibilityValue() as? String, "Imported")
     XCTAssertNotEqual(popUp.frame.width, width, "as wide as its choice")
     section.setSource(.local)
     await section.pendingLoad?.value
@@ -447,10 +450,13 @@ final class HistoryInLibraryTests: XCTestCase {
     section.deleteSelected()
     XCTAssertEqual(lines, ["Today", "a", "b", "Saturday", "e"])
     await settle()
+    library.window?.makeFirstResponder(section.tableView)
     section.tableView.selectAll(nil)
     section.deleteSelected()
     await settle()
     XCTAssertEqual(lines, [])
+    let editor = try XCTUnwrap(section.searchField.currentEditor(), "the empty list gives the keyboard to the search")
+    XCTAssertTrue(library.window?.firstResponder === editor)
     XCTAssertEqual(section.emptyState.titleField.stringValue, "No history yet")
     XCTAssertFalse(section.emptyState.isHidden)
   }

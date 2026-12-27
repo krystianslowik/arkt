@@ -272,6 +272,10 @@ final class EngineContractRunner {
           throw RunnerError("the action probe is not listed (--load-extension=<engine/test-extensions/action-probe>)")
         }
         return id!
+      },
+      redirectingPage: { [unowned self] _, target in
+        serial += 1
+        return server.redirect(to: target, serial: serial)
       }
     )
   }

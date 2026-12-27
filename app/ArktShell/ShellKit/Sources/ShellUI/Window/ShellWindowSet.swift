@@ -152,6 +152,19 @@ public final class ShellWindowSet {
     }
   }
 
+  /// Every address in the back and forward lists of the engine's tabs (#612), with or without a sidebar row, but for
+  /// those in private windows: what a deletion from History must reach.
+  public var openPages: Set<URL> {
+    let hidden = Set(windows.filter(\.isPrivateWindow).compactMap(\.engineWindow)
+      + littleArktWindows.filter(\.isPrivate).compactMap(\.engineWindow))
+    var pages: Set<URL> = []
+    for tab in engine.tabIDs {
+      if let window = engine.snapshot(of: tab)?.window, hidden.contains(window) { continue }
+      for entry in engine.historyList(of: tab)?.entries ?? [] { pages.insert(entry.url) }
+    }
+    return pages
+  }
+
   /// The downloads a quit or restart would stop, over all windows (#722, #928).
   public var runningDownloadCount: Int { downloads?.model.runningCount ?? 0 }
 
