@@ -348,6 +348,12 @@ public protocol EngineClient: AnyObject {
   /// panel. Default: nil.
   var siteSettings: (any EngineSiteSettings)? { get }
 
+  // MARK: Browsing history (#631, EngineBrowsingHistory.swift)
+
+  /// The profile's history; nil for an engine whose history the shell cannot read: the Library's History section then
+  /// shows its placeholder. Default: nil.
+  var browsingHistory: (any EngineBrowsingHistory)? { get }
+
   // MARK: Docked Developer Tools (#996, EngineDockedTools.swift)
 
   /// Developer Tools docked in the page's card; nil for an engine whose tools are always in their own window. Default:

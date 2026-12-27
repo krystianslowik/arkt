@@ -160,7 +160,11 @@ public struct EngineHarness {
   /// present.
   public static func inMemory() -> EngineHarness {
     EngineHarness(
-      makeEngine: { InMemoryEngine() },
+      makeEngine: {
+        let engine = InMemoryEngine()
+        engine.offersBrowsingHistory = true
+        return engine
+      },
       pageURL: { title in URL(string: "arkt-test://page/\(title)")! },
       settle: { engine, id in
         guard let engine = engine as? InMemoryEngine, let url = engine.snapshot(of: id)?.url else { return }
@@ -329,6 +333,14 @@ public struct EngineHarness {
 ///     opens no tab. An id the engine does not have changes nothing. Not applicable to an engine without
 ///     `EngineExtensions` or without the `removableExtension` driver.
 ///
+/// 28. Browsing history (#631). A page that loaded is listed by `browsingHistory` with its address and title, newest
+///     first and once a day; a page of a window whose host is private never is, nor does it change the title or the
+///     icon of a visit. Text matches the starts of words of titles and addresses. Pages of a list neither repeat nor
+///     skip a visit and add up to `count(matching:)`. `delete(_:source:)` removes the page's visits of that day and
+///     source, `delete(matching:)` those the query lists, an interval without its end, and nothing else; observers hear
+///     of both. Not applicable to an engine whose `browsingHistory`
+///     is nil.
+///
 /// 34. The page's selection (#568). `selectedText(of:)` is nil until text is selected in the tab's page, then that
 ///     text, and nil again once the user clears it by a click, a new document commits or the tab closes; another tab
 ///     keeps its own. A script that removes the selection is not covered: Chromium may go on reporting the old text.
@@ -352,7 +364,7 @@ public struct EngineHarness {
 ///     Control-Tab, the tab switcher. A key they do not use, with or without Command, the engine gives to the main menu
 ///     (a command in no menu, as Command-E, stays out of reach), and an unused F6 to `handleUnhandledKeyDown` with the
 ///     inspected tab. Not applicable to an engine whose `dockedTools` is nil.
-///     (Rules 28 to 33 and 35 to 38 belong to other open work.)
+///     (Rules 29 to 33 and 35 to 38 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

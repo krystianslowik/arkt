@@ -6,6 +6,8 @@ extension AXID {
   public enum PageInfo {
     public static let panel = "pageInfo.panel"
     public static let siteData = "pageInfo.siteData"
+    public static let autoPictureInPicture = "pageInfo.autoPictureInPicture"
+    public static let resetQuestion = "pageInfo.resetQuestion"
     public static let reset = "pageInfo.resetPermissions"
     public static let siteSettings = "pageInfo.siteSettings"
     /// The pop-up of one permission.

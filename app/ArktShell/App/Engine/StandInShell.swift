@@ -118,6 +118,7 @@ final class StandInWindowHost: NSObject, EngineWindowHosting, NSWindowDelegate {
     let cardView: NSView
     var forward: EngineCommandForwarding?
     var onCloseRequested: (@MainActor () -> Void)?
+    let isPrivate = false
 
     init(bounds: CGRect?) {
         window = NSWindow(

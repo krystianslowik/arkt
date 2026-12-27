@@ -37,7 +37,23 @@ final class FakeOnboardingServices: OnboardingServices {
     self.arcFound = arcFound
   }
 
-  func checkArc() async -> Bool { arcFound }
+  /// Keeps the Arc check going until `answerArcCheck()` (#1050); false answers at once.
+  var holdsArcCheck = false
+  private(set) var arcChecks = 0
+  private var arcCheckContinuation: CheckedContinuation<Void, Never>?
+
+  func checkArc() async -> Bool {
+    arcChecks += 1
+    if holdsArcCheck { await withCheckedContinuation { arcCheckContinuation = $0 } }
+    return arcFound
+  }
+
+  func answerArcCheck() {
+    holdsArcCheck = false
+    arcCheckContinuation?.resume()
+    arcCheckContinuation = nil
+  }
+
 
   func countArcData() -> AsyncThrowingStream<OnboardingCounts, any Error> {
     let updates = countsToSend, fails = countFails
@@ -403,10 +419,8 @@ final class OnboardingTests: XCTestCase {
     XCTAssertEqual(services.completed, 1)
     XCTAssertEqual(stub.spaceOrder, [imported], "no Space is added after an import")
     XCTAssertEqual(window.currentSpace, imported)
-    let row = try XCTUnwrap(stub.children(of: .today(imported)).first)
-    guard case .tab(_, _, let title)? = stub.node(row) else { return XCTFail("a New Tab row") }
-    XCTAssertEqual(title, "New Tab")
-    XCTAssertEqual(window.rowState(for: row), .current)
+    XCTAssertEqual(stub.children(of: .today(imported)), [], "no tab is added (#1050)")
+    XCTAssertEqual(window.firstPage?.state.rows.map(\.step), [.defaultBrowser], "the step that was skipped")
     XCTAssertTrue(window.commandBar.isVisible, "the command bar opens")
     XCTAssertFalse(window.rootView.card.isHidden)
     window.commandBar.hide()
@@ -766,9 +780,10 @@ final class OnboardingTests: XCTestCase {
     window.close()
   }
 
-  /// #469: the window has no engine window while the first run covers it (the engine window is made on the first
-  /// tab), so ending the first run is what opens the first one. Skip setup and Finish both must, exactly once.
-  func testSkipSetupOpensTheFirstEngineWindowOnce() throws {
+  /// The window has no engine window while the first run covers it: it is made on the first tab. The first run ends
+  /// without one (#1050), so the first page the user opens makes it, exactly once, after Skip setup and after Finish
+  /// (#469).
+  func testAfterSkipSetupTheFirstPageOpensTheFirstEngineWindowOnce() throws {
     let stub = StubSidebar()
     let engine = InMemoryEngine()
     let window = ShellWindowController(engine: engine, sidebar: stub)
@@ -780,13 +795,15 @@ final class OnboardingTests: XCTestCase {
     onboarding.confirmSkip = { answer in answer(true) }
     onboarding.view.onSkipSetup?()
     handOff(window)
-    XCTAssertEqual(engine.windowIDs.count, 1, "Skip setup opens the first engine window")
+    XCTAssertTrue(engine.windowIDs.isEmpty, "the first page is the app's own")
+    window.commandBar.onOpen?(try XCTUnwrap(URL(string: "https://example.com/")), .newTab)
+    XCTAssertEqual(engine.windowIDs.count, 1, "the first page the user opens makes the first engine window")
     XCTAssertEqual(engine.tabIDs.count, 1)
     window.commandBar.hide()
     window.close()
   }
 
-  func testFinishOpensTheFirstEngineWindowOnce() throws {
+  func testAfterFinishTheFirstPageOpensTheFirstEngineWindowOnce() throws {
     let stub = StubSidebar()
     let engine = InMemoryEngine()
     let window = ShellWindowController(engine: engine, sidebar: stub)
@@ -802,7 +819,9 @@ final class OnboardingTests: XCTestCase {
     }
     XCTAssertTrue(onboarding.isFinished, "the primary button walks the flow to its end")
     handOff(window)
-    XCTAssertEqual(engine.windowIDs.count, 1, "Finish opens the first engine window")
+    XCTAssertTrue(engine.windowIDs.isEmpty, "the first page is the app's own")
+    window.commandBar.onOpen?(try XCTUnwrap(URL(string: "https://example.com/")), .newTab)
+    XCTAssertEqual(engine.windowIDs.count, 1, "the first page the user opens makes the first engine window")
     XCTAssertEqual(engine.tabIDs.count, 1)
     window.commandBar.hide()
     window.close()

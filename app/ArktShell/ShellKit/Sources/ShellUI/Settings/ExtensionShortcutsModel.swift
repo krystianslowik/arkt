@@ -470,7 +470,7 @@ public final class ExtensionShortcutsModel {
     let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return groups }
     return groups.compactMap { group in
-      if group.name.localizedCaseInsensitiveContains(trimmed) { return group }
+      if SearchText.fold(group.name).contains(SearchText.fold(trimmed)) { return group }
       let entries = group.commands.enumerated().map { index, command in
         let shown = command.shortcut.map { display($0) } ?? (keys: [], spoken: "None")
         return ShortcutCatalog.Entry(title: title(of: command), actionID: ShortcutActionID(String(index)),

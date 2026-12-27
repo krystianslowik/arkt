@@ -421,6 +421,7 @@ final class RunnerWindowHost: EngineWindowHosting {
   let cardView: NSView
   var forward: EngineCommandForwarding?
   var onCloseRequested: (@MainActor () -> Void)?
+  let isPrivate = false
 
   init(index: Int) {
     let frame = NSRect(x: 80 + (index % 6) * 40, y: 80 + (index % 6) * 30, width: 720, height: 520)

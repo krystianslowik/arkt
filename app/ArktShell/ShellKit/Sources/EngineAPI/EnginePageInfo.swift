@@ -139,6 +139,17 @@ public struct SiteData: Equatable, Sendable {
   public static let none = SiteData(cookies: 0, bytes: 0)
 }
 
+/// A site setting that is on or off, and whether that is the browser's default for it (no exception for the site).
+public struct SiteSwitch: Equatable, Sendable {
+  public var isOn: Bool
+  public var isDefault: Bool
+
+  public init(isOn: Bool, isDefault: Bool) {
+    self.isOn = isOn
+    self.isDefault = isDefault
+  }
+}
+
 /// Everything the page info panel shows for one tab, as plain values.
 public struct PageInfo: Equatable, Sendable {
   public var tab: TabID
@@ -157,11 +168,17 @@ public struct PageInfo: Equatable, Sendable {
   /// The site's permissions in the engine's order: the ones it changed or used, then the common ones. Empty for a
   /// local file or an internal page.
   public var permissions: [SitePermission]
+  /// Whether a playing video of the site moves to Picture in Picture when its tab leaves the screen (#651). Nil: not
+  /// available, because the engine has no such setting or the page has no site settings; the panel then has no row for
+  /// it.
+  public var autoPictureInPicture: SiteSwitch?
 
   public init(tab: TabID, origin: String, host: String, connection: PageConnection,
-              certificate: CertificateSummary? = nil, siteData: SiteData? = nil, permissions: [SitePermission] = []) {
+              certificate: CertificateSummary? = nil, siteData: SiteData? = nil, permissions: [SitePermission] = [],
+              autoPictureInPicture: SiteSwitch? = nil) {
     self.tab = tab; self.origin = origin; self.host = host; self.connection = connection
     self.certificate = certificate; self.siteData = siteData; self.permissions = permissions
+    self.autoPictureInPicture = autoPictureInPicture
   }
 
   /// Whether the page has site settings at all (false for a local file and an internal page).
@@ -203,7 +220,11 @@ public protocol EngineSiteSettings: AnyObject {
   /// the site in that profile.
   func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String,
                      from tab: TabID)
-  /// Puts every permission of the site in the profile of `tab` back to the default: the site's own exceptions go (in
+  /// Turns Auto Picture in Picture on or off for the site in the profile of `tab` (#651). The value it already has
+  /// changes nothing and announces nothing; a change is announced as a permission's is. It needs no reload.
+  func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String, from tab: TabID)
+  /// Puts every permission of the site in the profile of `tab`, and its Auto Picture in Picture where the engine has
+  /// that, back to the default: the site's own exceptions go (in
   /// Chromium the origin-scoped ones; a broader `[*.]host` exception stays, as with its page info). Cookies and site
   /// data stay.
   func resetPermissions(forOrigin origin: String, from tab: TabID)
@@ -222,6 +243,8 @@ public protocol EngineSiteSettings: AnyObject {
 extension EngineSiteSettings {
   /// An engine whose site data count costs nothing to keep current ignores the signal.
   public func pageInfoDidOpen(tab: TabID) {}
+  /// An engine that reports `PageInfo.autoPictureInPicture` as not available has nothing to change.
+  public func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String, from tab: TabID) {}
 }
 
 extension EngineClient {

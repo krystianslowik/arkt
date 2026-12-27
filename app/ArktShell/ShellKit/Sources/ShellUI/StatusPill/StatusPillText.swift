@@ -19,7 +19,7 @@ struct StatusPillText: Equatable, Sendable {
   /// Port, path, query and fragment.
   var rest: String
 
-  /// Longest part kept before layout; the pill middle-truncates what is left. A `data:` URL can be megabytes.
+  /// Longest part kept before layout; the pill shortens what is left. A `data:` URL can be megabytes.
   static let maxCharacters = 1024
 
   init(prefix: String, host: String, rest: String) {
@@ -62,13 +62,13 @@ struct StatusPillText: Equatable, Sendable {
 
   // MARK: Parsing
 
-  private static func isScheme(_ text: Substring) -> Bool {
+  static func isScheme(_ text: Substring) -> Bool {
     guard let first = text.first, first.isASCII, first.isLetter else { return false }
     return text.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "+-.".contains($0)) }
   }
 
   /// `host:port`, with an IPv6 literal kept whole (`[::1]:8080`).
-  private static func split(hostAndPort text: Substring) -> (host: Substring, port: Substring) {
+  static func split(hostAndPort text: Substring) -> (host: Substring, port: Substring) {
     if text.hasPrefix("["), let close = text.firstIndex(of: "]") {
       let end = text.index(after: close)
       return (text[..<end], text[end...])
