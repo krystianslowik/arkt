@@ -374,9 +374,9 @@ public struct EngineHarness {
 /// 44. Developer commands (#630). The two clears take one kind of data of one site with every host under it, from the
 ///     tab's own profile or private windows only, and reload the tab unless it shows another site by then. A tab
 ///     without an http or https page is refused, with nothing removed. They need the `siteData` driver.
-///     `openNetworkInspector` opens that tab's tools, in a window of their own where docking is refused, and leaves open
-///     ones as and where they are; a closed tab opens nothing. That needs `dockedTools`, and which panel is shown is
-///     for a check by hand. Not applicable to an engine whose `developerCommands` is nil.
+///     `openNetworkInspector` opens that tab's tools, in a window of their own where docking is refused, and leaves
+///     open ones as and where they are; a closed tab opens nothing. That needs `dockedTools`, and which panel is shown
+///     is for a check by hand. Not applicable to an engine whose `developerCommands` is nil.
 ///     (Rules 29 to 33, 35 to 38 and 40 to 43 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
