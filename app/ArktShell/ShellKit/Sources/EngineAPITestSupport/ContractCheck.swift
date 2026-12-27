@@ -44,6 +44,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case uninstallRemovesTheExtensionFromEveryWindow
   // Rule 28 (#631)
   case loadedPagesAreListedNewestFirst, privatePagesNeverReachTheHistory, deletingTakesOnlyWhatWasNamed
+  case deletingLeavesWhatCameAfterTheList, titlesAreFoundByPlainLetters
   case aRedirectIsNeitherListedNorNamed
   // Rule 34 (#568)
   case selectionIsReported
@@ -108,7 +109,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
          .permissionChangeRaisesTheReloadInfobarOnce: 26
     case .uninstallRemovesTheExtensionFromEveryWindow: 27
     case .loadedPagesAreListedNewestFirst, .privatePagesNeverReachTheHistory, .deletingTakesOnlyWhatWasNamed,
-      .aRedirectIsNeitherListedNorNamed: 28
+         .deletingLeavesWhatCameAfterTheList, .titlesAreFoundByPlainLetters,
+         .aRedirectIsNeitherListedNorNamed: 28
     case .selectionIsReported: 34
     case .aTabOpensWithItsSavedList, .aListWithoutACurrentEntryOpensNoTab: 37
     case .dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab: 39
@@ -188,6 +190,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .loadedPagesAreListedNewestFirst: try await EngineContract.loadedPagesAreListedNewestFirst(h)
     case .privatePagesNeverReachTheHistory: try await EngineContract.privatePagesNeverReachTheHistory(h)
     case .deletingTakesOnlyWhatWasNamed: try await EngineContract.deletingTakesOnlyWhatWasNamed(h)
+    case .deletingLeavesWhatCameAfterTheList: try await EngineContract.deletingLeavesWhatCameAfterTheList(h)
+    case .titlesAreFoundByPlainLetters: try await EngineContract.titlesAreFoundByPlainLetters(h)
     case .aRedirectIsNeitherListedNorNamed: try await EngineContract.aRedirectIsNeitherListedNorNamed(h)
     case .selectionIsReported: try await EngineContract.selectionIsReported(h)
     case .aTabOpensWithItsSavedList: try await EngineContract.aTabOpensWithItsSavedList(h)
