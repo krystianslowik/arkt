@@ -250,6 +250,33 @@ struct InMemoryBrowsingHistoryTests {
     #expect(await engine.pageHistory.favicons(of: [page]).isEmpty)
   }
 
+  /// The title and icon that come after the load go where the visit went, and a private window has no history in any
+  /// profile. A profile made again under its old id starts empty.
+  @Test func aProfileKeepsItsVisitsToItself() async throws {
+    let engine = InMemoryEngine()
+    engine.offersBrowsingHistory = true
+    let work = EngineProfileID("work"), page = try #require(URL(string: "https://a.example/"))
+    #expect(await engine.openProfile(work))
+    let window = try #require(engine.createWindow(host: StubWindowHost(), profile: work))
+    engine.finishLoad(engine.createTab(url: page, in: window), title: "Mail", favicon: Data([1]))
+    let host = StubWindowHost()
+    host.isPrivate = true
+    let hidden = try #require(engine.createWindow(host: host, profile: work))
+    engine.finishLoad(engine.createTab(url: page, in: hidden), title: "Inbox of someone")
+
+    let history = try #require(engine.browsingHistory(of: work))
+    #expect(try await history.visits(matching: .init(), after: nil, limit: 9).visits.map(\.title) == ["Mail"])
+    #expect(await history.favicons(of: [page]) == [page: Data([1])])
+    #expect(try await engine.pageHistory.count(matching: .init()) == 0)
+    #expect(await engine.pageHistory.favicons(of: [page]).isEmpty)
+
+    engine.closeWindow(window)
+    engine.closeWindow(hidden)
+    #expect(await engine.deleteProfile(work))
+    #expect(await engine.openProfile(work))
+    #expect(try await engine.browsingHistory(of: work)?.count(matching: .init()) == 0)
+  }
+
   @Test func importedVisitsAreListedOnce() async throws {
     let engine = InMemoryEngine()
     let batch = [EngineImportContract.historyEntry("https://a.example/", title: "A")]

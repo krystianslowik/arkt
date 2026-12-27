@@ -34,11 +34,6 @@ public final class BrowsingDataClearers {
     return clearer
   }
 
-  /// The engine profile that holds the data of `profile`: Default for one the engine does not keep apart.
-  public func owner(of profile: EngineProfileID) -> EngineProfileID {
-    engine.dataClearing(of: profile) == nil ? .default : profile
-  }
-
   /// For the launch, before any tab is restored: when a quit or a crash cut a clearing off, `forget` gets it, so what
   /// the app itself kept of it goes too. How far the engine came is not known; it is not started again. `forget`
   /// returns whether that is saved: if not, the next launch tries again.
@@ -55,8 +50,7 @@ extension HistorySectionController {
   public func clearBrowsingData(with clearers: BrowsingDataClearers) {
     guard clearers.clearer() != nil else { return }
     clearBrowsingData = { window, profile in
-      let id = profile.map { EngineProfileID($0.id) } ?? .default
-      clearers.clearer(of: id)?.showSheet(on: window, profileName: profile?.name)
+      clearers.clearer(of: profile?.id ?? .default)?.showSheet(on: window, profileName: profile?.name)
     }
   }
 }

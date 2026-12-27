@@ -176,7 +176,7 @@ import Testing
     let keeper = world.keeper()
     let (engineHistory, days) = history()
     keeper.follow(engineHistory)
-    keeper.openPages = { [Self.page("a"), Self.page("today")] }
+    keeper.openPages = { _ in [Self.page("a"), Self.page("today")] }
     let library = ListForgettingHistory(engineHistory, keeper: keeper)
     let day = try #require(engineHistory.calendar.dateInterval(of: .day, for: days[1]))
     try await library.delete(matching: BrowsingHistoryQuery(interval: day), listedAt: nil)
@@ -292,7 +292,7 @@ import Testing
     #expect(keeper.flushBlocking(atMost: nil))
     #expect(world.store.lists.isEmpty)
     for _ in 0..<100 { await Task.yield() }
-    #expect(keeper.addresses.isEmpty, "and none comes back from the open tab")
+    #expect(keeper.addresses().isEmpty, "and none comes back from the open tab")
   }
 
   @Test(arguments: [true, false])
@@ -306,7 +306,7 @@ import Testing
     await eventually { clearing.isWaiting }
     clearing.end()
     await eventually { clearing.clearers.clearer()?.isClearing == false }
-    #expect(keeper.addresses == [Self.page("a"), Self.page("b")])
+    #expect(keeper.addresses() == [Self.page("a"), Self.page("b")])
     #expect(!keeper.needsFlush)
   }
 
@@ -344,30 +344,31 @@ import Testing
     await eventually { clearing.clearers.clearer()?.isClearing == false }
   }
 
-  /// "own" has its data apart in the engine, "shared" is one the engine keeps in Default, as all are today.
-  @Test(arguments: ["own", "default"])
-  func onlyTheListsOfTheClearedProfileGo(_ profile: String) async throws {
+  /// With an engine that offers profiles each has its own lists; without, as today, all their pages are in Default.
+  @Test(arguments: [("work", true, ["default"]), ("default", true, ["work"]), ("default", false, [])]
+        as [(String, Bool, Set<String>)])
+  func onlyTheListsOfTheClearedProfileGo(_ profile: String, offersProfiles: Bool, left: Set<String>) async throws {
     let world = World(), id = EngineProfileID(profile)
     var nodes: [String: NodeID] = [:]
-    for name in ["default", "own", "shared"] {
+    for name in ["default", "work"] {
       let space = world.sidebar.addSpace(title: name, profile: name)
       nodes[name] = try world.sidebar.addTab(url: Self.page(name), title: name, in: .today(space))
     }
     var lists: [NodeID: SavedTabHistory] = [:]
     for (name, node) in nodes { lists[node] = try saved([name, "\(name)-2"], at: 0) }
-    let clearing = Clearing(of: EngineProfileID("own"))
-    if profile == "default" { clearing.data.beforeAnswer = nil }
-    let keeper = world.keeper(lists)
+    let stored = lists
+    world.store.state.withLock { $0.lists = stored }
+    let clearing = Clearing(of: id), engine = clearing.engine
+    engine.offersProfiles = offersProfiles
+    let keeper = world.keeper(stored)
+    keeper.owner = { engine.dataProfile(of: EngineProfileID($0)).rawValue }
     keeper.follow(clearing.clearers, atMost: nil)
     clearing.start([.history], of: id)
-    if profile == "own" {
-      await eventually { clearing.isWaiting }
-      clearing.end()
-    }
+    await eventually { clearing.isWaiting }
+    clearing.end()
     await eventually { clearing.clearers.clearer(of: id)?.isClearing == false }
     #expect(keeper.flushBlocking(atMost: nil))
-    let left = Set(nodes.filter { keeper.savedList(of: $0.value, openingAt: Self.page($0.key)) != nil }.keys)
-    #expect(left == (profile == "own" ? ["default", "shared"] : ["own"]))
+    #expect(Set(nodes.filter { world.store.lists[$0.value] != nil }.keys) == left)
   }
 
   /// The history answers from before a deletion, and the answer comes after it: it names the page that is gone.
@@ -435,12 +436,64 @@ import Testing
     func visit(_ day: Int) -> BrowsingVisit { BrowsingVisit(url: Self.page("both"), title: "", visited: days[day]) }
 
     try await library.delete([visit(1)], source: .all)
-    #expect(keeper.addresses.contains(Self.page("both")), "the visit of the other day is left")
+    #expect(keeper.addresses().contains(Self.page("both")), "the visit of the other day is left")
     try await library.delete([visit(0)], source: .all)
-    #expect(keeper.addresses == [Self.page("a"), Self.page("today")])
+    #expect(keeper.addresses() == [Self.page("a"), Self.page("today")])
   }
 
   /// "today" was also a redirect the day before, which the Library does not show, and "hop" was never anything else.
+  /// The sidebar can have profiles the engine does not: their pages are in Default's history, so what is deleted there
+  /// leaves their lists too (#101).
+  @Test func aDeletionReachesTheProfilesTheEngineKeepsInDefault() async throws {
+    let world = World()
+    let space = world.sidebar.addSpace(title: "Office", profile: "office")
+    let node = try world.sidebar.addTab(url: Self.page("a"), title: "a", in: .today(space))
+    let keeper = world.keeper()
+    keeper.owner = { _ in Profile.defaultID }               // `EngineClient.dataProfile(of:)` with one profile
+    let memory = MemoryBrowsingHistory()
+    for name in ["a", "b", "c"] { memory.record(Self.page(name)) }
+    keeper.follow(memory)
+    keeper.listChanged(list(["a", "b", "c"], at: 0), of: node)
+    try await ListForgettingHistory(memory, keeper: keeper)
+      .delete(matching: BrowsingHistoryQuery(text: "b"), listedAt: nil)
+    #expect(keeper.addresses() == [Self.page("a"), Self.page("c")])
+    keeper.listChanged(list(["a", "b", "c"], at: 1), of: node)
+    #expect(keeper.addresses() == [Self.page("a"), Self.page("c")], "an open tab does not bring it back")
+    memory.record(Self.page("b"))
+    await eventually { keeper.addresses().contains(Self.page("b")) }
+    keeper.forgetLists(changedSince: nil)
+    #expect(keeper.savedList(of: node, openingAt: Self.page("a")) == nil)
+  }
+
+  /// Two profiles visited the same page: deleted in one, it stays in the other's lists (#101).
+  @Test func aDeletionTakesOnlyTheListsOfItsProfile() async throws {
+    let world = World()
+    let office = try world.sidebar.addProfile(name: "Office")
+    let space = world.sidebar.addSpace(title: "Office", profile: office)
+    let mine = try world.tab("a")
+    let theirs = try world.sidebar.addTab(url: Self.page("a"), title: "a", in: .today(space))
+    let keeper = world.keeper()
+    let (own, other) = (MemoryBrowsingHistory(), MemoryBrowsingHistory())
+    for history in [own, other] { for name in ["a", "b", "c"] { history.record(Self.page(name)) } }
+    keeper.follow(own)
+    for node in [mine, theirs] { keeper.listChanged(list(["a", "b", "c"], at: 0), of: node) }
+    let library = ListForgettingHistory(other, keeper: keeper, profile: office)
+    try await library.delete(matching: BrowsingHistoryQuery(text: "b"), listedAt: nil)
+    #expect(keeper.addresses(of: office) == [Self.page("a"), Self.page("c")])
+    #expect(keeper.addresses() == [Self.page("a"), Self.page("b"), Self.page("c")])
+
+    keeper.listChanged(list(["a", "b", "c"], at: 1), of: mine)
+    keeper.listChanged(list(["a", "b", "c"], at: 0), of: theirs)
+    #expect(keeper.addresses(of: office) == [Self.page("a"), Self.page("c")], "an open tab does not bring it back")
+    other.record(Self.page("b"))
+    await eventually { keeper.addresses(of: office).contains(Self.page("b")) }
+
+    keeper.forgetLists(of: office, changedSince: nil)
+    #expect(keeper.savedList(of: mine, openingAt: Self.page("b")) != nil)
+    #expect(keeper.flushBlocking(atMost: nil))
+    #expect(names(world.store.lists[mine]) == ["a", "b", "c"])
+  }
+
   @Test func aRedirectKeepsNoDeletedPageAndNoOtherPageGoes() async throws {
     let world = World()
     let node = try world.tab("a")
@@ -450,7 +503,7 @@ import Testing
     let library = ListForgettingHistory(engineHistory, keeper: keeper)
     let visit = BrowsingVisit(url: Self.page("today"), title: "", visited: days[1])
     try await library.delete([visit], source: .all)
-    #expect(keeper.addresses == [Self.page("a"), Self.page("hop")])
+    #expect(keeper.addresses() == [Self.page("a"), Self.page("hop")])
   }
 
   @Test func aDayDeletedInTheLibraryTakesItsPagesFromTheLists() async throws {
@@ -461,7 +514,7 @@ import Testing
     let library = ListForgettingHistory(engineHistory, keeper: keeper)
     let day = try #require(engineHistory.calendar.dateInterval(of: .day, for: days[1]))
     try await library.delete(matching: BrowsingHistoryQuery(interval: day), listedAt: nil)
-    #expect(keeper.addresses == [Self.page("a"), Self.page("both")])
+    #expect(keeper.addresses() == [Self.page("a"), Self.page("both")])
   }
 
   @Test func aDeletionThatFailsLeavesTheLists() async throws {
@@ -473,7 +526,7 @@ import Testing
     let library = ListForgettingHistory(engineHistory, keeper: keeper)
     let visit = BrowsingVisit(url: Self.page("today"), title: "", visited: days[1])
     await #expect(throws: BrowsingHistoryError.unavailable) { try await library.delete([visit], source: .all) }
-    #expect(keeper.addresses.contains(Self.page("today")))
+    #expect(keeper.addresses().contains(Self.page("today")))
     #expect(!keeper.needsFlush)
   }
 
@@ -487,7 +540,7 @@ import Testing
     await #expect(throws: BrowsingHistoryError.unavailable) {
       try await library.delete(matching: BrowsingHistoryQuery(), listedAt: nil)
     }
-    #expect(keeper.addresses == [Self.page("a"), Self.page("both")])
+    #expect(keeper.addresses() == [Self.page("a"), Self.page("both")])
   }
 
   private func saved(_ names: [String], at current: Int) throws -> SavedTabHistory {

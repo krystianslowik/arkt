@@ -118,7 +118,7 @@ public enum BrowsingHistoryError: Error, Equatable {
   case unavailable
 }
 
-/// The history of the normal profile (contract rule 28). A page of a window whose host is private
+/// The history of one normal profile (contract rules 28 and 42). A page of a window whose host is private
 /// (`EngineWindowHosting.isPrivate`) is never written to it. An engine may drop old visits: Chromium keeps 90 days.
 @MainActor
 public protocol EngineBrowsingHistory: AnyObject {

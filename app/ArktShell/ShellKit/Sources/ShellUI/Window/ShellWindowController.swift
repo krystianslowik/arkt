@@ -586,9 +586,9 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   /// GS-025, BH-165: Cmd-click or middle-click on Back / Forward opens that history entry in a new background Today
   /// tab in the current Space without changing the active tab (#81).
-  func openHistoryEntryInBackgroundTab(_ entry: HistoryEntry) {
+  func openHistoryEntryInBackgroundTab(_ entry: HistoryEntry, in space: SpaceID? = nil) {
     if isPrivateWindow { return openPrivatelyInBackground(entry.url) }      // #1203: never a row on the shared sidebar
-    guard let space = sidebarController.currentSpace ?? createSpace() else { return }
+    guard let space = space ?? sidebarController.currentSpace ?? createSpace() else { return }
     let title = entry.title.isEmpty ? HostDisplay.savedTitle(for: entry.url) : entry.title
     do {
       _ = try sidebar.addTab(url: entry.url, title: title, in: .today(space))
@@ -779,14 +779,14 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// Cmd-T: new Today tab in the current Space (BH-100). Cmd-L: navigate the current tab (BH-101), as the address bar
   /// does (#784). A blank or incognito window opens it in a private page instead, never a row on the shared sidebar
   /// (#559). `isSearch`: `url` is a web search, not an address; only a navigation can say so, a new tab cannot (#819).
-  func open(_ url: URL, inNewTab: Bool, isSearch: Bool = false) {
+  func open(_ url: URL, inNewTab: Bool, isSearch: Bool = false, in space: SpaceID? = nil) {
     if isPrivateWindow {
       openPrivately(url, inNewPage: inNewTab, fromAddressBar: !inNewTab, isSearch: isSearch)
       return
     }
     if inNewTab || currentTab == nil {
       // Cmd-T with no Space creates the Space first, then the tab (decision 3) [I].
-      guard let space = sidebarController.currentSpace ?? createSpace() else { return }
+      guard let space = space ?? sidebarController.currentSpace ?? createSpace() else { return }
       do {
         // New Today tabs go on top (BH-079, decision on #293).
         let node = try sidebar.addTab(url: url, title: HostDisplay.savedTitle(for: url), in: .today(space), at: 0)

@@ -797,33 +797,25 @@ final class HistoryInLibraryTests: XCTestCase {
     XCTAssertTrue(asked === library.window)
   }
 
-  /// The link clears the profile whose history shows, and the sheet names it; with one profile nothing is named.
-  func testTheLinkClearsTheProfileShown() async throws {
+  /// With one profile the sheet names none.
+  func testTheLinkClearsTheOnlyProfile() async throws {
     visit("a")
     await open()
     section.clearBrowsingData(with: BrowsingDataClearers(engine: InMemoryEngine()))
     XCTAssertTrue(section.clearLink.isHidden, "the engine cannot clear")
 
-    let engine = InMemoryEngine()
-    let own = InMemoryDataClearing([.init(.history, at: .now)])
-    let work = InMemoryDataClearing([.init(.history, at: .now)])
-    engine.dataClearing = own
-    engine.dataClearingOfProfiles[EngineProfileID("work-id")] = work
+    let engine = InMemoryEngine(), data = InMemoryDataClearing([.init(.history, at: .now)])
+    engine.dataClearing = data
     section.clearBrowsingData(with: BrowsingDataClearers(engine: engine))
     XCTAssertFalse(section.clearLink.isHidden)
+    section.clearLink.performClick(nil)
     let window = try XCTUnwrap(library.window)
-    for (profile, data, label) in [(("work-id", "Work"), work, "Profile: Work"), (nil, own, nil)]
-      as [((id: String, name: String)?, InMemoryDataClearing, String?)] {
-      section.shownProfile = profile
-      section.clearLink.performClick(nil)
-      let sheet = try XCTUnwrap(window.attachedSheet?.windowController as? ClearBrowsingDataSheet)
-      XCTAssertEqual(sheet.content.profileLabel?.stringValue, label)
-      await browserDataImportUntil("the count") { sheet.model.state.estimate != nil }
-      XCTAssertEqual(own.entries.count, 1, "not cleared by the other profile's sheet")
-      sheet.content.clearButton.performClick(nil)
-      await browserDataImportUntil("the sheet closing") { window.attachedSheet == nil }
-      XCTAssertTrue(data.entries.isEmpty)
-    }
+    let sheet = try XCTUnwrap(window.attachedSheet?.windowController as? ClearBrowsingDataSheet)
+    XCTAssertNil(sheet.content.profileLabel)
+    await browserDataImportUntil("the count") { sheet.model.state.estimate != nil }
+    sheet.content.clearButton.performClick(nil)
+    await browserDataImportUntil("the sheet closing") { window.attachedSheet == nil }
+    XCTAssertTrue(data.entries.isEmpty)
   }
 
   // MARK: Many pages

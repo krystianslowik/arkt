@@ -348,6 +348,11 @@ public struct EngineHarness {
 ///     applicable while `offersProfiles` is false. An engine that offers profiles names the profile of the page that
 ///     started a download in `DownloadItem.profile` (needs the `startIn` download driver): Settings does not delete a
 ///     profile with a running one.
+/// 42. Each profile's own history (#101, #631). `browsingHistory(of:)` is the object of `browsingHistory` for Default.
+///     For another profile it is nil until that is open and once it is deleted, and one object in between, whether or
+///     not it has a window; asking opens nothing. Rule 28 holds for each: a page is listed only in the history of its
+///     window's profile, and deleting there leaves the others. Not applicable while `offersProfiles` is false or
+///     `browsingHistory` is nil. (The other objects of a profile join this rule later.)
 ///
 /// 28. Browsing history (#631). A page that loaded is listed by `browsingHistory` with its address and title, newest
 ///     first and once a day; a page of a window whose host is private never is, nor does it change the title or the

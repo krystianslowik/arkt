@@ -39,8 +39,8 @@ final class AppSession {
   let settingsStore: SettingsStore
   /// The engine, for the import's writes (`EngineImporting`) next to what `windows` does with it.
   private let engine: any EngineClient
-  /// The pages the command bar's History group searches; nil for an engine without a history to read (#631).
-  private lazy var historySuggestions = engine.browsingHistory.map { HistorySuggestions(history: $0) }
+  /// The pages the command bar's History group searches, by profile; nil for an engine without a history (#631).
+  private lazy var historySuggestions = ProfileHistorySuggestions(engine: engine)
   /// The tabs' back and forward lists (#612); nil for an engine that cannot restore them, or without their file.
   private let tabHistories: TabHistoryKeeper?
   /// Clears browsing data, per profile (#637).
@@ -122,7 +122,8 @@ final class AppSession {
     // BH-196: the one-off Copy URL tip remembers what it showed (#404).
     windows.copyLinkEducation = CopyLinkEducation(defaults: AppEnvironment.userDefaults)
     self.windows = windows
-    tabHistories?.openPages = { [weak windows] in windows?.openPages ?? [] }                    // #612
+    tabHistories?.owner = { [engine] in engine.dataProfile(of: EngineProfileID($0)).rawValue }   // #101
+    tabHistories?.openPages = { [weak windows] in windows?.openPages(of: EngineProfileID($0)) ?? [] }   // #612
     if let history = engine.browsingHistory { tabHistories?.follow(history) }
     let browsingDataClearers = BrowsingDataClearers(
       engine: engine, note: RunningClearingNote(defaults: AppEnvironment.userDefaults))
@@ -297,9 +298,7 @@ final class AppSession {
     window.opensLittleArktOnOptionCommandClick = { [weak self] in                                // #356, BH-132
       self?.settings.opensLittleArktOnOptionCommandClick ?? true
     }
-    if let historySuggestions {                                                                 // #993, #631
-      window.commandBar.historyProvider = { historySuggestions.current() }
-    }
+    if let historySuggestions { window.suggestHistory(from: historySuggestions) }              // #993, #631
     guard let writer = faviconWriter else { return }
     let load = writer.loadStored(Set(source.sidebar.nodes.keys))
     Task { [weak window] in
@@ -446,13 +445,14 @@ final class AppSession {
     guard let history = engine.browsingHistory else { return nil }
     let section = HistorySectionController(
       history: tabHistories.map { ListForgettingHistory(history, keeper: $0) } ?? history)
-    section.onOpen = { [weak self] visit, inBackground in
+    section.profiles = profiles.forHistory(lists: tabHistories)                        // #101
+    section.onOpen = { [weak self, weak section] visit, inBackground in
       guard let self else { return }
-      if inBackground, let window = self.windows.primaryRegular {
-        window.openInBackgroundTab(visit.url, title: visit.title)
-      } else {
-        self.openInBrowserTab(visit.url)
-      }
+      let open = self.windows.primaryRegular
+      let window = open ?? self.windows.openWindow(opensFirstTab: false)
+      let isBehind = inBackground && open != nil                 // a new window shows its page
+      if !isBehind { window.showWindow(nil) }
+      window.openFromHistory(visit.url, title: visit.title, of: section?.shownProfile?.id, inBackground: isBehind)
     }
     section.clearBrowsingData(with: browsingDataClearers)
     return section
