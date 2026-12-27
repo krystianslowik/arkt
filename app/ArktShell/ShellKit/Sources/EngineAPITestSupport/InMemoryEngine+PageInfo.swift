@@ -188,10 +188,9 @@ extension InMemoryEngine: EngineSiteSettings {
     if pausedPermissions[origin]?.isEmpty == true { pausedPermissions[origin] = nil }
   }
 
-  /// Test hook: the site's question was left unanswered too often, so the engine blocks it for a week. Does nothing
-  /// for a permission that is not at Ask, which no site can ask for.
+  /// Test hook: the site's question was left unanswered too often, so the engine blocks it for a week. It
+  /// shows only while the setting is Ask.
   public func pausePermission(_ kind: SitePermissionKind, forOrigin origin: String) {
-    guard permission(kind, origin: origin).setting == .ask else { return }
     pausedPermissions[origin, default: []].insert(kind)
     announce(origin)
   }
