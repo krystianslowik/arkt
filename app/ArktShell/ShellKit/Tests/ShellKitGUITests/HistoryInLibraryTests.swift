@@ -699,10 +699,39 @@ final class HistoryInLibraryTests: XCTestCase {
     await open()
     XCTAssertTrue(section.clearLink.isHidden)
     var asked: NSWindow?
-    section.clearBrowsingData = { asked = $0 }
+    section.clearBrowsingData = { window, _ in asked = window }
     XCTAssertFalse(section.clearLink.isHidden)
     section.clearLink.performClick(nil)
     XCTAssertTrue(asked === library.window)
+  }
+
+  /// The link clears the profile whose history shows, and the sheet names it; with one profile nothing is named.
+  func testTheLinkClearsTheProfileShown() async throws {
+    visit("a")
+    await open()
+    section.clearBrowsingData(with: BrowsingDataClearers(engine: InMemoryEngine()))
+    XCTAssertTrue(section.clearLink.isHidden, "the engine cannot clear")
+
+    let engine = InMemoryEngine()
+    let own = InMemoryDataClearing([.init(.history, at: .now)])
+    let work = InMemoryDataClearing([.init(.history, at: .now)])
+    engine.dataClearing = own
+    engine.dataClearingOfProfiles[EngineProfileID("work-id")] = work
+    section.clearBrowsingData(with: BrowsingDataClearers(engine: engine))
+    XCTAssertFalse(section.clearLink.isHidden)
+    let window = try XCTUnwrap(library.window)
+    for (profile, data, label) in [(("work-id", "Work"), work, "Profile: Work"), (nil, own, nil)]
+      as [((id: String, name: String)?, InMemoryDataClearing, String?)] {
+      section.shownProfile = profile
+      section.clearLink.performClick(nil)
+      let sheet = try XCTUnwrap(window.attachedSheet?.windowController as? ClearBrowsingDataSheet)
+      XCTAssertEqual(sheet.content.profileLabel?.stringValue, label)
+      await browserDataImportUntil("the count") { sheet.model.state.estimate != nil }
+      XCTAssertEqual(own.entries.count, 1, "not cleared by the other profile's sheet")
+      sheet.content.clearButton.performClick(nil)
+      await browserDataImportUntil("the sheet closing") { window.attachedSheet == nil }
+      XCTAssertTrue(data.entries.isEmpty)
+    }
   }
 
   // MARK: Many pages
@@ -784,7 +813,7 @@ final class HistoryInLibraryTests: XCTestCase {
   func testNothingOverlapsInTheSmallestWindow() async throws {
     visit("a", title: String(repeating: "A long title ", count: 20))
     await open()
-    section.clearBrowsingData = { _ in }
+    section.clearBrowsingData = { _, _ in }
     let window = try XCTUnwrap(library.window)
     window.setContentSize(NSSize(width: 640, height: 420))
     section.tableView.selectRowIndexes([1], byExtendingSelection: false)

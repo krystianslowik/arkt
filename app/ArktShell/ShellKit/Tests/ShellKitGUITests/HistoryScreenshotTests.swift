@@ -43,6 +43,19 @@ final class HistoryScreenshotTests: XCTestCase {
         await $0.pendingCount?.value
         XCTAssertNotNil($0.window?.attachedSheet)
       }
+      // Clear browsing data (#637), for the profile whose history shows.
+      try await shot("clear", flavor) { section in
+        let engine = InMemoryEngine(), work = InMemoryDataClearing([.init(.cache, at: .now, bytes: 38_000_000)]
+          + (0..<14).map { _ in .init(.history, at: .now) })
+        engine.dataClearing = InMemoryDataClearing()
+        engine.dataClearingOfProfiles[EngineProfileID("work")] = work
+        section.clearBrowsingData(with: BrowsingDataClearers(engine: engine))
+        section.shownProfile = (id: "work", name: "Work")
+        section.clearLink.performClick(nil)
+        let sheet = section.window?.attachedSheet?.windowController as? ClearBrowsingDataSheet
+        XCTAssertNotNil(sheet)
+        await browserDataImportUntil("the count") { sheet?.model.state.estimate != nil }
+      }
       try await shot("filter", flavor, opensMenu: true)
       try await shot("several", flavor) { $0.tableView.selectRowIndexes([1, 2, 3], byExtendingSelection: false) }
       try await shot("empty", flavor, pages: 0)
@@ -93,7 +106,7 @@ final class HistoryScreenshotTests: XCTestCase {
     section.reduceMotion = { true }
     section.toastView.reduceMotion = { true }
     section.announce = { _, _ in }
-    section.clearBrowsingData = { _ in }
+    section.clearBrowsingData = { _, _ in }
     let library = LibraryWindowController(
       model: DownloadsModel(engine: InMemoryEngine(), settings: settings), settings: settings,
       archive: ArchiveSectionController(dataSource: ArchiveRowsStub(count: 0)),

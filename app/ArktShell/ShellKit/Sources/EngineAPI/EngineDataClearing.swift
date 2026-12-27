@@ -47,7 +47,7 @@ public struct ClearableDataEstimate: Equatable, Sendable {
   }
 }
 
-/// Counts and clears the normal profile's browsing data (contract rule 30). Both calls take the same start date, so
+/// Counts and clears one normal profile's browsing data (contract rule 30). Both calls take the same start date, so
 /// what was counted is what goes: `since` nil is all time.
 @MainActor
 public protocol EngineDataClearing: AnyObject {
@@ -59,4 +59,8 @@ public protocol EngineDataClearing: AnyObject {
 
 extension EngineClient {
   public var dataClearing: (any EngineDataClearing)? { nil }
+
+  public func dataClearing(of profile: EngineProfileID) -> (any EngineDataClearing)? {
+    profile.rawValue == "default" ? dataClearing : nil
+  }
 }

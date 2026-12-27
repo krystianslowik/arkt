@@ -361,6 +361,10 @@ public protocol EngineClient: AnyObject {
   /// Default: nil.
   var dataClearing: (any EngineDataClearing)? { get }
 
+  /// The same for `profile`: for Default the object of `dataClearing`, for another profile one of its own, which leaves
+  /// the others alone. Nil while the engine has no data of that profile to clear. Default: nil for all but Default.
+  func dataClearing(of profile: EngineProfileID) -> (any EngineDataClearing)?
+
   /// Ordered, main-thread delivery of every event. Delivery is synchronous, except that an
   /// event emitted from inside a handler is queued behind the event being delivered, so it
   /// arrives after the call that caused it returns. During queued delivery `snapshot(of:)`

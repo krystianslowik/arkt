@@ -167,14 +167,30 @@ public final class TabHistoryKeeper: TabHistoryKeeping {
     write()
   }
 
+  /// Follows Clear browsing data (#637), so no saved list names a page that was cleared: after each clearing, and now,
+  /// for one that a quit cut off. Call it before any tab is restored. `timeout`: how long the launch waits for that.
+  public func follow(_ clearers: BrowsingDataClearers, atMost timeout: Duration?) {
+    let forget = { @MainActor [weak self, unowned clearers] (cleared: BrowsingDataClearers.Cleared) in
+      guard cleared.kinds.contains(.history) else { return }
+      self?.forgetLists(changedSince: cleared.since) { clearers.owner(of: EngineProfileID($0)) == cleared.profile }
+    }
+    clearers.onCleared = forget
+    clearers.finishCutOff { cleared in
+      forget(cleared)
+      return flushBlocking(atMost: timeout)
+    }
+  }
+
   /// Clear browsing data with History chosen: every list that changed since `date` goes, on disk at once; nil: all.
+  /// `isCleared`: whether a profile of the sidebar was cleared; the lists of the others stay.
   /// That can be more than was visited since then, and leaves nothing of it; what the history still lists is saved
   /// again from the tabs that are open. Call it only after the engine has cleared the history: until then that still
   /// lists what is about to go.
-  public func forgetLists(changedSince date: Date?) {
+  public func forgetLists(changedSince date: Date?, in isCleared: (ProfileID) -> Bool = { _ in true }) {
     deletions += 1
     forgotten.formUnion(openPages().compactMap(SavedTabHistory.storable))
     for (node, list) in lists where date.map({ list.changed >= $0 }) ?? true {
+      guard profiles[node].map(isCleared) ?? true else { continue }
       forgotten.formUnion(list.entries.map(\.url))
       lists[node] = nil
       unsaved.insert(node)

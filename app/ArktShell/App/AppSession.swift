@@ -43,6 +43,8 @@ final class AppSession {
   private lazy var historySuggestions = engine.browsingHistory.map { HistorySuggestions(history: $0) }
   /// The tabs' back and forward lists (#612); nil for an engine that cannot restore them, or without their file.
   private let tabHistories: TabHistoryKeeper?
+  /// Clears browsing data, per profile (#637).
+  private let browsingDataClearers: BrowsingDataClearers
   let importer: ArcImportCoordinator
   /// Archive and restore: the model first, then an outbox to `archiveStore` (decision 11).
   let archive: ArchiveCoordinator
@@ -120,6 +122,10 @@ final class AppSession {
     self.windows = windows
     tabHistories?.openPages = { [weak windows] in windows?.openPages ?? [] }                    // #612
     if let history = engine.browsingHistory { tabHistories?.follow(history) }
+    let browsingDataClearers = BrowsingDataClearers(
+      engine: engine, note: RunningClearingNote(defaults: AppEnvironment.userDefaults))
+    self.browsingDataClearers = browsingDataClearers
+    tabHistories?.follow(browsingDataClearers, atMost: Self.tabListFlushTimeout)                // #637
     let archiveStore = ArchiveStore(database: state.database)
     let settingsStore = SettingsStore(database: state.database)
     self.archiveStore = archiveStore
@@ -432,7 +438,7 @@ final class AppSession {
   }
 
   /// The Library's History (#631), made with its window; nil for an engine without one to read. Its Clear browsing data
-  /// link stays hidden until that sheet exists (#637).
+  /// link clears the profile shown (#637); it is hidden while the engine cannot clear.
   private func makeHistorySection() -> HistorySectionController? {
     guard let history = engine.browsingHistory else { return nil }
     let section = HistorySectionController(
@@ -445,6 +451,7 @@ final class AppSession {
         self.openInBrowserTab(visit.url)
       }
     }
+    section.clearBrowsingData(with: browsingDataClearers)
     return section
   }
 
@@ -565,9 +572,6 @@ final class AppSession {
   // MARK: - Settings window (#307)
 
   private var settingsWindow: SettingsWindowController?
-  /// Clears browsing data (#637); nil while the engine cannot.
-  private(set) lazy var browsingDataClearer = BrowsingDataClearer(
-    engine: engine.dataClearing, note: RunningClearingNote(defaults: AppEnvironment.userDefaults))
 
   /// Arkt > Settings... (Cmd-,): creates the window on first use, then fronts it, on `pane` or the last one shown.
   /// `extensionID`: Manage Extension... (#600), Extensions with that extension's details open.
@@ -598,7 +602,7 @@ final class AppSession {
     services.sendCrashReport = { [weak self] in self?.crashCapture.sendNewest() }
     services.spaces = { [weak self] in self.map { SettingsSpaceSummary.list(from: $0.source) } ?? [] }
     services.archiveRows = archiveSettings.settingsRows                                // #448
-    services.browsingDataClearer = browsingDataClearer                                  // #637
+    services.browsingDataClearer = browsingDataClearers.clearer()                       // #637
     return services
   }
 

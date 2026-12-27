@@ -1,9 +1,10 @@
 import AppKit
 import EngineAPI
 
-/// Clears browsing data for the whole app (#637). The app keeps one, outside the sheet and the Settings window, so
-/// both can close while the engine works; what it is doing and how it ended is read here. One clearing at a time.
-/// Quitting does not wait for it: the next launch starts at `idle`, and `finishCutOff` tidies up after it.
+/// Clears one profile's browsing data (#637). The app keeps it (`BrowsingDataClearers`), outside the sheet and the
+/// Settings window, so both can close while the engine works; what it is doing and how it ended is read here. One
+/// clearing at a time. Quitting does not wait for it: the next launch starts at `idle`, and
+/// `BrowsingDataClearers.finishCutOff` tidies up after it.
 @MainActor
 public final class BrowsingDataClearer {
   enum Status: Equatable {
@@ -30,7 +31,7 @@ public final class BrowsingDataClearer {
   }
 
   let engine: any EngineDataClearing
-  let profileName: String?
+  let profile: EngineProfileID
   let now: @MainActor () -> Date
   private let note: RunningClearingNote
   private(set) var status = Status.idle { didSet { observers.values.forEach { $0() } } }
@@ -43,22 +44,22 @@ public final class BrowsingDataClearer {
   private var observers: [ObjectIdentifier: @MainActor () -> Void] = [:]
 
   /// Nil while the engine cannot clear: every way in is hidden then.
-  public convenience init?(engine: (any EngineDataClearing)?, profileName: String? = nil,
-                           note: RunningClearingNote = .ephemeral()) {
+  public convenience init?(engine: (any EngineDataClearing)?) {
     guard let engine else { return nil }
-    self.init(engine, profileName: profileName, note: note)
+    self.init(engine)
   }
 
-  init(_ engine: any EngineDataClearing, profileName: String? = nil, note: RunningClearingNote = .ephemeral(),
-       now: @escaping @MainActor () -> Date = { Date() }) {
+  init(_ engine: any EngineDataClearing, profile: EngineProfileID = BrowsingDataClearers.defaultProfile,
+       note: RunningClearingNote = .ephemeral(), now: @escaping @MainActor () -> Date = { Date() }) {
     self.engine = engine
-    self.profileName = profileName
+    self.profile = profile
     self.now = now
     self.note = note
   }
 
-  /// Opens the Clear browsing data sheet on `window`; nothing happens while that has a sheet.
-  public func showSheet(on window: NSWindow) {
+  /// Opens the Clear browsing data sheet on `window`; nothing happens while that has a sheet. `profileName`: what the
+  /// sheet calls the profile; nil while there is one, which nothing names.
+  public func showSheet(on window: NSWindow, profileName: String? = nil) {
     ClearBrowsingDataSheet(model: ClearBrowsingDataModel(clearer: self), profileName: profileName).begin(on: window)
   }
 
@@ -69,14 +70,6 @@ public final class BrowsingDataClearer {
     observers[ObjectIdentifier(owner)] = handler
   }
 
-  /// For the launch, before any tab is restored: when a quit or a crash cut a clearing off, `forget` gets its kinds and
-  /// start date (nil: all time), so what the app itself kept of them goes too. How far the engine came is not known; it
-  /// is not started again. `forget` returns whether that is saved: if not, the next launch tries again.
-  public func finishCutOff(_ forget: (_ kinds: Set<ClearableData>, _ since: Date?) -> Bool) {
-    guard !isClearing, let content = note.content else { return }
-    if forget(Set(content.kinds.compactMap(ClearableData.init(rawValue:))), content.since) { note.content = nil }
-  }
-
   /// Starts a clearing, unless one runs; `then` gets how it ended.
   func clear(_ request: Request, then: @escaping @MainActor (Outcome) -> Void) {
     guard !isClearing else { return }
@@ -84,7 +77,7 @@ public final class BrowsingDataClearer {
     running = request
     waiting = [then]
     status = .clearing
-    note.content = .init(kinds: Set(kinds.map(\.rawValue)), since: request.since)
+    note[profile] = .init(kinds: Set(kinds.map(\.rawValue)), since: request.since)
     Task {
       let failed = await engine.clear(kinds, since: request.since).intersection(kinds)
       let waiting = waiting
@@ -93,7 +86,7 @@ public final class BrowsingDataClearer {
       status = failed.isEmpty ? .cleared(at: now()) : .failed(failed)
       let removed = kinds.subtracting(failed)
       if !removed.isEmpty { onCleared?(removed, request.since) }
-      note.content = nil                     // after `onCleared`: until then the app's own records still stand
+      note[profile] = nil                     // after `onCleared`: until then the app's own records still stand
       waiting.forEach { $0(Outcome(removed: removed, failed: failed)) }
     }
   }

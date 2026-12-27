@@ -95,6 +95,11 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public var browsingHistory: (any EngineBrowsingHistory)? { offersBrowsingHistory ? pageHistory : nil }
   /// Clearing browsing data (#637): nil until a test sets an `InMemoryDataClearing`.
   public var dataClearing: (any EngineDataClearing)?
+  /// The data of the profiles beside Default.
+  public var dataClearingOfProfiles: [EngineProfileID: any EngineDataClearing] = [:]
+  public func dataClearing(of profile: EngineProfileID) -> (any EngineDataClearing)? {
+    profile.rawValue == "default" ? dataClearing : dataClearingOfProfiles[profile]
+  }
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).
   public internal(set) var openPageInfoPanels: Set<TabID> = []
 

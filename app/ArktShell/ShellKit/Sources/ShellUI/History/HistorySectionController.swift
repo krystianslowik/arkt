@@ -35,8 +35,10 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
 
   /// Opens a page in a browser window; true: in the background, without leaving the Library.
   public var onOpen: (@MainActor (BrowsingVisit, Bool) -> Void)?
-  /// Shows the Clear browsing data sheet on the window; the link is hidden while nil.
-  public var clearBrowsingData: (@MainActor (NSWindow) -> Void)? {
+  /// The profile whose history shows; nil while there is one (#101), which nothing names.
+  public var shownProfile: (id: String, name: String)?
+  /// Shows the Clear browsing data sheet of the profile shown on the window; the link is hidden while nil.
+  public var clearBrowsingData: (@MainActor (NSWindow, _ profile: (id: String, name: String)?) -> Void)? {
     didSet {
       clearLink.isHidden = clearBrowsingData == nil
       view.needsLayout = true
@@ -710,7 +712,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   }
 
   @objc func clearPressed(_ sender: Any?) {
-    if let window { clearBrowsingData?(window) }
+    if let window { clearBrowsingData?(window, shownProfile) }
   }
 
   // MARK: Favicons

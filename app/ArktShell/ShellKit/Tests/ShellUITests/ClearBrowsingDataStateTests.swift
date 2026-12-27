@@ -266,29 +266,32 @@ struct ClearBrowsingDataStateTests {
     var held: CheckedContinuation<Void, Never>?
     data.beforeAnswer = { call in if case .clear = call { await withCheckedContinuation { held = $0 } } }
     let since = range.start(now: Self.now, calendar: .current)
-    let quit = BrowsingDataClearer(data, note: note, now: { Self.now })
-    quit.clear(.init(kinds: [.history, .cache], range: range, since: since)) { _ in }
+    let engine = InMemoryEngine(), work = EngineProfileID("work")
+    engine.dataClearingOfProfiles[work] = data
+    let quit = BrowsingDataClearers(engine: engine, note: note)
+    quit.clearer(of: work)?.clear(.init(kinds: [.history, .cache], range: range, since: since)) { _ in }
     await settle { held != nil }
 
-    let next = InMemoryDataClearing()
-    let launched = BrowsingDataClearer(next, note: note, now: { Self.now })
-    var told: [BrowsingDataClearer.Request] = []
+    let next = InMemoryDataClearing(), nextEngine = InMemoryEngine()
+    nextEngine.dataClearingOfProfiles[work] = next
+    let launched = BrowsingDataClearers(engine: nextEngine, note: note)
+    var told: [BrowsingDataClearers.Cleared] = []
     func finish(saved: Bool) {
-      launched.finishCutOff { kinds, start in
-        told.append(.init(kinds: kinds, range: range, since: start))
+      launched.finishCutOff { cleared in
+        told.append(cleared)
         return saved
       }
     }
-    let expected = BrowsingDataClearer.Request(kinds: [.history, .cache], range: range, since: since)
+    let expected = BrowsingDataClearers.Cleared(profile: work, kinds: [.history, .cache], since: since)
     finish(saved: false)
     #expect(told == [expected])
     finish(saved: true)
     #expect(told == [expected, expected], "not saved the first time, so once more")
     finish(saved: true)
     #expect(told.count == 2, "only once when it is saved")
-    #expect(launched.status == .idle && next.calls.isEmpty, "nothing is cleared again")
+    #expect(launched.clearer(of: work)?.status == .idle && next.calls.isEmpty, "nothing is cleared again")
     held?.resume()
-    await settle { !quit.isClearing }
+    await settle { quit.clearer(of: work)?.isClearing == false }
   }
 
   @Test(arguments: [Set<ClearableData>(), [.history]])
@@ -297,16 +300,60 @@ struct ClearBrowsingDataStateTests {
     data.failing = failing
     let clearer = BrowsingDataClearer(data, note: note, now: { Self.now })
     var stoodWhenTold = false
-    clearer.onCleared = { _, _ in stoodWhenTold = note.content != nil }
+    clearer.onCleared = { [unowned clearer] _, _ in stoodWhenTold = note[clearer.profile] != nil }
     clearer.clear(.init(kinds: [.history], range: .allTime)) { _ in }
-    #expect(note.content == .init(kinds: ["history"]))
+    #expect(note.all == [clearer.profile: .init(kinds: ["history"])])
     await settle { !clearer.isClearing }
-    #expect(note.content == nil)
+    #expect(note.all.isEmpty)
     #expect(stoodWhenTold == failing.isEmpty)
-    clearer.finishCutOff { _, _ in
+    BrowsingDataClearers(engine: InMemoryEngine(), note: note).finishCutOff { _ in
       Issue.record("nothing was cut off")
       return true
     }
+  }
+
+  /// The note of a clearing outlives the app, in the user defaults, and goes with its end.
+  @Test func theNoteIsReadAgainFromTheDefaults() throws {
+    let name = "arkt-clear-note-\(UUID().uuidString)", work = EngineProfileID("work")
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    let note = RunningClearingNote(defaults: defaults), hour = Self.now.addingTimeInterval(-3_600)
+    note[BrowsingDataClearers.defaultProfile] = .init(kinds: ["cache"])
+    note[work] = .init(kinds: ["history"], since: hour)
+    #expect(RunningClearingNote(defaults: defaults).all == note.all)
+    note[BrowsingDataClearers.defaultProfile] = nil
+    #expect(RunningClearingNote(defaults: defaults).all == [work: .init(kinds: ["history"], since: hour)])
+    note[work] = nil
+    #expect(defaults.object(forKey: RunningClearingNote.defaultsKey) == nil)
+  }
+
+  /// Two profiles clear at the same time: neither shows, waits for or ends with the other's clearing.
+  @Test func eachProfileClearsOnItsOwn() async throws {
+    let engine = InMemoryEngine(), work = EngineProfileID("work"), note = RunningClearingNote.ephemeral()
+    let own = InMemoryDataClearing([.init(.history, at: Self.now)])
+    let other = InMemoryDataClearing([.init(.history, at: Self.now)])
+    engine.dataClearing = own
+    engine.dataClearingOfProfiles[work] = other
+    var held: CheckedContinuation<Void, Never>?
+    own.beforeAnswer = { _ in await withCheckedContinuation { held = $0 } }
+    let clearers = BrowsingDataClearers(engine: engine, note: note)
+    var told: [BrowsingDataClearers.Cleared] = []
+    clearers.onCleared = { told.append($0) }
+    let first = try #require(clearers.clearer()), second = try #require(clearers.clearer(of: work))
+    #expect(clearers.clearer(of: work) === second, "the same each time")
+    first.clear(.init(kinds: [.history], range: .allTime)) { _ in }
+    await settle { held != nil }
+    #expect(!second.isClearing)
+    second.clear(.init(kinds: [.history], range: .allTime)) { _ in }
+    #expect(note.all.count == 2)
+    await settle { !second.isClearing }
+    #expect(told == [.init(profile: work, kinds: [.history])])
+    #expect(first.isClearing && own.entries.count == 1 && other.entries.isEmpty)
+    #expect(Array(note.all.keys) == [BrowsingDataClearers.defaultProfile])
+    held?.resume()
+    await settle { !first.isClearing }
+    #expect(told.map(\.profile) == [work, BrowsingDataClearers.defaultProfile])
+    #expect(clearers.clearer(of: EngineProfileID("closed")) == nil)
   }
 
   @Test func aSecondClearingFollowsTheFirst() async {
