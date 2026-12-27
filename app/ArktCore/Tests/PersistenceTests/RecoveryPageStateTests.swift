@@ -40,6 +40,17 @@ struct RecoveryPageStateTests {
     }
   }
 
+  /// #101: a list from before profiles has no profile and means Default, and Default is still written that way.
+  @Test func aPageKeepsItsProfile() throws {
+    let url = try #require(URL(string: "https://example.invalid/little"))
+    let work = RecoveryPageRecord(title: "Work", url: url, kind: .littleArkt, profile: "work")
+    #expect(try JSONDecoder().decode(RecoveryPageRecord.self, from: JSONEncoder().encode(work)) == work)
+    let old = Data(#"{"title":"Old","url":"https://example.invalid/little","kind":"littleArkt"}"#.utf8)
+    let plain = RecoveryPageRecord(title: "Old", url: url, kind: .littleArkt, profile: "default")
+    #expect(try JSONDecoder().decode(RecoveryPageRecord.self, from: old) == plain)
+    #expect(!String(decoding: try JSONEncoder().encode(plain), as: UTF8.self).contains("profile"))
+  }
+
   /// #1070: the disk after a crash at each point of a quit, and after "Stay". A page whose quit entry is in the Archive
   /// is there only; one whose entry was not written, or was taken back, is offered.
   @Test func aLaunchOffersAPageOnlyWhenTheArchiveLacksItsQuitEntry() async throws {

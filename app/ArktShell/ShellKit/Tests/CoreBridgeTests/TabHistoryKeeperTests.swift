@@ -441,7 +441,6 @@ import Testing
     #expect(keeper.addresses() == [Self.page("a"), Self.page("today")])
   }
 
-  /// "today" was also a redirect the day before, which the Library does not show, and "hop" was never anything else.
   /// The sidebar can have profiles the engine does not: their pages are in Default's history, so what is deleted there
   /// leaves their lists too (#101).
   @Test func aDeletionReachesTheProfilesTheEngineKeepsInDefault() async throws {
@@ -457,7 +456,7 @@ import Testing
     try await ListForgettingHistory(memory, keeper: keeper)
       .delete(matching: BrowsingHistoryQuery(text: "b"), listedAt: nil)
     #expect(keeper.addresses() == [Self.page("a"), Self.page("c")])
-    keeper.listChanged(list(["a", "b", "c"], at: 1), of: node)
+    keeper.listChanged(list(["a", "b", "c"], at: 2), of: node)
     #expect(keeper.addresses() == [Self.page("a"), Self.page("c")], "an open tab does not bring it back")
     memory.record(Self.page("b"))
     await eventually { keeper.addresses().contains(Self.page("b")) }
@@ -494,6 +493,7 @@ import Testing
     #expect(names(world.store.lists[mine]) == ["a", "b", "c"])
   }
 
+  /// "today" was also a redirect the day before, which the Library does not show, and "hop" was never anything else.
   @Test func aRedirectKeepsNoDeletedPageAndNoOtherPageGoes() async throws {
     let world = World()
     let node = try world.tab("a")
