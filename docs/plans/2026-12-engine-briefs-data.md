@@ -748,7 +748,8 @@ and record the time per key press.
   dragging and remembers the size. The host only places two views. (read in source)
 - [`GetInTabWebContents`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_window.cc#606) returns the docked tools of a tab and where the hole is.
   [`ApplyDevToolsContentsResizingStrategy`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_contents_resizing_strategy.cc#37) turns this into two
-  rectangles. (read in source)
+  rectangles. It does not compute the page's one: the tools' page measures it in points at its present size and sends it, and this
+  function only cuts the last one to the size asked for. (read in source)
 - Docking is refused if the window has no [`DevtoolsUIController`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_ui_controller.h#27). (read in source)
   That is why every try stays undocked today. (built before: no crash)
 
@@ -758,8 +759,9 @@ Every change goes through [`DevToolsWindow::UpdateBrowserWindow`](https://chromi
 `DevtoolsUIController::UpdateDevtools` and nothing else. That class works on Chromium's Views containers, and the method is not virtual. We
 could register it with no containers, and docking would be allowed, but Arkt would never hear about a change. (read in source)
 
-**Patch:** in `devtools_ui_controller.h`, make the destructor, `UpdateDevtools` and `SetDevtoolsScrimVisibility` virtual. One upstream
-file, three words. Our subclass is registered from the `ArktBrowserWindow` constructor with an empty container list, like our other
+**Patch:** in `devtools_ui_controller.h`, make the destructor, `UpdateDevtools` and `CanDockDevtools` virtual. One upstream
+file, three words. The last one lets the shell refuse docking. Our subclass is registered from the `ArktBrowserWindow` constructor with an
+empty container list, like our other
 per-window objects. Chromium creates its own [only for a BrowserView](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_window/internal/browser_window_features.cc#792), so
 the two never meet. (read in source)
 
@@ -770,31 +772,67 @@ the two never meet. (read in source)
    a new window right after this call, so a posted event alone comes too late. (read in source)
 2. The facade gives the shell the tools' view. The shell puts it into the pane at full size, behind the page's view, and places the page
    at the reported rectangle. Then it gives the tools the focus: Chromium's own attempt comes before the view is in place. (read in source)
-3. When the pane's size changes, compute both rectangles again.
+3. When the pane's size changes, ask again: the answer is the old rectangle, cut. The tools measure anew once their view has the new
+   size, which arrives as another `UpdateDevtools`. Before the first one the page has the whole pane.
 4. When there are no docked tools any more, remove the view and give the page the whole pane.
 5. Take our controller down with the window, before its tabs go.
+6. Refuse docking where the shell says so (`setDockingAllowed`): a Peek, and a tab in Little Arkt, also one that came there with
+   docked tools. Those move to their own window at once.
+7. **Keys the tools leave.** The shell sends every key to the tools while they have the keyboard, except Quit, Close Tab, Close Window,
+   New Tab, New Window and New Incognito Window, and Control-Tab, which opens the tab switcher. Give each key they do not use to
+   the main menu, also one without Command (F12,
+   Control-1), and an unused F6 to `handleUnhandledKeyDown` with the inspected tab. For a page, `ArktBrowserWindow::HandleKeyboardEvent`
+   gives only keys with Command to the menu. Unused keys of the tools arrive there too: `DevToolsWindow::HandleKeyboardEvent` hands
+   them to the window of the inspected page, but does not say that they come from the tools. Backspace is the exception: it never
+   comes back, with any modifier. (read in source)
+8. Answer `hasOpenTools` from `DevToolsWindow::GetInstanceForInspectedWebContents`, which finds docked and undocked tools. The shell asks it
+   before Clear Today and auto-archive: a tab with open tools stays. Chromium has the same rule for
+   [putting tabs to sleep](https://chromium.googlesource.com/chromium/src/+/refs/tags/160.0.8195.45/chrome/browser/performance_manager/policies/discard_eligibility_policy.cc#418).
+   (read in source)
+9. **Infobars.** While a tab has a docked view, keep no height free for its infobars in the page's container (`LayoutInfobars` in
+   `arkt_browser_window.mm`), as in HTML full screen. The shell puts page and tools below its strip. Lay out again when the view comes or goes.
+10. **Tools that refuse to close.** The tools' page can ask to stay (unsaved changes to a file). `DevToolsWindow` answers the inspected page's
+    delegate then, so our page observer hears nothing: end the pending close there too, for the tab, the window and moving the tools out.
 
 **Facade** (additive): event `DockedDevToolsChanged` with the tab; `dockedDevToolsForTab:`, returning the view and a layout object;
-`layoutForSize:` on it, returning two rectangles and whether to hide the page.
+`layoutForSize:` on it, returning two rectangles and whether to hide the page; whether a tab has open tools.
 
 **Traps**
 
 - **Switching tabs sends no event.** Chromium's own class notices this through its Views containers. (read in source) The shell must call
   `dockedDevToolsForTab:` each time it puts a tab into a pane, and give the page its focus back when the tools go.
 - **Little Arkt and popups:** Chromium's class allows docking only in normal windows. (read in source) There the tools open in their own
-  window, as today.
-- **Hide the page:** in some modes the layout asks for this. Hide the view, but do not unload it. (read in source for the flag)
+  window, as today. A tab that moves there with docked tools is the shell's to refuse (step 6).
+- **Hide the page:** the layout has a flag for this. Hide the view, but do not unload it. It needs an empty rectangle at 0, 0, and the tools'
+  page always sends at least 1 by 1, so nothing on Chromium 160 seems to set it. (read in source)
 - **Two ways to look at one tab.** With Split View, the event names the tab, not the window. Each pane keeps its own tools.
 - **Coordinates:** Chromium's rectangles start at the top, AppKit's at the bottom.
-- **Smallest size:** Chromium's layout keeps at least 250 points of width, or 72 of height, for the tools. (read in source) In a narrow
+- **Smallest size:** Chromium's layout keeps at least 250 points of width for tools on the right, and 72 of height for tools below. On the
+  left and undocked it keeps none. (read in source) In a narrow
   split pane little or nothing is left for the page. The design must say what happens.
-- **Undocked tools can still take part in the layout.** With device mode on, `GetInTabWebContents` returns the device toolbar's contents
-  although the tools are in their own window. (read in source) "Something came back" does not mean "docked", and undocking then must not
-  give the page the whole pane.
+- **Undocked tools still take part in the layout.** In every undocked state, not only with device mode on, `GetInTabWebContents` returns a
+  second contents for the device toolbar, although the tools are in their own window. Only tools made where docking was refused have none.
+  (read in source) "Something came back" does not mean "docked": ask `IsDocked` too, also before moving refused tools out. The view must stay
+  in the pane, because the page's rectangle is measured in it. With device mode off the page covers it completely, and it must not get the
+  keyboard: report it as the device bar, never as docked tools.
+- **Refusing docked tools costs their console.** Undocking through the tools' own page stores "undocked" as the choice for every tab, and
+  `DevToolsWindow::SetIsDocked` alone leaves that page drawing a hole for the inspected one. (read in source) Closing the tools and opening them
+  again avoids both and loses the console and the chosen element. This happens only to a tab that has docked tools when it moves to
+  Little Arkt. **Decided:** undock through the tools' own page, which keeps the console, and put the user's choice of side back at once. If
+  their page does not answer, close and open them again. The choice must also come back when Arkt stops in between.
+- **A breakpoint is not a hang.** Chromium does not call a page unresponsive while a debugger is attached to it. (read in source)
 
 **Smoke:** repeat the dock matrix of #586. Then: drag the divider; switch tabs with tools docked in one; undock and dock again; Cmd-Shift-D;
 device mode, also undocked while it is on; Split View with tools in both panes; full screen; 640 by 420; close the tab, then the window, with tools docked; 20 rounds of
-docking without a leak.
+docking without a leak. Reload, go to another site, and kill the page's process with tools docked. Stop at a breakpoint, then switch tabs, Spaces
+and windows, and close the tab. Prefer tools in their own window, open them, click into the page and type: the keys go to the page. Open tools
+in a background tab, then Clear Today: the tab stays. Move a tab with docked tools to Little Arkt (Option-Command-click its row): the tools go to a window of their own
+with the console as it was, and the next tab's tools still open docked at the same side. Do the same, stop Arkt by force at once, and start it again:
+the side is still the old one. Raise an infobar with tools docked: page and tools start right below it, and nothing is left free when they close.
+Change a file in the tools without saving, then close the tab and choose to stay: the tab can be closed again afterwards. In a narrow card the
+page is hidden behind the tools; Chrome keeps it there, so check that a video in it goes on.
+In Split View click into the tools of the other pane, then press Command-W: that pane's tab closes. In the tools, Command-Shift-C picks an
+element, and F12 and Control-2 still do what the menu says.
 
 **Shell needs:** the design comes first and has not been made. **Depends on:** the design, and the patch number.
 

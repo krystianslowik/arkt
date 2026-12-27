@@ -1,6 +1,6 @@
 import EngineAPI
 
-/// Every check of the shared engine contract (rules 1-28, 32, 34 and 43), so the XCTest and Swift Testing suites and
+/// Every check of the shared engine contract (rules 1-28, 32, 34, 39 and 43), so the XCTest and Swift Testing suites and
 /// the in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it
 /// complete.
 public enum ContractCheck: String, CaseIterable, Sendable {
@@ -49,11 +49,13 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case defaultPermissionsAreReadBackAndRefuseAllow
   // Rule 34 (#568)
   case selectionIsReported
+  // Rule 39 (#996)
+  case dockedToolsFollowTheirTab, dockedToolsMoveAndCloseWithTheirTab
   // Rule 43 (#629)
   case siteChangesWithoutATab, siteResetWithoutATabLeavesTheList, anyChoiceEndsAPause, autoPictureInPictureWithoutATab
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
-  public static let chromiumDeferredRules: [Int: Int] = [28: 631, 32: 616, 34: 568, 43: 629]
+  public static let chromiumDeferredRules: [Int: Int] = [28: 631, 32: 616, 34: 568, 39: 996, 43: 629]
   /// Single checks it does not run yet, whatever their rule. The private page: until Incognito windows have a profile
   /// of their own (#557) and the pages of Blank windows, which stay on the normal one, are kept out of its history.
   static let chromiumDeferredChecks: [ContractCheck: Int] = [.privatePagesNeverReachTheHistory: 557]
@@ -68,7 +70,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     allCases.compactMap { check in check.chromiumIssue.map { (check, $0) } }
   }
 
-  /// The contract rule (1-28, 32, 34, 43) the check belongs to, as numbered in `EngineContract`'s documentation.
+  /// The contract rule (1-28, 32, 34, 39, 43) the check belongs to, as numbered in `EngineContract`'s documentation.
   public var rule: Int {
     switch self {
     case .createdTabIsListedAndAnnounced, .tabIDsKeepCreationOrder: 1
@@ -111,6 +113,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .cookieBlockingIsReadBackAndResetForgetsTheChoice, .safeBrowsingIsReadBackAndResetForgetsTheChoice,
          .defaultPermissionsAreReadBackAndRefuseAllow: 32
     case .selectionIsReported: 34
+    case .dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab: 39
     case .siteChangesWithoutATab, .siteResetWithoutATabLeavesTheList, .anyChoiceEndsAPause,
          .autoPictureInPictureWithoutATab: 43
     }
@@ -196,6 +199,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .defaultPermissionsAreReadBackAndRefuseAllow:
       try await EngineContract.defaultPermissionsAreReadBackAndRefuseAllow(h)
     case .selectionIsReported: try await EngineContract.selectionIsReported(h)
+    case .dockedToolsFollowTheirTab: try await EngineContract.dockedToolsFollowTheirTab(h)
+    case .dockedToolsMoveAndCloseWithTheirTab: try await EngineContract.dockedToolsMoveAndCloseWithTheirTab(h)
     case .siteChangesWithoutATab: try await EngineContract.siteChangesWithoutATab(h)
     case .siteResetWithoutATabLeavesTheList: try await EngineContract.siteResetWithoutATabLeavesTheList(h)
     case .anyChoiceEndsAPause: try await EngineContract.anyChoiceEndsAPause(h)

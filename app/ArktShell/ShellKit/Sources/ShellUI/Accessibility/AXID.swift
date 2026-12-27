@@ -24,6 +24,8 @@ public enum AXID {
   /// The inset card that hosts the page (`ContentCardView`).
   public enum Content {
     public static let card = "content.card"
+    /// Developer Tools docked beside or below the page; absent without them.
+    public static let dockedTools = "content.dockedTools"
   }
 
   /// First run: the panel in the content card while the profile has no Space (`PageNoticeView`).

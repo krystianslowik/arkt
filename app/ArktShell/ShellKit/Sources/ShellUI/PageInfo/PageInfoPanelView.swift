@@ -13,6 +13,8 @@ final class PageInfoPanelView: NSView {
   private(set) var model: PageInfoModel?
 
   let hostLabel = NSTextField(labelWithString: "")
+  /// The host the label shows, shortened by the shell's rule for site names; nil for a local file's name.
+  private var site: SiteText?
   let connectionLabel = NSTextField(wrappingLabelWithString: "")
   let noteLabel = NSTextField(wrappingLabelWithString: "")
   let scrollView = NSScrollView()
@@ -44,7 +46,6 @@ final class PageInfoPanelView: NSView {
   override init(frame: NSRect) {
     super.init(frame: frame)
     hostLabel.font = ShellType.dialogTitle.font
-    hostLabel.lineBreakMode = .byTruncatingMiddle
     hostLabel.maximumNumberOfLines = 1
     hostLabel.cell?.usesSingleLineMode = true
     connectionLabel.font = ShellType.caption.font
@@ -100,8 +101,12 @@ final class PageInfoPanelView: NSView {
     let focused = window?.firstResponder as? NSView
     let focusedKind = rows.first { $0.popUp === focused }?.kind
     self.model = model
+    site = model.state == .site ? SiteText(hostOrAddress: model.host) : nil
     hostLabel.stringValue = model.host
+    hostLabel.lineBreakMode = site == nil ? .byTruncatingMiddle : .byTruncatingTail
+    hostLabel.baseWritingDirection = site == nil ? .natural : .leftToRight
     hostLabel.toolTip = model.host
+    hostLabel.setAccessibilityValueWithCell(model.host)
     connectionLabel.stringValue = model.connectionText
     noteLabel.stringValue = model.note ?? ""
     let isSite = model.state == .site
@@ -205,6 +210,10 @@ final class PageInfoPanelView: NSView {
     let labelX = PopoverMetrics.labelInset
     let textWidth = max(0, width - 2 * PopoverMetrics.labelInset)
     hostLabel.frame = NSRect(x: labelX, y: m.headerTop, width: textWidth, height: PopoverMetrics.titleHeight)
+    if let site, textWidth > 0 {
+      let shown = site.fitted(width: textWidth, font: ShellType.dialogTitle.font)
+      if hostLabel.stringValue != shown { hostLabel.stringValue = shown }
+    }
     connectionLabel.frame = NSRect(x: labelX, y: hostLabel.frame.maxY, width: textWidth,
                                    height: header - m.headerBottom - hostLabel.frame.maxY)
     noteLabel.frame = NSRect(x: labelX, y: header, width: textWidth, height: noteHeight(width: width))

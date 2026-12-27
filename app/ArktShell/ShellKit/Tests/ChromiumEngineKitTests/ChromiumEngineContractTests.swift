@@ -14,7 +14,7 @@ enum FacadeScript: String, CaseIterable, Sendable {
 
 /// The shared contract against `ChromiumEngine` over the scripted facade, in plain `swift test` (no Chromium). Every
 /// harness driver of a rule it runs is present, so no rule is reported as not applicable.
-/// Rule 28 waits for #631, rule 34 for #568.
+/// Rule 28 waits for #631, rule 34 for #568, rule 39 for #996.
 @MainActor
 struct ChromiumEngineContractTests {
   @Test(arguments: ContractCheck.chromiumChecks, FacadeScript.allCases)
@@ -47,13 +47,13 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 68)
+    #expect(names.count == 70)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28).union([32, 34, 43]))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28).union([32, 34, 39, 43]))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
-    // Rule 28: Chromium's browsing history is not in the engine yet (#631). Rule 34 joins with #568, rule 43 with
-    // the engine half of #629.
-    #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule)) == [28, 32, 34, 43])
+    // Rule 28: Chromium's browsing history is not in the engine yet (#631). Rule 32 joins with #616, rule 34
+    // with #568, rule 39 with #996, rule 43 with the engine half of #629.
+    #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule)) == [28, 32, 34, 39, 43])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 557 }.map(\.check)
       == [.privatePagesNeverReachTheHistory])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 568 }.map(\.check) == [.selectionIsReported])
@@ -63,5 +63,7 @@ struct ChromiumEngineContractTests {
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 616 }.map(\.check)
       == [.cookieBlockingIsReadBackAndResetForgetsTheChoice, .safeBrowsingIsReadBackAndResetForgetsTheChoice,
           .defaultPermissionsAreReadBackAndRefuseAllow])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 996 }.map(\.check)
+      == [.dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab])
   }
 }

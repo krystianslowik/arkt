@@ -17,6 +17,8 @@ public final class InfobarPresenter {
   private let engine: any EngineClient
   let host: AnchoredPanelHost
   private let anchor: @MainActor (TabID) -> NSView?
+  /// The page's view where the strip points at more than it (over docked Developer Tools, #996).
+  var page: (@MainActor (TabID) -> NSView?)?
   /// Gives the keyboard to `tab`'s page when it leaves the strip (Esc, F6, the strip going down while it held it). The
   /// window sets it.
   public var focusPage: (@MainActor (TabID) -> Void)?
@@ -120,7 +122,7 @@ public final class InfobarPresenter {
   /// keyboard then.
   public func focusStrip(of tab: TabID?, holding responder: NSResponder?) -> Bool {
     let target = tab ?? infobars.keys.first { tab in
-      guard let view = responder as? NSView, let page = anchor(tab) else { return false }
+      guard let view = responder as? NSView, let page = page?(tab) ?? anchor(tab) else { return false }
       return view.isDescendant(of: page)
     }
     guard let target, let strip = strip(for: target) else { return false }
@@ -134,7 +136,7 @@ public final class InfobarPresenter {
   /// strip.
   public func focusStrip(leaving view: NSView, reverse: Bool) -> Bool {
     let target = infobars.keys.first { tab in
-      guard let page = anchor(tab) else { return false }
+      guard let page = page?(tab) ?? anchor(tab) else { return false }
       return view.isDescendant(of: page)
     }
     guard let target, let strip = strip(for: target) else { return false }
