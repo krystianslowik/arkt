@@ -113,17 +113,20 @@ final class AAWindowLeakGuardTests: XCTestCase {
     XCTAssertEqual(recorded, [])
   }
 
-  func testOnlyTheTwoSystemWindowTypesAreAllowed() {
-    XCTAssertEqual(WindowLeakGuard.systemWindowTypes, ["TUINSWindow", "SPRoundedWindow"])
+  func testSystemWindowTypesAreAllowed() {
+    XCTAssertEqual(WindowLeakGuard.systemWindowTypes, ["TUINSWindow"])
+    XCTAssertTrue(WindowLeakGuard.isHiddenPasswordWindow(className: "SPRoundedWindow", isVisible: false))
+    XCTAssertFalse(WindowLeakGuard.isHiddenPasswordWindow(className: "SPRoundedWindow", isVisible: true))
+    XCTAssertFalse(WindowLeakGuard.isHiddenPasswordWindow(className: "NSWindow", isVisible: false))
   }
 
-  /// A window of ours is caught while hidden, also when its class is named much like the system's.
+  /// A window of ours is caught while hidden, also when its class has the name of the system's.
   func testOurOwnHiddenWindowsAreStillCaught() {
-    final class SPRoundedWindowOfOurs: NSWindow {}
+    final class SPRoundedWindow: NSWindow {}
     let leakGuard = makeGuard()
     leakGuard.classWillStart("PromptTests")
     let panel = NSPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
-    let named = SPRoundedWindowOfOurs(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
+    let named = SPRoundedWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
     for window in [panel, named] { window.isReleasedWhenClosed = false }
     kept += [panel, named]
     leakGuard.classDidFinish("PromptTests")
