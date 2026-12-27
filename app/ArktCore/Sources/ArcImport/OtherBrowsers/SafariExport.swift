@@ -26,11 +26,13 @@ public struct SafariExport: Sendable {
 
   /// Throws `BrowserReadProblem`: `unknownFormat` when the file is not a ZIP or holds neither bookmarks nor history,
   /// `damaged` when it could have held some in a file that cannot be read.
-  public init(file: URL) throws {
+  public init(file: URL) throws { try self.init(file: file, open: FileHandle.init(forReadingFrom:)) }
+
+  init(file: URL, open: @escaping FileOpening) throws {
     var histories: [ZipFile.Entry] = []
     var unreadable = 0
     do {
-      let archive = try ZipFile(url: file)
+      let archive = try ZipFile(url: file, open: open)
       func files(_ type: String) -> [ZipFile.Entry] {
         archive.entries.filter { ($0.fileName as NSString).pathExtension.lowercased() == type }
       }

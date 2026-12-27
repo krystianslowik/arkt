@@ -19,15 +19,17 @@ struct ZipFile: Sendable {
   private static let chunk = 64 << 10
 
   let url: URL
+  private let open: FileOpening
   /// The plain files, in the archive's order: no folders, links, encrypted files or unsafe names.
   let entries: [Entry]
 
-  init(url: URL) throws {
+  init(url: URL, open: @escaping FileOpening = FileHandle.init(forReadingFrom:)) throws {
     self.url = url
+    self.open = open
     let handle: FileHandle
-    do { handle = try FileHandle(forReadingFrom: url) } catch { throw BrowserReadProblem(opening: error) }
+    do { handle = try open(url) } catch { throw BrowserReadProblem(opening: error) }
     defer { try? handle.close() }
-    let length = Int(clamping: try handle.seekToEnd())
+    let length = Int(clamping: try Self.reading { try handle.seekToEnd() })
     // The end record is 22 bytes and a comment of at most 65,535. Without a comment nothing else is read here.
     var tail: [UInt8] = [], tailStart = 0, found: Int?
     for size in [22, 22 + 0xFFFF] where found == nil {
@@ -101,14 +103,14 @@ struct ZipFile: Sendable {
   private func unpack(_ entry: Entry, upTo limit: Int) throws -> Data {
     guard entry.method == 0 || entry.method == 8 else { throw BrowserReadProblem.unknownFormat }
     let handle: FileHandle
-    do { handle = try FileHandle(forReadingFrom: url) } catch { throw BrowserReadProblem(opening: error) }
+    do { handle = try open(url) } catch { throw BrowserReadProblem(opening: error) }
     defer { try? handle.close() }
     let header = try Self.bytes(handle, at: entry.offset, count: 30)
     guard header.number(at: 0, bytes: 4) == 0x0403_4B50 else { throw BrowserReadProblem.damaged }
     let start = entry.offset + 30 + header.number(at: 26, bytes: 2) + header.number(at: 28, bytes: 2)
     if entry.method == 0 { return Data(try Self.bytes(handle, at: start, count: min(entry.packedSize, limit))) }
 
-    try handle.seek(toOffset: UInt64(start))
+    try Self.reading { try handle.seek(toOffset: UInt64(start)) }
     var left = entry.packedSize
     let chunk = min(Self.chunk, limit)
     // COMPRESSION_ZLIB is the bare deflate stream a ZIP holds.
@@ -116,21 +118,31 @@ struct ZipFile: Sendable {
     var result = Data()
     do {
       filter = try InputFilter(.decompress, using: .zlib, bufferCapacity: chunk) { _ in
-        guard left > 0, let part = try handle.read(upToCount: min(left, chunk)), !part.isEmpty else { return nil }
+        guard left > 0, let part = try Self.reading({ try handle.read(upToCount: min(left, chunk)) }), !part.isEmpty
+        else { return nil }
         left -= part.count
         return part
       }
       while result.count < limit, let part = try filter.readData(ofLength: min(chunk, limit - result.count)) {
         result.append(part)
       }
+    } catch let problem as BrowserReadProblem {
+      throw problem
     } catch { throw BrowserReadProblem.damaged }
     return result
   }
 
+  /// The disk failed, not the archive.
+  private static func reading<R>(_ body: () throws -> R) throws -> R {
+    do { return try body() } catch { throw BrowserReadProblem.couldNotRead }
+  }
+
   private static func bytes(_ handle: FileHandle, at offset: Int, count: Int) throws -> [UInt8] {
-    try handle.seek(toOffset: UInt64(offset))
     var data = Data()
-    while data.count < count, let part = try handle.read(upToCount: count - data.count), !part.isEmpty { data += part }
+    try reading {
+      try handle.seek(toOffset: UInt64(offset))
+      while data.count < count, let part = try handle.read(upToCount: count - data.count), !part.isEmpty { data += part }
+    }
     guard data.count == count else { throw BrowserReadProblem.damaged }
     return Array(data)
   }

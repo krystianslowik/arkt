@@ -1,5 +1,6 @@
 @testable import ArcImport
 import Foundation
+import Synchronization
 import Testing
 
 /// Reading the file Safari exports (#654).
@@ -221,6 +222,23 @@ struct SafariExportTests {
       return problem { try SafariExport(file: url) }
     }
     #expect(forbidden == .noPermission)
+  }
+
+  /// A disk that goes away: before the archive is opened, or between that and a file in it.
+  @Test(arguments: [0, 1, 2]) func anArchiveThatCannotBeReadIsNotCalledDamaged(_ opened: Int) throws {
+    var zip = ZipWriter()
+    try zip.add("Bookmarks.html", Self.page)
+    try with(zip.finished()) { url in
+      let count = Mutex(0)
+      let result = problem {
+        let export = try SafariExport(file: url) { url in
+          let isGone = count.withLock { $0 += 1; return $0 > opened }
+          return isGone ? try FileHandle(forWritingTo: url) : try FileHandle(forReadingFrom: url)
+        }
+        _ = try export.bookmarks()
+      }
+      #expect(result == (opened < 2 ? .couldNotRead : nil))
+    }
   }
 
   @Test func whatIsNotThereIsMissing() throws {

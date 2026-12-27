@@ -62,6 +62,8 @@ public enum BrowserReadProblem: Error, Sendable, Equatable {
   case noPermission
   /// The file could not be copied or opened for another reason, such as a full disk.
   case couldNotCopy
+  /// The file was opened, and reading it failed, such as on a disk that went away.
+  case couldNotRead
   /// The file is not what its name says, or part of it is broken.
   case damaged
   /// The browser keeps it encrypted.
@@ -137,15 +139,19 @@ public enum BrowserFinder {
   }
 }
 
+/// Opens a file; tests replace it.
+typealias FileOpening = @Sendable (URL) throws -> FileHandle
+
 /// Reads whole files that must fit in memory.
 enum LimitedFile {
-  static func read(_ url: URL, limit: Int) throws -> Data {
+  static func read(_ url: URL, limit: Int, open: FileOpening = FileHandle.init(forReadingFrom:)) throws -> Data {
     let handle: FileHandle
-    do { handle = try FileHandle(forReadingFrom: url) } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
+    do { handle = try open(url) } catch CocoaError.fileReadNoSuchFile, CocoaError.fileNoSuchFile {
       throw BrowserReadProblem.missing
     } catch { throw BrowserReadProblem(opening: error) }
     defer { try? handle.close() }
-    let data = try handle.read(upToCount: limit + 1) ?? Data()
+    let data: Data
+    do { data = try handle.read(upToCount: limit + 1) ?? Data() } catch { throw BrowserReadProblem.couldNotRead }
     guard data.count <= limit else { throw BrowserReadProblem.tooLarge }
     return data
   }

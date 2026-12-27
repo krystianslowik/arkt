@@ -242,7 +242,7 @@ struct BrowserProfileCopyTests {
       func read(_ name: String) -> BrowserReadProblem? {
         problem { _ = try BookmarksFile.read(folder.root.appendingPathComponent(name)) }
       }
-      #expect(read("none.html") == .missing)
+      #expect(read("none.html") == .couldNotCopy)
       try folder.write("", to: "empty.html")
       #expect(read("empty.html") == .damaged)
       try folder.write("<html><a href='https://a.example/'>A page</a></html>", to: "page.html")
@@ -255,6 +255,15 @@ struct BrowserProfileCopyTests {
       try handle.truncate(atOffset: UInt64(BookmarksFile.maxSize) + 1)
       try handle.close()
       #expect(read("huge.html") == .tooLarge)
+    }
+  }
+
+  /// A disk that goes away: the file opens, and then cannot be read. A handle that only writes stands for it.
+  @Test func aFileThatOpensAndCannotBeReadIsNotCalledDamaged() async throws {
+    try await OtherBrowserFolder.with { folder in
+      try folder.write("<DL></DL>", to: "page.html")
+      let file = folder.root.appendingPathComponent("page.html")
+      #expect(problem { _ = try BookmarksFile.read(file, open: FileHandle.init(forWritingTo:)) } == .couldNotRead)
     }
   }
 
