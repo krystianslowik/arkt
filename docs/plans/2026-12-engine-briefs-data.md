@@ -696,6 +696,8 @@ hint is over that pane. Lock in full screen: one hint. Close the tab while locke
    model changes. Chromium's own `GetBookmarksMatching` cannot do this: it compares titles, folders and the typed text only
    without case, so "zolw" never brings back a title with the Polish crossed l, and a folder's name alone finds nothing.
    Filtering its answer cannot add what it left out. (read in source, `titled_url_index.cc`, 156.0.8078.48)
+   Collect all matches, sort them, then apply the limit: in the model's own order good ones could be cut off. Proposed: matches in
+   the title first, then in the address, then in a folder's name.
 3. Return title, address and folder path. Merge equal addresses in the shell, also with history rows.
 
 **Facade** (additive): `bookmarksMatching:limit:completion:`. The completion is posted, as everywhere.
