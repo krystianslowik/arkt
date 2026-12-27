@@ -113,9 +113,22 @@ final class AAWindowLeakGuardTests: XCTestCase {
     XCTAssertEqual(recorded, [])
   }
 
-  func testSystemWindowTypesAreAllowed() {
-    XCTAssertTrue(WindowLeakGuard.systemWindowTypes.contains("TUINSWindow"))
-    XCTAssertFalse(WindowLeakGuard.systemWindowTypes.contains("NSWindow"))
+  func testOnlyTheTwoSystemWindowTypesAreAllowed() {
+    XCTAssertEqual(WindowLeakGuard.systemWindowTypes, ["TUINSWindow", "SPRoundedWindow"])
+  }
+
+  /// A window of ours is caught while hidden, also when its class is named much like the system's.
+  func testOurOwnHiddenWindowsAreStillCaught() {
+    final class SPRoundedWindowOfOurs: NSWindow {}
+    let leakGuard = makeGuard()
+    leakGuard.classWillStart("PromptTests")
+    let panel = NSPanel(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
+    let named = SPRoundedWindowOfOurs(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
+    for window in [panel, named] { window.isReleasedWhenClosed = false }
+    kept += [panel, named]
+    leakGuard.classDidFinish("PromptTests")
+    XCTAssertEqual(recorded.count, 1)
+    XCTAssertTrue(recorded.first?.hasPrefix("PromptTests left 2 window(s)") ?? false, "\(recorded)")
   }
 
   func testTheKindsListCountsWindowsByClassAndVisibility() {
