@@ -1,7 +1,7 @@
 import AppKit
 @testable import CoreBridge
 import EngineAPI
-import EngineAPITestSupport
+@testable import EngineAPITestSupport
 import SidebarModel
 import XCTest
 @testable import ShellUI
@@ -347,28 +347,99 @@ final class WebNotificationTests: XCTestCase {
 
   // MARK: Which row
 
-  /// Two profiles are signed in to one site. A window shows the Spaces of one until #101: the other one's row and site
-  /// are never loaded in it, and the engine opens the site in the notification's profile.
-  func testAClickAfterARestartStaysInItsProfile() throws {
+  /// Two profiles are signed in to one site: each one's notification finds its own row, and the site opens in it.
+  func testAClickAfterARestartFindsTheRowOfItsProfile() throws {
+    let (fixture, window, second) = try makeWithSecondProfile()
+    for (page, row) in [("p", second.tab), ("f", second.favorite)] {
+      XCTAssertTrue(try fixture.shellTakesClick(EngineWorld.url("p"), profile: "default"))
+      XCTAssertEqual(window.currentNode, fixture.pinned)
+      XCTAssertTrue(try fixture.shellTakesClick(EngineWorld.url(page), profile: "second"), page)
+      XCTAssertEqual(window.currentNode, row, page)
+      XCTAssertEqual(window.currentSpace, second.space, page)
+      XCTAssertEqual(try profile(ofPage: row, in: window, fixture), "second", page)
+    }
+    window.sidebarController.showSpace(fixture.work)
+    let before = fixture.rows(in: fixture.work)
+    XCTAssertTrue(try fixture.shellTakesClick(EngineWorld.url("new"), profile: "second"))
+    let new = try XCTUnwrap(fixture.rows(in: second.space).first)
+    XCTAssertEqual(fixture.rows(in: second.space), [new, second.tab], "its site, in Today of its profile")
+    XCTAssertEqual(window.currentNode, new)
+    XCTAssertEqual(try profile(ofPage: new, in: window, fixture), "second")
+    XCTAssertEqual(fixture.rows(in: fixture.work), before)
+  }
+
+  func testAClosedTabOfAnotherProfileLoadsAgainInItsRow() throws {
+    let (fixture, window, second) = try makeWithSecondProfile()
+    window.activate(node: second.tab)
+    let tab = try XCTUnwrap(window.currentTab)
+    let id = try XCTUnwrap(fixture.seam.send(from: tab, title: "Hello", profile: EngineProfileID("second")))
+    window.activate(node: fixture.today[0])
+    fixture.engine.closeTab(tab, mode: .skipUnloadHandlers)
+    XCTAssertNil(window.engineTab(of: second.tab), "fixture: closed")
+    let rows = fixture.source.sidebar.nodes.count
+    fixture.seam.click(id)
+    XCTAssertEqual(window.currentNode, second.tab)
+    XCTAssertEqual(try profile(ofPage: second.tab, in: window, fixture), "second")
+    XCTAssertEqual(fixture.source.sidebar.nodes.count, rows)
+    XCTAssertTrue(fixture.seam.sitesOpened.isEmpty)
+    XCTAssertEqual(fixture.fronted, [try XCTUnwrap(window.window)])
+  }
+
+  /// The row waits for its profile and never loads in another one.
+  func testAClickOpensItsProfileFirst() throws {
+    let (fixture, window, second) = try makeWithSecondProfile(isOpen: false)
+    let work = EngineProfileID("second")
+    fixture.engine.heldProfiles = [work]
+    XCTAssertTrue(try fixture.shellTakesClick(EngineWorld.url("p"), profile: "second"))
+    XCTAssertEqual(window.currentNode, second.tab)
+    XCTAssertNil(window.currentTab)
+    waitUntil("the profile is asked for") { fixture.engine.waitingOpens(of: work) == 1 }
+    fixture.engine.finishOpening(work)
+    waitUntil("the page is there") { window.currentTab != nil }
+    XCTAssertEqual(try profile(ofPage: second.tab, in: window, fixture), "second")
+  }
+
+  func testAnotherProfilesClickWithoutAWindowOpensOneInItsSpace() throws {
+    let (fixture, window, second) = try makeWithSecondProfile()
+    fixture.engine.closeWindow(try XCTUnwrap(window.engineWindow))
+    window.close()
+    XCTAssertTrue(fixture.set.controllers.isEmpty, "fixture: no window")
+    XCTAssertTrue(try fixture.shellTakesClick(EngineWorld.url("new"), profile: "second"))
+    let opened = try XCTUnwrap(fixture.set.controllers.first)
+    XCTAssertEqual(opened.currentSpace, second.space)
+    XCTAssertEqual(opened.currentNode, fixture.rows(in: second.space).first)
+  }
+
+  /// No Space can show it, or it is being deleted: the engine opens the site, no window and no row do.
+  func testAProfileThatNoSpaceCanShowIsLeftToTheEngine() throws {
+    let (fixture, window, _) = try makeWithSecondProfile()
+    let rows = fixture.source.sidebar.nodes.count, tabs = fixture.engine.tabIDs
+    XCTAssertFalse(try fixture.shellTakesClick(EngineWorld.url("p"), profile: "third"))
+    XCTAssertTrue(fixture.set.beginDeleting("second"))
+    XCTAssertFalse(try fixture.shellTakesClick(EngineWorld.url("p"), profile: "second"))
+    XCTAssertEqual(window.currentNode, fixture.today[0])
+    XCTAssertEqual(fixture.engine.tabIDs, tabs)
+    XCTAssertEqual(fixture.source.sidebar.nodes.count, rows)
+    fixture.clickFromBefore(EngineWorld.url("p"), profile: EngineProfileID("third"))
+    XCTAssertEqual(fixture.seam.sitesOpened.map(\.profile), [EngineProfileID("third")])
+  }
+
+  /// The default fixture with a Space and a Favorite of the profile "second".
+  private func makeWithSecondProfile(isOpen: Bool = true) throws
+      -> (Fixture, ShellWindowController, (space: SpaceID, tab: NodeID, favorite: NodeID)) {
+    var second: (space: SpaceID, tab: NodeID, favorite: NodeID)?
     let (fixture, window) = try make { sidebar, _ in
       let space = sidebar.addSpace(title: "Second", profile: "second")
-      _ = try sidebar.addTab(url: EngineWorld.url("p"), title: "P", in: .today(space))
-      _ = try sidebar.addTab(url: EngineWorld.url("f"), title: "F", in: .favorites(profile: "second"))
+      second = (space, try sidebar.addTab(url: EngineWorld.url("p"), title: "P", in: .today(space)),
+                try sidebar.addTab(url: EngineWorld.url("f"), title: "F", in: .favorites(profile: "second")))
     }
-    let rows = fixture.source.sidebar.nodes.count, tabs = fixture.engine.tabIDs
-    for page in ["p", "f", "new"] {
-      XCTAssertFalse(try fixture.shellTakesClick(EngineWorld.url(page), profile: "second"), page)
-    }
-    XCTAssertEqual(window.currentNode, fixture.today[0])
-    XCTAssertEqual(fixture.engine.tabIDs, tabs, "no page was loaded here")
-    XCTAssertEqual(fixture.source.sidebar.nodes.count, rows)
-    XCTAssertTrue(try fixture.shellTakesClick(EngineWorld.url("p"), profile: "default"))
-    XCTAssertEqual(window.currentNode, fixture.pinned)
-    XCTAssertTrue(try fixture.shellTakesClick(EngineWorld.url("new"), profile: "default"))
-    XCTAssertEqual(fixture.source.sidebar.nodes.count, rows + 1)
+    if isOpen { fixture.engine.openProfiles.insert(EngineProfileID("second")) }
+    return (fixture, window, try XCTUnwrap(second))
+  }
 
-    fixture.clickFromBefore(EngineWorld.url("p"), profile: EngineProfileID("second"))
-    XCTAssertEqual(fixture.seam.sitesOpened.map(\.profile), [EngineProfileID("second")])
+  private func profile(ofPage row: NodeID, in window: ShellWindowController, _ fixture: Fixture) throws -> String {
+    let tab = try XCTUnwrap(window.engineTab(of: row))
+    return fixture.engine.profile(of: try XCTUnwrap(fixture.engine.snapshot(of: tab)?.window)).rawValue
   }
 
   /// An engine with one profile names none: a row of another one, as an import leaves it, is not found either.
@@ -396,15 +467,6 @@ final class WebNotificationTests: XCTestCase {
     XCTAssertEqual(window.currentSpace, fixture.other)
     XCTAssertEqual(window.currentNode, fixture.rows(in: fixture.other).first)
     XCTAssertNil(window.engineTab(of: fixture.pinned))
-  }
-
-  func testAnotherProfilesClickOpensNoWindow() throws {
-    let (fixture, window) = try make { sidebar, _ in _ = sidebar.addSpace(title: "Second", profile: "second") }
-    fixture.engine.closeWindow(try XCTUnwrap(window.engineWindow))
-    window.close()
-    XCTAssertTrue(fixture.set.controllers.isEmpty, "fixture: no window")
-    XCTAssertFalse(try fixture.shellTakesClick(EngineWorld.url("new"), profile: "second"))
-    XCTAssertTrue(fixture.set.controllers.isEmpty)
   }
 
   func testAnArchivedRowsAddressFindsAnotherRow() throws {

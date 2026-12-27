@@ -124,21 +124,22 @@ final class WebNotificationRouter: WebNotificationShell {
       }
       return true
     }
-    // A window shows and loads one profile's rows until #101. For another profile's notification no window is opened
-    // and no row shown: the engine opens the site.
-    let shown = shownProfile
-    if let profile = notification.profile, profile.rawValue != shown { return url == nil }
+    // Its own profile, whichever a window shows: the window goes to a Space of it and opens it when its page needs it
+    // (#101). Without a Space, or while it is being deleted, the engine opens the site.
+    let shown = shownProfile, profile = notification.profile?.rawValue ?? shown
+    guard profile == shown || !spaces(of: profile).isEmpty && windows?.profilesBeingDeleted.contains(profile) == false
+    else { return url == nil }
     // An unloaded, parked or pinned row loads its page again, unless it moved to another profile. After a restart, or
     // when the row is archived, only the address can name one.
-    let kept = sender?.row.flatMap { profile(of: $0) == shown ? $0 : nil }
-    if let row = kept ?? url.flatMap({ row(at: $0, in: shown) }),
+    let kept = sender?.row.flatMap { self.profile(of: $0) == profile ? $0 : nil }
+    if let row = kept ?? url.flatMap({ row(at: $0, in: profile) }),
        let window = windows?.showInRegularWindow(row) {
       window.revealInSidebar(row)
       front(window)
       return true
     }
     guard let url else { return true }
-    openInToday(url, space: sender?.space, profile: shown)
+    openInToday(url, space: sender?.space, profile: profile)
     return true
   }
 
@@ -177,7 +178,7 @@ final class WebNotificationRouter: WebNotificationShell {
 
   private func space(of row: NodeID) -> SpaceID? { windows?.sidebar.spaceID(containing: row) }
 
-  /// The profile of the window a click would use: the most recent regular one, else a new one.
+  /// The profile of the window a click would use, for an engine that names none: the most recent regular one's.
   private var shownProfile: String { windows?.primaryRegular?.sidebarController.profile ?? "default" }
 
   /// The profile whose Space or Favorites hold the row; nil for a row that is gone.
@@ -237,11 +238,16 @@ final class WebNotificationRouter: WebNotificationShell {
   }
 
   /// The archived or closed page's site as a Today tab, in the Space it came from while that is there and still of
-  /// this profile, else in the one shown.
+  /// this profile, else in the one shown, or the one this profile showed last.
   private func openInToday(_ url: URL, space: SpaceID?, profile: String) {
     guard let windows else { return }
     let window = windows.primaryRegular ?? windows.openWindow(opensFirstTab: false)
-    if let space, spaces(of: profile).contains(space) { window.sidebarController.showSpace(space) }
+    let sidebar = window.sidebarController
+    if let space, spaces(of: profile).contains(space) {
+      sidebar.showSpace(space)
+    } else if sidebar.profile != profile, let home = sidebar.space(for: profile) {
+      sidebar.showSpace(home)
+    }
     window.openInNewTab(url)
     front(window)
   }
