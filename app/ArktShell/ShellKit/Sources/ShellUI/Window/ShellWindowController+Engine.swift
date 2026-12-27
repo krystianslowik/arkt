@@ -182,6 +182,16 @@ extension ShellWindowController {
     engine.activateTab(tab)
   }
 
+  /// Shows the page a hidden Peek belongs to, a row's or a private window's; the Peek comes back over it (#117). An
+  /// open Peek over a split's other pane makes way first.
+  func showPage(ofHiddenPeek source: TabID) {
+    beginPageChange()
+    defer { endPageChange() }                         // #1046: the page and its Peek come as one change
+    peek.makeWay(for: source)
+    if let node = nodeByTab[source] { activate(node: node) } else { selectPrivatePage(source) }
+    peek.shownTabsDidChange()
+  }
+
   /// The engine made `tab` its active tab. The shell follows (an extension's `chrome.tabs.update`, an engine tab
   /// opened in the foreground), except for the engine's own pick after the current tab closed: the shell has chosen
   /// the successor, and the engine is told again. `follow` shows the tab: its row, or a private window's page.
@@ -269,8 +279,8 @@ extension ShellWindowController {
     return result
   }
 
-  /// Loaded tabs whose page plays media, and the split a playing pane belongs to (BH-076). Same rule as Clear
-  /// (`pagePlaysMedia`): the engine snapshot's `isAudible`, which stays true for a muted page that still plays.
+  /// Loaded tabs whose page or hidden Peek plays media, and the split a playing pane belongs to (BH-076). Same rule as
+  /// Clear (`pagePlaysMedia`): the engine snapshot's `isAudible`, which stays true for a muted page that still plays.
   /// Mute alone does not count. A page that is not loaded has no snapshot, so it is never exempt.
   var nodesPlayingMedia: Set<NodeID> {
     var result: Set<NodeID> = []

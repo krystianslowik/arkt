@@ -93,7 +93,21 @@ extension InMemoryEngine: EngineSiteSettings {
     let siteData: SiteData? = if let entry = siteDataByOrigin[origin] { entry } else { SiteData.none }
     return PageInfo(tab: tab, origin: origin, host: Self.host(ofOrigin: origin), connection: connection,
                     certificate: override?.certificate, siteData: siteData,
-                    permissions: (Self.commonPermissions + changed).map { permission($0, origin: origin) })
+                    permissions: (Self.commonPermissions + changed).map { permission($0, origin: origin) },
+                    autoPictureInPicture: autoPictureInPicture(origin: origin))
+  }
+
+  private func autoPictureInPicture(origin: String) -> SiteSwitch? {
+    defaultAutoPictureInPicture.map {
+      let exception = autoPictureInPictureExceptions[origin]
+      return SiteSwitch(isOn: exception ?? $0, isDefault: exception == nil)
+    }
+  }
+
+  public func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String, from tab: TabID) {
+    guard let current = autoPictureInPicture(origin: origin), current.isOn != isOn else { return }
+    autoPictureInPictureExceptions[origin] = isOn == defaultAutoPictureInPicture ? nil : isOn
+    announce(origin)
   }
 
   public func sitesWithPermissions() -> [SitePermissions] {
@@ -113,8 +127,12 @@ extension InMemoryEngine: EngineSiteSettings {
   }
 
   public func resetPermissions(forOrigin origin: String, from tab: TabID) {
-    guard siteExceptions.removeValue(forKey: origin) != nil else { return }
-    changed(origin, from: tab)
+    let hadSwitch = autoPictureInPictureExceptions.removeValue(forKey: origin) != nil
+    if siteExceptions.removeValue(forKey: origin) != nil {
+      changed(origin, from: tab)
+    } else if hadSwitch {
+      announce(origin)                                  // no permission changed: nothing to reload
+    }
   }
 
   /// Records the open panel (`openPageInfoPanels`). Site data comes from `setSiteData(_:forOrigin:)` and costs

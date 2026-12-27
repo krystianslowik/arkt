@@ -113,6 +113,32 @@ final class AlertScreenshotTests: XCTestCase {
     }
   }
 
+  /// The last Incognito window closes while downloads from Incognito run (#557): one, three, and many.
+  func testIncognitoCloseShots() throws {
+    let downloads = FileManager.default.temporaryDirectory.appending(path: "arkt-incognito-shots-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: downloads) }
+    for dark in [false, true] {
+      for (name, count) in [("one", 1), ("three", 3), ("many", 128)] {
+        let engine = InMemoryEngine(downloadFolder: downloads)
+        let windows = ShellWindowSet(engine: engine, sidebar: StubSidebar.sample())
+        let question = IncognitoCloseQuestion(powerOff: NotificationCenter())
+        question.runningDownloads = { count }
+        let controller = windows.openWindow(opensFirstTab: false, kind: .incognito)
+        let window = try XCTUnwrap(controller.window)
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.setFrame(NSRect(x: 80, y: 80, width: 1080, height: 720), display: true)
+        controller.openPrivately(URL(string: "https://example.com/")!)
+        question.windows = { [controller] }
+        XCTAssertFalse(question.allowsClose(of: controller))
+        XCTAssertNotNil(window.attachedSheet)
+        settle(1.2)
+        try save(window, "incognito-close-\(name)-\(dark ? "dark" : "light")")
+        question.withdraw()
+        controller.close()
+      }
+    }
+  }
+
   /// The extension remove sheet (#720, `ext-remove`), plus the 85-character worst case.
   func testExtensionRemoveShots() throws {
     let icon: Data = {

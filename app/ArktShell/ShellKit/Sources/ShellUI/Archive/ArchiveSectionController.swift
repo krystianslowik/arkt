@@ -514,14 +514,14 @@ public final class ArchiveSectionController: NSObject, NSTableViewDataSource, NS
     emptyState.isHidden = !empty
     guard empty else { return }
     if query.hasText {
-      emptyState.show(title: "No Results",
+      emptyState.show(title: "No results",
                       detail: "Nothing in the Archive matches \u{201C}\(query.text.trimmingCharacters(in: .whitespaces))\u{201D}.",
                       symbol: "magnifyingglass")
     } else if query.hasFilters {
-      emptyState.show(title: "No Results", detail: "Nothing in the Archive matches these filters.",
+      emptyState.show(title: "No results", detail: "Nothing in the Archive matches these filters.",
                       symbol: "line.3.horizontal.decrease")
     } else {
-      emptyState.show(title: "No Archived Tabs", detail: "Tabs you close appear here, ready to restore.",
+      emptyState.show(title: "No archived tabs", detail: "Tabs you close appear here, ready to restore.",
                       symbol: "archivebox")
     }
   }
