@@ -373,15 +373,34 @@ struct PageInfoTests {
     #expect(recorder.events(for: id).count == 1, "only the managed one is left, so nothing changes")
     #expect(settings.sitesWithPermissions().first?.permissions.map(\.isManaged) == [true])
 
-    // Reset Site beside it puts Auto Picture in Picture back all the same (#651).
-    engine.defaultAutoPictureInPicture = true
-    settings.setAutoPictureInPicture(false, forOrigin: origin, from: id)
-    settings.resetPermissions(forOrigin: origin, from: id)
-    #expect(settings.pageInfo(of: id)?.autoPictureInPicture == SiteSwitch(isOn: true, isDefault: true))
-    #expect(try permission(.camera).setting == .block)
-
     engine.setManagedPermission(.camera, to: nil, forOrigin: origin)
     #expect(try permission(.camera).setting == .allow, "the site's own setting is back")
+  }
+
+  /// Reset Site beside a managed setting: Auto Picture in Picture (#651) goes back without a reload, the managed
+  /// setting stays, and the user's own one below it is kept.
+  @Test func aResetBesideAManagedSettingTakesOnlyTheSwitch() throws {
+    let engine = InMemoryEngine()
+    engine.defaultAutoPictureInPicture = true
+    let origin = "https://fieldguide.example"
+    let (id, other) = (try tab(engine, origin + "/"), try tab(engine, origin + "/"))
+    let settings = try self.settings(engine)
+    settings.setPermission(.camera, to: .block, forOrigin: origin, from: other)     // so `id` has no reload to offer
+    engine.setManagedPermission(.camera, to: .allow, forOrigin: origin)
+    settings.setAutoPictureInPicture(false, forOrigin: origin, from: id)
+    let recorder = EventRecorder(engine)
+
+    settings.resetPermissions(forOrigin: origin, from: id)
+
+    let info = try #require(settings.pageInfo(of: id))
+    #expect(info.autoPictureInPicture == SiteSwitch(isOn: true, isDefault: true))
+    #expect(info.permissions.first { $0.kind == .camera }?.setting == .allow)
+    #expect(recorder.events(for: id) == [.pageInfoChanged(id)])
+    settings.pageInfoDidClose(tab: id)
+    #expect(engine.infobars(of: id).isEmpty, "nothing to reload")
+    engine.setManagedPermission(.camera, to: nil, forOrigin: origin)
+    let camera = try #require(settings.pageInfo(of: id)?.permissions.first { $0.kind == .camera })
+    #expect(camera.setting == .block && !camera.isManaged && !camera.isDefault, "the user's own choice is back")
   }
 }
 
