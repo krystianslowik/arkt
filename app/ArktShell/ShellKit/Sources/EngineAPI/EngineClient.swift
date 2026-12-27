@@ -362,7 +362,7 @@ public protocol EngineClient: AnyObject {
   var dataClearing: (any EngineDataClearing)? { get }
 
   /// The same for `profile`: for Default the object of `dataClearing`, for another profile one of its own, which leaves
-  /// the others alone. Nil while the engine has no data of that profile to clear. Default: nil for all but Default.
+  /// the others alone, also their downloads (`DownloadItem.profile`). Nil while the engine has no data of that profile to clear. Default: nil for all but Default.
   func dataClearing(of profile: EngineProfileID) -> (any EngineDataClearing)?
 
   /// Ordered, main-thread delivery of every event. Delivery is synchronous, except that an
