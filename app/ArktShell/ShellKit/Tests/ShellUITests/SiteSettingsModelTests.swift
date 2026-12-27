@@ -115,7 +115,8 @@ struct SiteSettingsModelTests {
     #expect(model.sites.first?.summary == words["\(choice)"])
   }
 
-  /// The engine may report a pause over a choice of the user's. It is said once, as the pause.
+  /// With a stricter general default, a site's own Ask is a choice of the user's, and the pause hides it. It is said
+  /// once, as the pause.
   @Test func aPauseOverAChoiceIsSaidOnce() {
     let camera = SitePermission(kind: .camera, title: "Camera", setting: .block, isDefault: false,
                                 isBlockedAfterUnansweredQuestions: true)

@@ -313,18 +313,39 @@ struct PageInfoTests {
     let engine = InMemoryEngine()
     let id = try tab(engine, "https://alpha.example/")
     let site = try settings(engine)
-    engine.pausePermission(.sound, forOrigin: "https://alpha.example")
+    engine.pausePermission(.clipboard, forOrigin: "https://alpha.example")
     let paused = try #require(site.pageInfo(of: id)?.permissions.last)
-    #expect(paused.kind == .sound && paused.setting == .block && paused.isDefault && paused.hasSomethingToReset)
+    #expect(paused.kind == .clipboard && paused.setting == .block && paused.isDefault && paused.hasSomethingToReset)
     let recorder = EventRecorder(engine)
 
-    site.setPermission(.sound, to: .block, forOrigin: "https://alpha.example", from: id)
+    site.setPermission(.clipboard, to: .block, forOrigin: "https://alpha.example", from: id)
 
     #expect(recorder.events(for: id) == [.pageInfoChanged(id)])
     let blocked = try #require(site.pageInfo(of: id)?.permissions.last)
     #expect(blocked.setting == .block && !blocked.isDefault && !blocked.isBlockedAfterUnansweredQuestions)
-    site.setPermission(.sound, to: .block, forOrigin: "https://alpha.example", from: id)
+    site.setPermission(.clipboard, to: .block, forOrigin: "https://alpha.example", from: id)
     #expect(recorder.events(for: id).count == 1, "the second time it is what it has")
+  }
+
+  /// An Allow or a Block of the user's wins over a pause, as in Chromium.
+  @Test(arguments: [PermissionSetting.allow, .block])
+  func aPauseCountsOnlyWhileTheSettingIsAsk(_ choice: PermissionSetting) throws {
+    let engine = InMemoryEngine()
+    let origin = "https://alpha.example"
+    engine.setPermission(.camera, to: choice, forOrigin: origin)
+    engine.pausePermission(.camera, forOrigin: origin)
+    let camera = try #require(engine.sitesWithPermissions().first?.permissions.first)
+    #expect(camera.setting == choice && !camera.isBlockedAfterUnansweredQuestions)
+    engine.resetPermissions(forOrigin: origin)
+    #expect(engine.sitesWithPermissions().isEmpty)
+  }
+
+  /// The contract runner's pages have a port already; two ports would be no address at all.
+  @Test func theContractsNeighborHasOnePort() {
+    #expect(EngineContract.anotherPort("http://127.0.0.1:1234") == "http://127.0.0.1:8443")
+    #expect(EngineContract.anotherPort("https://alpha.example") == "https://alpha.example:8443")
+    #expect(EngineContract.anotherPort("http://[::1]:8443") == "http://[::1]:8444")
+    #expect(EngineContract.anotherPort("no address") == nil)
   }
 
   @Test func aPauseEndsByItselfWithoutATrace() throws {

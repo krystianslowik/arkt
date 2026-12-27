@@ -236,16 +236,16 @@ struct PageInfoModelTests {
     let question = try site(SiteSwitch(isOn: true, isDefault: true)).resetQuestion
     #expect(question.title == "Reset settings for fieldguide.example?")
     #expect(question.paragraphs.map(\.text) == [
-      "The permissions and Auto Picture in Picture shown here go back to their defaults. A wider setting still "
-        + "applies, such as one for the whole domain. Cookies and site data stay.",
+      "The permissions and Auto Picture in Picture shown here go back to their defaults. Cookies, site data and "
+        + "any settings for the whole domain stay.",
     ])
     #expect(question.primaryTitle == "Reset Site")
     #expect(question.cancelTitle == "Cancel")
     #expect(question.isDestructive)
     #expect(question.defaultButton == .none, "Return resets nothing")
     #expect(try site(nil).resetQuestion.paragraphs.map(\.text) == [
-      "The permissions shown here go back to their defaults. A wider setting still applies, such as one for the whole "
-        + "domain. Cookies and site data stay.",
+      "The permissions shown here go back to their defaults. Cookies, site data and any settings for the whole domain "
+        + "stay.",
     ])
   }
 

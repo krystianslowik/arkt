@@ -72,7 +72,8 @@ public protocol EnginePreferences: AnyObject {
   /// Whether `setPageColorScheme` works.
   var canSetPageColorScheme: Bool { get }
   /// For every profile and private windows, at once. The engine does not store it: the shell sets it at each start,
-  /// before the first window. The value it already has changes nothing.
+  /// before the first window, and so before the engine has a profile: it has to take the value that early. The value it
+  /// already has changes nothing.
   func setPageColorScheme(_ scheme: PageColorScheme)
 }
 

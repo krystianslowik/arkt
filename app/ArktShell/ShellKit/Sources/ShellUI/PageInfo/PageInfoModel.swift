@@ -190,8 +190,8 @@ struct PageInfoModel: Equatable {
   /// reset does not reach a setting for a whole domain.
   static func resetText(hasAutoPictureInPicture: Bool) -> String {
     let what = hasAutoPictureInPicture ? "The permissions and Auto Picture in Picture" : "The permissions"
-    return "\(what) shown here go back to their defaults. A wider setting still applies, such as one for the whole "
-      + "domain. Cookies and site data stay."
+    return "\(what) shown here go back to their defaults. Cookies, site data and any settings for the whole "
+      + "domain stay."
   }
 
   /// What Reset Site asks (#651). Return presses nothing, Escape cancels.

@@ -295,8 +295,8 @@ final class SiteSettingsWindowTests: XCTestCase {
     XCTAssertTrue(controller.window?.attachedSheet === sheet.window)
     XCTAssertEqual(sheet.view.titleField.stringValue, "Reset settings for fieldguide.example?")
     XCTAssertEqual(sheet.view.paragraphFields.map(\.stringValue),
-                   ["The permissions shown here go back to their defaults. A wider setting still applies, such as one "
-                     + "for the whole domain. Cookies and site data stay."])
+                   ["The permissions shown here go back to their defaults. Cookies, site data and any settings for "
+                     + "the whole domain stay."])
     XCTAssertEqual(sheet.view.primaryButton.title, "Reset Site")
     XCTAssertEqual(sheet.view.primaryButton.style, .destructive)
     XCTAssertEqual(sheet.view.primaryButton.keyEquivalent, "", "Return resets nothing")

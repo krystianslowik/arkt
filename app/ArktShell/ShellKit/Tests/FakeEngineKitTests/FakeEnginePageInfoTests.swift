@@ -18,6 +18,14 @@ struct FakeEnginePageInfoTests {
     table.pageInfo(tab: tab, url: URL(string: address), hasOnlySecureContent: secure)
   }
 
+  /// A host in brackets keeps its colons and loses only the port.
+  @Test func anIPv6HostStaysWhole() {
+    var table = FakeSitePermissions()
+    _ = table.set(.camera, to: .block, forOrigin: "http://[::1]:3000")
+    _ = table.set(.camera, to: .block, forOrigin: "https://[::1]")
+    #expect(table.sites().map(\.host) == ["[::1]", "[::1]"])
+  }
+
   @Test func connectionFollowsTheSchemeAndSecureContent() {
     #expect(info("https://fieldguide.example/")?.connection == .secure)
     #expect(info("https://fieldguide.example/", secure: false)?.connection == .notFullySecure, "mixed content")

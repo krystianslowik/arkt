@@ -147,7 +147,7 @@ extension EngineContract {
     let (a, b) = try await twoSites(h, engine)
     let first = try requireValue(site.pageInfo(of: a), "page info of \(a)")
     let second = try requireValue(site.pageInfo(of: b), "page info of \(b)")
-    let neighbor = "\(first.origin):8443"
+    let neighbor = try requireValue(anotherPort(first.origin), "another port of \(first.origin)")
     defer { for origin in [first.origin, second.origin, neighbor] { site.resetPermissions(forOrigin: origin) } }
     site.setPermission(.camera, to: .block, forOrigin: neighbor)
     let before = first.permissions.first { $0.kind == .camera }?.setting
@@ -169,7 +169,15 @@ extension EngineContract {
     try require(reloadInfobars(recorder, a).isEmpty, "no reload is offered")
   }
 
-  /// Every choice ends a pause, Block too: it then lasts.
+  /// The same scheme and host with a port of its own, whether `origin` names one or not.
+  static func anotherPort(_ origin: String) -> String? {
+    guard var parts = URLComponents(string: origin), parts.host != nil else { return nil }
+    parts.port = parts.port == 8443 ? 8444 : 8443
+    return parts.string
+  }
+
+  /// Every choice ends a pause, Block too: it then lasts. A pause counts only while the site has no Allow or Block of
+  /// its own, so each round starts from a reset.
   public static func anyChoiceEndsAPause(_ h: EngineHarness) async throws {
     let engine = h.makeEngine()
     let site = try siteSettingsWithoutTab(engine)
@@ -180,6 +188,7 @@ extension EngineContract {
       site.sitesWithPermissions().first { $0.origin == origin }?.permissions.first { $0.kind == .camera }
     }
     for choice in [PermissionSetting.allow, .ask, .block, nil] {
+      site.resetPermissions(forOrigin: origin)
       try await pausePermission(engine, .camera, origin)
       let paused = try requireValue(camera(), "the paused permission on the list")
       try require(paused.setting == .block && paused.isBlockedAfterUnansweredQuestions, "the list says it is paused")

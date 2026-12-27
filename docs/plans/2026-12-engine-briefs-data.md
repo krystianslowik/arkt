@@ -566,17 +566,37 @@ Settings lists sites through `sitesWithPermissions`, which needs no tab. (built 
 same two calls on the engine, for the profile it started with: `setPermission:toSetting:forOrigin:` and `resetPermissionsForOrigin:`.
 No patch. Size S.
 
-- Share the code with the tab's calls, so patterns and embargoes are handled the same way.
+Contract rule 43 says what the shell expects; the traps are where today's code for a tab does something else.
+
+- Share the writing code with the tab's calls, but not its checks as they are: `SetPermission` drops a setting the permission already
+  reads. During an embargo it reads Block, so choosing Block does nothing. (built before) Block must then be stored and the embargo
+  removed, with and without a tab.
+- **Paused** (additive value for the list and for page info): the setting is Ask and `PermissionDecisionAutoBlocker` has an embargo.
+  Say so beside the setting, which reads Block. An Allow or a Block of the user's wins over an embargo. The end of the week sends
+  no event.
+- The list reads stored exceptions only, and leaves out what is at its default, so a site that is only paused is missing. (built before)
+  Add the origins of `GetEmbargoedOrigins`.
+- **Auto Picture in Picture:** a site that differs from the default is on the list for it alone. Add
+  `setAutoPictureInPicture:forOrigin:`; the reset clears it too.
+- Leave out a permission given for one visit: it is gone with the page.
+- The list and the reset cover every permission our own prompts can store, and the devices a user gave the site (USB, serial, HID,
+  Bluetooth). What has no row in the shell sets `hasOtherPermissions`. Files and folders are a known gap.
+- An address that names another port, or another scheme, is another site. An address that is not valid changes nothing.
+- `changesSitesWithoutTab` answers true only when all three calls, the complete list and the complete reset are there. Until then Settings
+  shows no list.
 - The "reload this page" bar belongs to a tab's open panel. A change from Settings does not show it.
 - Send `PageInfoChanged` to open tabs of that site, as today.
 
-**Smoke:** without any tab of the site, set camera to Block and reset it. With a tab open, its page info follows.
+**Smoke:** without any tab of the site, set camera to Block and reset it. With a tab open, its page info follows. Leave a site's
+camera question unanswered until Chromium stops asking: the site is on the list as paused, Block makes it last, and a reset removes it.
+Turn Auto Picture in Picture off for a site with nothing else: it is on the list, and a reset removes it.
 
 <details><summary>Files</summary>
 
 - `HostContentSettingsMap`: [components/content_settings/core/browser/host_content_settings_map.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#76)
 - `GEOLOCATION_WITH_OPTIONS`: [components/content_settings/core/common/content_settings_types.mojom](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/common/content_settings_types.mojom#43)
 - `sitesWithPermissions`: `engine/arkt/api/arkt_engine.h`
+- What a tab's calls do today: `engine/arkt/api/arkt_page_info.cc`
 
 </details>
 
@@ -660,7 +680,8 @@ second one fails a debug check. (read in source)
    [updates its page](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/web_contents/web_contents_impl.cc#12919) when it changes, and our window works out its
    colors anew each time it is asked. (read in source) A change of macOS appearance takes the same path, so Automatic should already
    work live. (assumption: never tested in Arkt)
-3. The shell stores the choice and sets it again at each start, before the first tab opens.
+3. The shell stores the choice and sets it again at each start, before the first window and before `embedderReady`. Keep a value that
+   comes too early and apply it as soon as the native theme exists.
 
 **Why not Chrome's own setting:**
 [`SetBrowserColorScheme`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/themes/theme_service.h#198) belongs to one profile, our window does not read it, and private pages

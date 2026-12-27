@@ -32,7 +32,7 @@ struct FakeSitePermissions {
 
   private static func host(ofOrigin origin: String) -> String {
     let afterScheme = origin.range(of: "://").map { String(origin[$0.upperBound...]) } ?? origin
-    return afterScheme.split(separator: ":").first.map(String.init) ?? afterScheme
+    return afterScheme.replacingOccurrences(of: #":\d+$"#, with: "", options: .regularExpression)
   }
 
   private func permission(_ kind: SitePermissionKind, origin: String) -> SitePermission {

@@ -4,8 +4,8 @@ import EngineAPITestSupport
 import XCTest
 @testable import ShellUI
 
-/// Settings > Sites (#629) and the rows the engine keeps in Privacy and Appearance (#616, #628) at true size in light and
-/// dark. Skipped unless `ARKT_SITES_SHOTS_DIR` names a folder; writes
+/// Settings > Sites (#629) and the rows the engine keeps in Privacy and Appearance (#616, #628) at true size in light
+/// and dark. Skipped unless `ARKT_SITES_SHOTS_DIR` names a folder; writes
 /// `sites-<state>-<light|dark>.png` there. Synthetic data only.
 @MainActor
 final class SiteSettingsScreenshotTests: XCTestCase {

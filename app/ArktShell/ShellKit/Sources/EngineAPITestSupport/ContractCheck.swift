@@ -1,7 +1,7 @@
 import EngineAPI
 
-/// Every check of the shared engine contract (rules 1-28, 32, 34, 39 and 43), so the XCTest and Swift Testing suites and
-/// the in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it
+/// Every check of the shared engine contract (rules 1-28, 32, 34, 39 and 43), so the XCTest and Swift Testing suites
+/// and the in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it
 /// complete.
 public enum ContractCheck: String, CaseIterable, Sendable {
   // Rules 1-10

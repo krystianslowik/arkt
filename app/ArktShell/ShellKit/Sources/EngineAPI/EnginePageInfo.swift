@@ -117,8 +117,9 @@ public struct SitePermission: Equatable, Sendable, Identifiable {
   /// What the pop-up offers, in the engine's order. Always contains `setting`.
   public var options: [PermissionSetting]
   /// The engine blocks it by itself for a week, because the site's question was closed or left unanswered too often:
-  /// nobody chose Block. `setting` is Block then, and `isDefault` says what it would say without the pause. Any choice
-  /// ends it, Block too, which then lasts; so does a reset. It ends by itself without an event.
+  /// nobody chose Block. True only while the setting would be Ask without it; an Allow or a Block of the user's wins.
+  /// `setting` is Block then, and `isDefault` says what it would say without the pause. Any choice ends it, Block too,
+  /// which then lasts; so does a reset. It ends by itself without an event.
   public var isBlockedAfterUnansweredQuestions: Bool
 
   public var id: SitePermissionKind { kind }

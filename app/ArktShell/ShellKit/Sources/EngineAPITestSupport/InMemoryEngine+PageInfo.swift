@@ -75,17 +75,23 @@ extension InMemoryEngine: EngineSiteSettings {
 
   private func permission(_ kind: SitePermissionKind, origin: String) -> SitePermission {
     let exception = siteExceptions[origin]?[kind]
-    let isPaused = pausedPermissions[origin]?.contains(kind) == true
+    let isPaused = isPaused(kind, origin: origin)
     return SitePermission(kind: kind, title: Self.title(kind),
                           setting: isPaused ? .block : exception ?? Self.defaultSetting(kind),
                           isDefault: exception == nil, options: Self.options(kind),
                           isBlockedAfterUnansweredQuestions: isPaused)
   }
 
+  /// As in Chromium, a pause counts only while the setting is Ask: an Allow or a Block of the user's wins.
+  private func isPaused(_ kind: SitePermissionKind, origin: String) -> Bool {
+    pausedPermissions[origin]?.contains(kind) == true
+      && (siteExceptions[origin]?[kind] ?? Self.defaultSetting(kind)) == .ask
+  }
+
   /// The permissions the site has something of its own for.
   private func ownKinds(_ origin: String) -> [SitePermissionKind] {
     SitePermissionKind.allCases.filter {
-      siteExceptions[origin]?[$0] != nil || pausedPermissions[origin]?.contains($0) == true
+      siteExceptions[origin]?[$0] != nil || isPaused($0, origin: origin)
     }
   }
 
@@ -182,8 +188,10 @@ extension InMemoryEngine: EngineSiteSettings {
     if pausedPermissions[origin]?.isEmpty == true { pausedPermissions[origin] = nil }
   }
 
-  /// Test hook: the site's question was left unanswered too often, so the engine blocks it for a week.
+  /// Test hook: the site's question was left unanswered too often, so the engine blocks it for a week. Does nothing
+  /// for a permission that is not at Ask, which no site can ask for.
   public func pausePermission(_ kind: SitePermissionKind, forOrigin origin: String) {
+    guard permission(kind, origin: origin).setting == .ask else { return }
     pausedPermissions[origin, default: []].insert(kind)
     announce(origin)
   }

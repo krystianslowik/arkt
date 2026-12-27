@@ -121,8 +121,8 @@ and translate exceptions (they live in the page's site controls).
   list's filter by permission stands in for the arrows that #629 wanted on the default rows.
   With it the bar has eight items, 78 wide instead of 84. A permission put back to its default stays in the open site
   until the site closes, so the choice can be taken back. *Reset Site...* is the site panel's action (#651) with the
-  same name and the same question. It promises only what is shown: a setting for the whole domain, cookies and site data
-  stay. Focus
+  same name and the same question. It promises only what is shown: cookies, site data and settings for the whole
+  domain stay. Focus
   starts on Cancel, and Return resets nothing. There is no button for all sites at once.
   A site is a scheme, a host and a port. The port always shows, the scheme when it is not https or when two sites
   share a host. A reset that leaves the site on the list, because a setting for the whole domain or a policy still
