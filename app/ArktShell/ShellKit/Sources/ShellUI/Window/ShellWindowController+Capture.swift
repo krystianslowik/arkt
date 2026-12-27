@@ -17,7 +17,8 @@ extension ShellWindowController {
       },
       allowsFullPage: { [weak self] in self?.isPrivateWindow == false },
       focusPage: { [weak self] tab in self?.engine.focusPage(of: tab) },
-      pasteboard: { [weak self] in self?.pasteboard ?? .general }))
+      pasteboard: { [weak self] in self?.pasteboard ?? .general },
+      willStart: { [weak self] in self?.boosts?.stopPicking(reopens: false) }))               // #645
   }
 
   /// File > Capture... (KB-061).

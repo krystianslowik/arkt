@@ -20,6 +20,8 @@ final class CaptureController {
     var allowsFullPage: @MainActor () -> Bool = { true }
     var focusPage: @MainActor (TabID) -> Void
     var pasteboard: @MainActor () -> NSPasteboard
+    /// A capture is about to take the page: another tool on it goes first.
+    var willStart: @MainActor () -> Void = {}
     /// It started or ended.
     var changed: @MainActor () -> Void = {}
   }
@@ -223,6 +225,7 @@ final class CaptureController {
   }
 
   private func present(_ tab: TabID, _ mode: CaptureOverlayView.Mode) -> CaptureOverlayView? {
+    host.willStart()
     guard let page = host.page(tab), let window = page.window else { return nil }
     let overlay = CaptureOverlayView(page: page, mode: mode, offersFullPage: fullPageCapture != nil)
     overlay.onCapture = { [weak self] in self?.capture() }

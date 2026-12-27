@@ -324,6 +324,45 @@ final class BoostsWindowTests: XCTestCase {
     return picker
   }
 
+  func testACaptureEndsPicking() throws {
+    controller.capture.announce = { _ in }
+    engine.holdsFullPageParts = true
+    let capture = controller.capture
+    for start in [{ capture.start() }, { capture.captureFullPage() }] {
+      _ = try startPicking()
+      start()
+      XCTAssertTrue(capture.isCapturing, "fixture: a capture")
+      XCTAssertNil(boosts.picker)
+      capture.cancel()
+    }
+  }
+
+  func testPickingEndsACapture() throws {
+    controller.capture.announce = { _ in }
+    engine.holdsFullPageParts = true
+    controller.capture.captureFullPage()
+    XCTAssertTrue(controller.capture.isCapturing, "fixture: a capture")
+    let picker = try startPicking()
+    XCTAssertFalse(controller.capture.isCapturing)
+    XCTAssertTrue(controller.window?.firstResponder === picker.doneButton, "Escape is the picker's")
+  }
+
+  func testWhatThePageAsksEndsPicking() throws {
+    _ = try startPicking()
+    engine.raiseDialog(in: tab, kind: .confirm, message: "Really?")
+    XCTAssertNil(boosts.picker)
+    controller.javaScriptDialogs.closeAll()
+    _ = try startPicking()
+    _ = try XCTUnwrap(engine.raisePagePrompt(in: tab, .signIn(SignInPrompt(isSecure: true, userName: "robin"))))
+    XCTAssertNil(boosts.picker)
+  }
+
+  func testEscapeWhilePickingKeepsFullScreen() throws {
+    XCTAssertFalse(controller.fullScreen.isEscapeTaken(), "fixture: nothing else takes it")
+    _ = try startPicking()
+    XCTAssertTrue(controller.fullScreen.isEscapeTaken())
+  }
+
   /// None of them ends in an ellipsis.
   private func assertWhole(_ labels: [NSTextField], line: UInt = #line) {
     for label in labels {

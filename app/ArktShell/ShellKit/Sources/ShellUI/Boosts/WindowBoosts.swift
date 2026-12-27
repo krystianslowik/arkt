@@ -94,6 +94,9 @@ final class WindowBoosts {
     case .pageReplaced(let tab):                      // not when a load starts: it may leave the page as it is
       if tabsToReload.remove(tab) != nil { panel.refresh() }
     case .tabClosed(let tab, _): tabsToReload.remove(tab)
+    // What the page asks takes the keyboard, so Escape would no longer end picking.
+    case .dialogRequested(let dialog) where dialog.tab == place?.tab: stopPicking(reopens: false)
+    case .pagePromptRequested(let prompt) where prompt.isSheet && prompt.tab == place?.tab: stopPicking(reopens: false)
     default: break
     }
   }
@@ -160,6 +163,7 @@ final class WindowBoosts {
     panel.hide(keyboard: false)
     closeCode(keyboard: false)
     stopPicking(reopens: false)
+    owner.capture.cancel()                                 // #646: one tool has the page
     guard center.engine.startPicking(in: tab, onEvent: { [weak self] in self?.handle($0) }) else { return }
     center.turnOnToHide(on: site)
     let view = BoostPickerView(frame: .zero)
