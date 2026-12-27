@@ -85,6 +85,7 @@ Library section. The setting is off.
 dock's Full Page show only for an engine that has it; Chromium's does not yet.
 
 - Before a frame is drawn the dock is at the bottom of the page, in the middle.
+- The dock is 36 pt tall, as every bar since the 2027 look (`ControlStyle.barHeight`), not 40.
 - With the dock above the frame, or with no room at the top, the size readout is inside the frame.
 - A frame that covers nearly the whole height has the dock inside, at its bottom.
 - VoiceOver's increment and decrement make the frame 10 pt larger or smaller.

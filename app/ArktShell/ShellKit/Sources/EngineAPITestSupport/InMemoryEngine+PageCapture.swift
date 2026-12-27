@@ -2,6 +2,7 @@ import EngineAPI
 
 // Capture (#646): a full page is `fullPageParts` frames tall. With `holdsFullPageParts` each part waits for
 // `finishFullPagePart()`, so a test can look at the progress and stop in the middle.
+// Every address change here is a new document (`load`), so another address means the page went away (rule 29).
 extension InMemoryEngine: EnginePageCapture {
   public var pageCapture: (any EnginePageCapture)? { offersPageCapture ? self : nil }
 

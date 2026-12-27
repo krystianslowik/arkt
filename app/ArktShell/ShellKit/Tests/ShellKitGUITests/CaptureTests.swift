@@ -380,6 +380,21 @@ final class CaptureTests: XCTestCase {
     XCTAssertFalse(capture.isCapturing, "Esc still works")
   }
 
+  /// Here only the crash itself ends it: the keyboard, which leaves for the crash page's Reload, is watched while a
+  /// frame is chosen and not now.
+  func testACrashEndsTheFullPageAtOnceAndSavesNothing() async throws {
+    engine.holdsFullPageParts = true
+    controller.captureFullPage(nil)
+    await suspendUntil("the first part") { self.capture.overlay?.panel?.progress?.part == 1 }
+    let work = try XCTUnwrap(capture.work)
+    engine.crash(try XCTUnwrap(controller.currentTab), status: .crashed)
+    XCTAssertFalse(capture.isCapturing)
+    await work.value
+    XCTAssertNil(pasteboard.data(forType: .png))
+    XCTAssertTrue(files().isEmpty)
+    XCTAssertNil(controller.toasts.current)
+  }
+
   func testAPageThatGoesElsewhereMeanwhileIsNotSaved() async throws {
     engine.holdsFullPageParts = true
     controller.captureFullPage(nil)
