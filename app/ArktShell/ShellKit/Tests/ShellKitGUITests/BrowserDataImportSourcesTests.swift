@@ -36,7 +36,8 @@ final class BrowserDataImportSourcesTests: XCTestCase {
     let picker: BrowserDataImportPicker
     let sheet: BrowserDataImportSheet
 
-    init() {
+    /// `showsSheet` false: for another view of the import. A source tells one view, so the sheet would not close.
+    init(showsSheet: Bool) {
       let profiles = ["Personal", "Work"].map {
         BrowserProfile(browser: .chrome, name: $0, directory: URL(fileURLWithPath: "/nonexistent/chrome/\($0)"))
       }
@@ -56,7 +57,7 @@ final class BrowserDataImportSourcesTests: XCTestCase {
                         backing: .buffered, defer: false)
       window.isReleasedWhenClosed = false
       sheet = BrowserDataImportSheet(source: picker, reduceMotion: true)
-      sheet.begin(on: window)
+      if showsSheet { sheet.begin(on: window) } else { picker.start() }
     }
 
     var content: ImportContentView { sheet.content }
@@ -110,8 +111,8 @@ final class BrowserDataImportSourcesTests: XCTestCase {
     rigs = []
   }
 
-  private func open() async -> Rig {
-    let rig = Rig()
+  private func open(showsSheet: Bool = true) async -> Rig {
+    let rig = Rig(showsSheet: showsSheet)
     rigs.append(rig)
     await browserDataImportUntil("the reading") { rig.reading.count == 1 }
     return rig
@@ -132,7 +133,7 @@ final class BrowserDataImportSourcesTests: XCTestCase {
 
   /// The first run's consent: short content in the middle, long content from the top.
   func testTheFirstRunsImportStandsInTheMiddle() async throws {
-    let rig = await open()
+    let rig = await open(showsSheet: false)
     let hero = ImportHeroView(source: rig.picker, appearance: OnboardingAppearance(flavor: .light, reduceMotion: true),
                               compact: false)
     hero.frame = NSRect(x: 0, y: 0, width: 1120, height: 2000)
