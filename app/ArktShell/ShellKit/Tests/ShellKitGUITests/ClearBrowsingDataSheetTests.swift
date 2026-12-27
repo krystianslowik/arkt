@@ -35,6 +35,14 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
       + (0..<14).map { _ in .init(.cookies, at: now) } + [.init(.cache, at: now, bytes: 412_000_000)])
   }
 
+  /// All of it makes the longest summary, which wraps.
+  private static func longest() -> InMemoryDataClearing {
+    let now = Date()
+    return InMemoryDataClearing((0..<12_486).map { .init(.history, at: now, isImported: $0 == 0) }
+      + (0..<3_180).map { _ in .init(.cookies, at: now) } + [.init(.cache, at: now, bytes: 999_900_000_000),
+                                                             .init(.downloads, at: now)])
+  }
+
   private func parent() -> NSWindow {
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 680, height: 640), styleMask: [.titled, .closable],
                           backing: .buffered, defer: false)
@@ -84,11 +92,7 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
   }
 
   func testNothingOverlapsOrLeavesTheSheetAtItsLongest() async throws {
-    let now = Date()
-    let data = InMemoryDataClearing((0..<12_486).map { .init(.history, at: now, isImported: $0 == 0) }
-      + (0..<3_180).map { _ in .init(.cookies, at: now) } + [.init(.cache, at: now, bytes: 999_900_000_000),
-                                                             .init(.downloads, at: now)])
-    let (sheet, _) = open(data, profile: String(repeating: "Long profile name ", count: 6))
+    let (sheet, _) = open(Self.longest(), profile: String(repeating: "Long profile name ", count: 6))
     let content = sheet.content
     content.rangePopUp.select("All time")
     content.rows.last?.checkbox.onToggle?(true)
@@ -108,6 +112,34 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(profile.frame.minX, content.rangePopUp.frame.maxX)
     XCTAssertGreaterThan(content.summaryLabel.frame.height, 20, "it wraps")
     XCTAssertEqual(try XCTUnwrap(sheet.window?.contentView).bounds.height, content.clearButton.frame.maxY + 20)
+  }
+
+  /// The panel of every window sheet, not the system's white one, and it follows the sheet when a line wraps.
+  func testItIsDrawnOnTheBrandSurface() async throws {
+    for (name, flavor) in [(NSAppearance.Name.aqua, ThemeFlavor.light), (.darkAqua, .dark)] {
+      let (sheet, _) = open(Self.longest())
+      let window = try XCTUnwrap(sheet.window), view = try XCTUnwrap(window.contentView)
+      window.appearance = NSAppearance(named: name)
+      await counted(sheet)
+      let height = view.bounds.height
+      sheet.content.rangePopUp.select("All time")
+      sheet.content.rows.last?.checkbox.onToggle?(true)
+      await counted(sheet)
+      XCTAssertGreaterThan(view.bounds.height, height, "the summary wraps")
+      XCTAssertEqual(sheet.content.bounds.size, view.bounds.size)
+      view.layoutSubtreeIfNeeded()
+      let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+      view.cacheDisplay(in: view.bounds, to: rep)
+      let scale = CGFloat(rep.pixelsWide) / view.bounds.width
+      let surface = BrandTokens.surfaceBrand.resolve(flavor)
+      for y in [20, view.bounds.height / 2, view.bounds.height - 20] {
+        let color = try XCTUnwrap(rep.colorAt(x: Int(8 * scale), y: Int(y * scale))?.usingColorSpace(.sRGB))
+        for (drawn, token) in [(color.redComponent, surface.red), (color.greenComponent, surface.green),
+                               (color.blueComponent, surface.blue), (color.alphaComponent, 1)] {
+          XCTAssertEqual(drawn, token, accuracy: 0.012, "\(flavor) at \(y): \(color)")
+        }
+      }
+    }
   }
 
   func testAClickOnTheCostLineTogglesItsKind() async throws {
