@@ -207,14 +207,15 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(next, "fieldguide.example", "the next page starts from its own host")
   }
 
-  /// A domain too long on its own loses the end of its own label, never its start, and keeps its suffix and port.
+  /// A domain too long on its own loses the end of its own label, never its start, and keeps its suffix. The
+  /// engine's host has no port, so the panel shows none.
   func testADomainTooLongForThePanelKeepsItsStartAndSuffix() throws {
     let longest = String(repeating: "abcdefg-", count: 7) + "google"
     XCTAssertLessThanOrEqual(longest.count, 63, "a label's limit")
     let cases = [
       ("accounts-sign-in-to-continue-with-your-google.example", "accounts-sign-in", "\u{2026}.example"),
       ("\(longest).example", "abcdefg-", "\u{2026}.example"),
-      ("www.\(longest).example:8443", "abcdefg-", "\u{2026}.example:8443"),
+      ("www.\(longest).example:8443", "abcdefg-", "\u{2026}.example"),
       ("xn--bergfhrer-verband-kartenarchiv-q9b-sektion-nordwest-archiv.example", "xn--bergf", "\u{2026}.example"),
     ]
     for (host, start, end) in cases {
