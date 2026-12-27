@@ -216,7 +216,7 @@ final class PagePromptSheetTests: XCTestCase {
       autoreleasepool { WindowLeakGuard.leftOpen(before: before, after: NSApp.windows).isEmpty }
     }
     let new = NSApp.windows.filter { !before.contains(ObjectIdentifier($0)) }
-    XCTAssertLessThanOrEqual(new.filter { "\(type(of: $0))" == "SPRoundedWindow" }.count, 1, WindowLeakGuard.kinds(new))
+    XCTAssertLessThanOrEqual(new.filter { $0.className == "SPRoundedWindow" }.count, 1, WindowLeakGuard.kinds(new))
   }
 
   private func assertNoPassword(in sheet: PagePromptSheet, _ why: String = "", line: UInt = #line) {
