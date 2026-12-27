@@ -122,10 +122,10 @@ final class PageInfoPanelView: NSView {
     readOnlyLabel.stringValue = model.readOnlyNote ?? ""
     readOnlyLabel.isHidden = model.readOnlyNote == nil || model.rows.isEmpty
     rebuildRows(model.rows)
-    for popUp in popUps { popUp.isEnabled = !model.isReadOnly }
+    for (row, value) in zip(rows, model.rows) { row.popUp.isEnabled = !model.isReadOnly && !value.isManaged }
     if !model.canResetSite { endResetQuestion() }               // reset elsewhere: nothing left to ask about
     // The focused control went off or away with the change: the same permission's new pop-up, else the first control.
-    if let focused, focused.window == nil || (focused === resetButton && !resetButton.isEnabled) {
+    if let focused, focused.window == nil || (focused as? NSControl)?.isEnabled == false {
       window?.makeFirstResponder(rows.first { $0.kind == focusedKind && $0.popUp.isEnabled }?.popUp ?? firstControl)
     }
     restyle()
@@ -515,7 +515,7 @@ final class PageInfoDataRow: PageInfoRow {
 
 /// One permission: glyph, the engine's title, and a pop-up of the settings it offers. VoiceOver reads the pop-up as
 /// "Camera, Block, pop-up button". While macOS denies Arkt the permission, a secondary note sits under the title
-/// ("Turned off in macOS", #786) and VoiceOver reads it with the title.
+/// ("Turned off in macOS", #786) and VoiceOver reads it with the title; so does one on a managed setting (#781).
 @MainActor
 final class PageInfoPermissionRow: PageInfoRow {
   let kind: SitePermissionKind
@@ -551,8 +551,9 @@ final class PageInfoPermissionRow: PageInfoRow {
     glyph.image = NSImage(systemSymbolName: model.symbol, accessibilityDescription: nil)
       ?? NSImage(systemSymbolName: "circle", accessibilityDescription: nil)
     title.stringValue = model.title
-    note.stringValue = model.systemNote ?? ""
-    note.isHidden = model.systemNote == nil
+    note.stringValue = model.note ?? ""
+    note.toolTip = model.note
+    note.isHidden = model.note == nil
     height = model.height
     popUp.removeAllItems()
     for option in model.options {

@@ -585,7 +585,6 @@ final class ScriptedTab: NSObject, ArktTabHandle {
     setTabFullscreen(false)       // a navigation leaves HTML fullscreen
     recoverIfCrashed()            // the frame host is live again (RenderFrameCreated) before the URL and load start
     url = target
-    facade.siteSettings.primaryPageChanged(self)  // the page info session of the old page ends (#583)
     loadingTitle = title
     record(.urlChanged) { $0.url = target }
     if !isLoading {
@@ -597,9 +596,11 @@ final class ScriptedTab: NSObject, ArktTabHandle {
 
   /// The end of the current load: the document's title, a favicon clear on a host change, the load end, then the
   /// new favicon. With `facade.titleAfterLoadEnd` the title and the clear are recorded after the load end, in the
-  /// same batch (contract rules 2 and 6 rely on ChromiumEngine's reordering).
+  /// same batch (contract rules 2 and 6 rely on ChromiumEngine's reordering). There is no separate commit here, so
+  /// what Chromium does at the commit happens first.
   func finishLoad() {
     guard isLoading, let url else { return }
+    facade.siteSettings.primaryPageChanged(self)  // the page info session of the old page ends (#583)
     let newTitle = loadingTitle ?? ScriptedFacade.title(of: url)
     let host = url.host ?? url.absoluteString
     let hostChanged = committedHost != nil && committedHost != host

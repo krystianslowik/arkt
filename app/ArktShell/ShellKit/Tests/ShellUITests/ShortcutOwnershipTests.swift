@@ -19,6 +19,8 @@ struct ShortcutOwnershipTests {
     let menu: NSMenu
     private(set) var editor: ShortcutEditorModel
     private(set) var extensions: ExtensionShortcutsModel
+    /// #1033: as the session runs it, for every test here.
+    private var check: ExtensionShortcutCheck?
 
     init(saved: String? = nil) throws {
       _ = NSApplication.shared
@@ -26,6 +28,7 @@ struct ShortcutOwnershipTests {
       if let saved { defaults.set(Data(saved.utf8), forKey: "shortcutOverrides") }
       menu = MainMenu.make(commands: AppCommands()).menu
       (editor, extensions) = Self.connected(menu, defaults, engine)
+      startCheck()
     }
 
     deinit { UserDefaults().removePersistentDomain(forName: suite) }
@@ -34,6 +37,15 @@ struct ShortcutOwnershipTests {
     func reload() {
       (editor, extensions) = Self.connected(menu, defaults, engine)
       hotKeyIsOn = false
+      startCheck()
+    }
+
+    private func startCheck() {
+      let editable = Set(editor.catalog.map(\.id))
+      check = ExtensionShortcutCheck(engine: engine, editor: editor,
+                                     shifted: ExtensionShortcutsModel.usShifted) { [weak menu] in
+        ShortcutCatalog.keptOwnerIndex(in: menu, editable: editable)
+      }
     }
 
     /// The system-wide Little Arkt shortcut, as Settings > General turns it on.
@@ -50,6 +62,19 @@ struct ShortcutOwnershipTests {
       }
       extensions.connect(editor)
       return (editor, extensions)
+    }
+
+    func stopCheck() { check = nil }
+
+    /// Tidy Clips as an installed extension with one command, so it can be turned off and on.
+    func installClip(_ shortcut: ExtensionShortcut? = nil) {
+      let id = ShortcutOwnershipTests.clip.extensionID
+      engine.setInstalledExtensions([InstalledExtensionInfo(id: id, name: "Tidy Clips", version: "1.0")])
+      engine.setExtensionCommands([ShortcutOwnershipTests.clipCommand(shortcut)])
+    }
+
+    func turnClip(on: Bool) {
+      #expect(engine.setExtensionEnabled(ShortcutOwnershipTests.clip.extensionID, enabled: on) == .applied)
     }
 
     var saved: Data? { defaults.data(forKey: "shortcutOverrides") }
@@ -121,12 +146,15 @@ struct ShortcutOwnershipTests {
   private let copyURL = ShortcutActionID("copyCurrentURL")
   private let addSplit = ShortcutActionID("addSplitPane")
   private let settings = ShortcutActionID("showSettings")
-  private let clip = ExtensionCommandID(extensionID: "clips", name: "clip-page")
+  private static let clip = ExtensionCommandID(extensionID: "clips", name: "clip-page")
+  private var clip: ExtensionCommandID { Self.clip }
   private let controlPlus = Key(characters: "+", flags: [.control, .shift], code: kVK_ANSI_Equal)
   private let commandN = Key(characters: "n", flags: .command, code: kVK_ANSI_N)
   private let free = Key(characters: "k", flags: [.control, .option], code: kVK_ANSI_K)
 
-  private func clipCommand(_ shortcut: ExtensionShortcut? = nil) -> ExtensionCommand {
+  private func clipCommand(_ shortcut: ExtensionShortcut? = nil) -> ExtensionCommand { Self.clipCommand(shortcut) }
+
+  private static func clipCommand(_ shortcut: ExtensionShortcut?) -> ExtensionCommand {
     ExtensionCommand(id: clip, extensionName: "Tidy Clips", description: "Clip this page", shortcut: shortcut)
   }
 
@@ -239,6 +267,65 @@ struct ShortcutOwnershipTests {
     #expect(rig.editor.binding(for: newWindow) == commandN.binding)
     rig.reload()
     #expect(rig.editor.overrides == overrides, "saved too")
+  }
+
+  /// #1033: the extension takes Cmd-N with Use, is turned off, New Window is reset, and the extension comes back.
+  @Test func anExtensionTurnedOnAgainLeavesArktItsKey() throws {
+    let rig = try Rig()
+    rig.installClip()
+    rig.extensions.begin(clip)
+    rig.extensions.record(event: try commandN.event())
+    rig.extensions.useRecorded()
+    #expect(rig.extensions.command(clip)?.shortcut != nil, "the check leaves Use alone")
+    #expect(rig.editor.binding(for: newWindow) == nil)
+
+    rig.turnClip(on: false)
+    #expect(rig.extensions.command(clip) == nil)
+    rig.editor.reset(newWindow)
+    #expect(!rig.editor.hasConflict, "nothing lists the extension's key")
+    rig.turnClip(on: true)
+
+    #expect(rig.editor.binding(for: newWindow) == commandN.binding)
+    #expect(try rig.item(newWindow).keyEquivalent == "n")
+    #expect(rig.extensions.command(clip) != nil && rig.extensions.command(clip)?.shortcut == nil,
+            "its row offers Set Shortcut")
+    #expect(rig.sharedKeys() == [])
+    rig.turnClip(on: false)
+    rig.turnClip(on: true)
+    #expect(rig.extensions.command(clip)?.shortcut == nil, "cleared in the engine, not only here")
+  }
+
+  @Test func anExtensionTurnedOnAgainKeepsAKeyThatIsStillItsOwn() throws {
+    let rig = try Rig()
+    let key = ExtensionShortcut(key: .digit(.two), modifiers: [.command, .shift])
+    rig.installClip(key)
+    rig.turnClip(on: false)
+    rig.turnClip(on: true)
+    #expect(rig.extensions.command(clip)?.shortcut == key)
+  }
+
+  /// Arkt's command recorded while the extension was off, on the layout's own character for the key.
+  @Test func aShiftedKeyArktTookMeanwhileStaysArkts() throws {
+    let rig = try Rig()
+    rig.installClip(ExtensionShortcut(key: .digit(.two), modifiers: [.command, .shift]))
+    rig.turnClip(on: false)
+    let at = Key(characters: "@", flags: [.command, .shift], code: kVK_ANSI_2)
+    try rig.record(at, for: copyURL, use: true)
+    rig.turnClip(on: true)
+    #expect(rig.editor.binding(for: copyURL) == at.binding)
+    #expect(rig.extensions.command(clip)?.shortcut == nil)
+    #expect(rig.sharedKeys() == [])
+  }
+
+  /// A profile that already has two owners is put right when the session starts.
+  @Test func aKeyWithTwoOwnersAtLaunchIsArkts() throws {
+    let rig = try Rig()
+    rig.stopCheck()
+    rig.engine.setExtensionCommands([clipCommand(ExtensionShortcut(key: .letter(.n), modifiers: .command))])
+    #expect(rig.sharedKeys().count == 1)
+    rig.reload()
+    #expect(rig.sharedKeys() == [])
+    #expect(rig.editor.binding(for: newWindow) == commandN.binding)
   }
 
   // MARK: - The system-wide Little Arkt shortcut
@@ -379,12 +466,12 @@ struct ShortcutOwnershipTests {
       return #""\#(id.rawValue)":\#(key.stored)"#
     }
     let rig = try Rig(saved: "{\(saved.joined(separator: ","))}")
-    rig.engine.setExtensionCommands([clipCommand()])
+    rig.installClip()
     #expect(rig.sharedKeys() == [], "as loaded")
     var log: [String] = []
     for _ in 0..<60 {
       let id = try #require(ids.randomElement(using: &dice)), key = try #require(keys.randomElement(using: &dice))
-      let step = Int.random(in: 0..<9, using: &dice)
+      let step = Int.random(in: 0..<10, using: &dice)
       switch step {
       case 0, 1: try rig.record(key, for: id, use: true)
       case 2: try rig.record(key, for: id, use: false)
@@ -399,6 +486,7 @@ struct ShortcutOwnershipTests {
         let before = rig.extensions.command(clip)
         rig.editor.resetAll()
         #expect(rig.extensions.command(clip) == before, "extensions keep their keys")
+      case 8: rig.turnClip(on: rig.extensions.command(clip) == nil)
       default:
         rig.extensions.begin(clip)
         rig.extensions.record(event: try key.event())

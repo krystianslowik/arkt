@@ -16,6 +16,7 @@ extension ShellWindowController {
     }
     presenter.page = { [weak self] tab in self?.engine.contentView(for: tab) }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
+    presenter.showSiteControls = { [weak self] tab in self?.showSiteControls(of: tab) }
     presenter.heightDidChange = { [weak self] in
       self?.refreshInfobarHeights()
       self?.placeSheetAgain()

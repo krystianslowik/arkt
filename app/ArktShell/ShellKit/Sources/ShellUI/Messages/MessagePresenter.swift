@@ -48,6 +48,8 @@ public final class MessagePresenter {
   /// What each page was told macOS blocks, in any window: once, after that its page info says it.
   var systemBlocks = SystemBlockNotices.shared
   public var focusPage: (@MainActor (TabID) -> Void)?
+  /// As `InfobarPresenter.showSiteControls`.
+  var showSiteControls: (@MainActor (TabID) -> Void)?
   /// Tab went past an end of the panel.
   public var focusPageAtEdge: (@MainActor (TabID, PageFocusEdge) -> Void)?
   /// Handed to each panel. Tests set them.
@@ -262,6 +264,7 @@ public final class MessagePresenter {
       panel.onAction = { [weak self] infobar, action in self?.engine.act(on: infobar.id, action: action) }
       panel.onPromptAnswer = { [weak self] card, answer in self?.answered(tab, card, answer) }
       panel.onPromptAction = { [weak self] card, action in self?.perform(tab, card, action) }
+      panel.onSiteControls = { [weak self] infobar in self?.showSiteControls?(infobar.tab) }
       panel.onKeyboardExit = { [weak self] edge in
         guard let self, anchor(tab) != nil else { return }
         if let edge, let focusPageAtEdge { focusPageAtEdge(tab, edge) } else { focusPage?(tab) }

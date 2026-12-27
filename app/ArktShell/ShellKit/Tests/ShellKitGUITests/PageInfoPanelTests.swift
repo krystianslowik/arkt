@@ -533,4 +533,35 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(animations["appear.opacity"]?.duration, 0.18)
     XCTAssertNil(animations["appear.transform"], "no scale or movement")
   }
+
+  // MARK: Managed settings (#781)
+
+  /// A setting of a policy or an extension shows its value with the pop-up off, and the row is free again once nothing
+  /// manages it. The keyboard leaves a pop-up that goes off under it.
+  func testAManagedSettingIsShownAndLocked() throws {
+    let origin = "https://fieldguide.example"
+    try open(origin + "/")
+    engine.setManagedPermission(.location, to: .block, forOrigin: origin)
+    pressGlyph()
+    let location = try row(.location)
+    XCTAssertEqual(location.popUp.titleOfSelectedItem, "Block")
+    XCTAssertFalse(location.popUp.isEnabled)
+    XCTAssertEqual(location.note.stringValue, "Set by a policy or an extension")
+    XCTAssertFalse(location.note.isHidden)
+    XCTAssertGreaterThanOrEqual(location.note.frame.width, location.note.intrinsicContentSize.width,
+                                "the note is whole")
+    XCTAssertTrue(try row(.camera).popUp.isEnabled)
+    XCTAssertEqual(view?.resetButton.isEnabled, false)
+
+    engine.setManagedPermission(.location, to: nil, forOrigin: origin)
+    XCTAssertTrue(try row(.location).popUp.isEnabled, "the open panel follows")
+    XCTAssertTrue(try row(.location).note.isHidden)
+
+    let window = try XCTUnwrap(view?.window)
+    XCTAssertTrue(window.makeFirstResponder(try row(.location).popUp))
+    engine.setManagedPermission(.camera, to: .block, forOrigin: origin)
+    XCTAssertTrue(window.firstResponder === (try row(.location).popUp), "another row's change moves nothing")
+    engine.setManagedPermission(.location, to: .block, forOrigin: origin)
+    XCTAssertTrue(window.firstResponder === view?.firstControl, "the first control that can be used")
+  }
 }

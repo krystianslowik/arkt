@@ -452,6 +452,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   private func makeInfobarPresenter() -> InfobarPresenter {
     let presenter = InfobarPresenter(engine: engine) { [weak self] tab in self?.pageAnchor(tab) }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
+    presenter.showSiteControls = { [weak self] tab in self?.engine.openSiteSettings(of: tab) }
     presenter.heightDidChange = { [weak self] in
       SheetPlacement.placeAgain(on: self?.window)                                                // #950
       self?.fullScreen.place()
@@ -468,6 +469,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     presenter.onPromptAction = { [weak self] id, action in self?.pagePrompts.perform(action, for: id) }
     presenter.onPromptShown = { [weak self] prompt in self?.pagePrompts.cardIsUp(prompt) }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
+    presenter.showSiteControls = { [weak self] tab in self?.engine.openSiteSettings(of: tab) }
     return presenter
   }
 
