@@ -651,8 +651,10 @@ use-after-free (assumed). Keeping the profile alive instead would keep the login
 - Extensions cannot see it, as there is no page. Nothing reaches the disk. The limit of 20 windows stays.
 - What is lost against page copies: scroll position, form text and session storage.
 
-**Privacy.** Today the list lives as long as the app. #557 says that nothing survives closing. Decided: the
-list is dropped when the last private window closes, together with the cookies. That changes what #746 does today.
+**Privacy.** Today the list lives as long as the app. The maintainer chose that in #746 on
+2026-11-07 ("for as long as the app runs"), and it stands until there is a new answer. Recommendation: drop the list when
+the last private window closes, together with the cookies, as #557 says that nothing survives closing. That would change
+what #746 does today, so it is a decision for the maintainer.
 
 **Test.** Swift tests with `InMemoryEngine`; a check that `ClosedPrivateWindow` cannot be encoded.
 
@@ -735,7 +737,7 @@ held. **Assumed:** the same with no window open. The bug itself was inferred in 
 | 1 | Text before a move to another profile: say that Back and Forward are lost too? | Yes, a few words more. |
 | 2 | Private windows of one profile share logins until the last closes? | Yes, as Chrome; else no extensions. |
 | 3 | Which profile does a new private window belong to? | The profile of the Space in front. |
-| 4 | Forget closed private windows when the last private window closes? | Decided: yes (section 8). |
+| 4 | Forget closed private windows when the last private window closes? | Yes (section 8). The answer in #746 (2026-11-07) is no: "for as long as the app runs". |
 | 5 | Ask before closing the last private window cancels a download? | Yes, in the shell (#1268). |
 | 6 | Restore only addresses and titles, without scroll position and form text? | Yes (section 6). |
 | 7 | An extension closes "its" window: only the pages of its profile go? | Yes; the window stays (4.4). |
