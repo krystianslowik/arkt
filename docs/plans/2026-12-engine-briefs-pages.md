@@ -499,6 +499,13 @@ them. It does not know every player, so follow the players as well.
   counts as playing, so our own code keeps its player while the session has none. In the session's info read `state` first: inactive means nothing from the session, suspended means
   paused. [`playback_state`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#1155) alone is not enough, it also says
   paused for an inactive session. (read in source)
+- **Paused or gone:** `MediaStoppedPlaying` comes for a pause, at the end and when the player goes away. Its reason only
+  tells the end of the stream from everything else. (read in source) For a muted page our code must find out which it was,
+  or a removed player leaves a "paused" row in the tray.
+- **Which silent players count:** `MediaStartedPlaying` also comes for players without sound, so a looping background video
+  would give its page a row. Count a player that has sound (`has_audio`), or whose video is in Picture in Picture.
+  (suggestion) The comment on `MediaPlayerInfo` says `has_audio` can be false for a muted player. (read in source) Check it
+  first with a page that we muted ourselves.
 - **Commands:** play and pause. `Resume` and [`Suspend`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#739) of the session
   with `SuspendType::kUI` go to the page's own play or pause handler if it has one, otherwise to the players. `Suspend` does
   nothing without an active session. (read in source) So a muted page needs another way to pause. Chromium's session pauses

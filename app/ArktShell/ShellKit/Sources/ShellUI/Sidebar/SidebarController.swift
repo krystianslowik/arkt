@@ -873,8 +873,8 @@ public final class SidebarController {
 
   /// After an activation loaded a Favorite past the recency limit, asks the window to unload the least recently
   /// used ones. The current tab, visible panes, held closes and pages in use (`nodesInUse`) never unload. Entries
-  /// that left Favorites since they loaded (dropped on the page, moved into a split) are dropped first, so only Favorites are
-  /// ever closed; held closes are already on their way out and do not count toward the limit.
+  /// that left Favorites since they loaded (dropped on the page, moved into a split) are dropped first, so only
+  /// Favorites are ever closed; held closes are already on their way out and do not count toward the limit.
   private func unloadOverflowFavorites() {
     favoriteLoadOrder.removeAll { id in
       if case .favorites? = source.section(containing: id) { false } else { true }
