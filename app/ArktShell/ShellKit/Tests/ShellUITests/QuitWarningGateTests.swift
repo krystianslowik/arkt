@@ -262,6 +262,15 @@ struct QuitWarningGateTests {
     #expect(probe.reasons == [.system])
   }
 
+  /// #557: never two questions, and a logout is not held up.
+  @Test(arguments: [false, true]) func everyQuitTakesTheIncognitoQuestionAway(isSystem: Bool) {
+    let gate = QuitWarningGate()
+    var withdrawn = 0
+    gate.withdrawCloseQuestion = { withdrawn += 1 }
+    #expect(gate.begin(.init(isSystem: isSystem, downloads: { 2 })) == (isSystem ? .proceed : .ask(.downloads(2))))
+    #expect(withdrawn == 1)
+  }
+
   @Test func aQuitThatWaitsForAMenuIsNotAskedAboutAgain() {
     let gate = QuitWarningGate(), restart = Restart()
     gate.isQuitWaiting = { true }

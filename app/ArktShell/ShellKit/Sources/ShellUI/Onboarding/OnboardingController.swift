@@ -49,16 +49,13 @@ public final class OnboardingController {
     public var resume: OnboardingFlow.Snapshot?
     /// The Chrome Web Store's address for the extensions option.
     public var webStoreURL: URL
-    /// The default homepage a first run ends on (#809). Nil: a blank New Tab.
-    public var homepage: URL?
 
     public init(mode: OnboardingMode, includesExtensions: Bool, resume: OnboardingFlow.Snapshot? = nil,
-                webStoreURL: URL = Options.chromeWebStore, homepage: URL? = nil) {
+                webStoreURL: URL = Options.chromeWebStore) {
       self.mode = mode
       self.includesExtensions = includesExtensions
       self.resume = resume
       self.webStoreURL = webStoreURL
-      self.homepage = homepage
     }
 
     // A constant literal that always parses.
@@ -81,6 +78,8 @@ public final class OnboardingController {
   public private(set) var createdSpace: SpaceID?
   /// The Spaces the import added.
   public private(set) var importedSpaces: [SpaceID] = []
+  /// The Import step brought something over, in this run or before it was resumed.
+  public var importedBrowserData: Bool { if case .imported = flow.importPhase { true } else { false } }
   /// Called once the flow ended and the overlay is gone.
   public var onFinish: (@MainActor () -> Void)?
   /// Test seam: runs instead of the dialog; answer true to confirm Skip setup.
@@ -174,9 +173,14 @@ public final class OnboardingController {
     if options.mode == .firstRun, let resume = options.resume { takeSpace(of: resume, in: window.sidebar) }
     showStep(animated: false, firstReveal: options.resume == nil)
     window.window?.makeFirstResponder(view)
-    Task { [weak self, services] in
+    // The window lets this controller go soon after the end, so an answer after it goes to the first page (#1050).
+    Task { [weak self, weak window, services, mode = options.mode] in
       let found = await services.checkArc()
-      self?.arcChecked(found)
+      if let self, !self.isFinished {
+        self.arcChecked(found)
+      } else if found, mode == .firstRun {
+        window?.firstPage?.send(.dataFound)
+      }
     }
   }
 
@@ -406,6 +410,8 @@ public final class OnboardingController {
 
   private func primary() {
     guard lock.acceptsNavigation, let action = flow.primaryAction else { return }
+    // The store opens when setup ends; a resumed run no longer knows that, so the first page has to offer it.
+    if flow.step == .extensions { flow.setExtensionsDone(!webStoreOn) }
     switch action {
     case .getStarted, .continue, .nextTip, .finishTour:
       leaveTheme(keeping: true)
@@ -421,7 +427,10 @@ public final class OnboardingController {
     switch action {
     case .askSkipSetup: askSkipSetup()
     case .startFresh, .notNow, .skipExtensions:
-      if action == .skipExtensions { webStoreOn = false }
+      if action == .skipExtensions {
+        webStoreOn = false
+        flow.setExtensionsDone(false)
+      }
       advance()
     case .skipTheme:
       leaveTheme(keeping: false)
@@ -942,7 +951,8 @@ public final class OnboardingController {
       removeOverlay()
     }
     hideBrowser(false)
-    if options.mode == .firstRun { land(on: landing, window: window) }
+    let landsOnTab = options.mode == .firstRun && land(on: landing, window: window)
+    if importedBrowserData { window.firstPage?.send(.importFinished) }   // Help > Welcome over it
     view.passesEventsThrough = true
     let reveal: CFTimeInterval = reduceMotion ? 0 : 0.65
     schedule(reveal) { [weak self] in
@@ -959,7 +969,7 @@ public final class OnboardingController {
       removeOverlay()
       if self.options.mode == .firstRun, !self.webStoreOn {
         window.window?.makeFirstResponder(nil)
-        window.commandBar.toggle(.currentTab(nil))
+        window.commandBar.toggle(landsOnTab ? .currentTab(nil) : .newTab)
         self.announce(OnboardingCopy.finishedAnnouncement)
       } else {
         self.announce(OnboardingCopy.finishedReentryAnnouncement)
@@ -987,25 +997,26 @@ public final class OnboardingController {
     }
   }
 
-  /// The browser on the landing Space, with one new current Today tab: the Chrome Web Store when that option was on,
-  /// else the default homepage (#809), or a blank "New Tab" without one or when a link opened a tab meanwhile. The
-  /// command bar opens over the last two.
-  private func land(on space: SpaceID?, window: ShellWindowController) {
-    guard let space else { return }
+  /// The browser on the landing Space: the first page with the steps that were skipped (#1050), without a tab. With the
+  /// Web Store option on, the store as the current Today tab instead; when a link or an extension opened a tab
+  /// meanwhile, a blank "New Tab". The command bar opens over all but the store. True when it added a tab.
+  private func land(on space: SpaceID?, window: ShellWindowController) -> Bool {
+    guard let space else { return false }
     window.sidebarController.showSpace(space)
-    let homepage = window.hasOutsideTab ? nil : options.homepage
-    let (url, title) = if webStoreOn {
-      (options.webStoreURL, "Chrome Web Store")
-    } else if let homepage {
-      (homepage, HostDisplay.savedTitle(for: homepage))
-    } else {
-      (ShellWindowController.blankPage, "New Tab")
+    guard webStoreOn || window.hasOutsideTab || window.hasOpenPage else {
+      flow.setDefaultBrowser(services.isDefaultBrowser())          // the real setting, whatever the prompt's answer was
+      window.showFirstPage(steps: flow.skippedSteps, services: services, webStoreURL: options.webStoreURL)
+      return false
     }
+    let (url, title) = webStoreOn ? (options.webStoreURL, "Chrome Web Store")
+      : (ShellWindowController.blankPage, "New Tab")
     do {
       let node = try window.sidebar.addTab(url: url, title: title, in: .today(space), at: 0)
       window.activate(node: node)
+      return true
     } catch {
       window.onError?(.addTab, error)
+      return false
     }
   }
 

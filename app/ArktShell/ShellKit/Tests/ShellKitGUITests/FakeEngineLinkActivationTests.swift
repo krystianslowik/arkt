@@ -14,6 +14,7 @@ final class FakeEngineLinkActivationTests: XCTestCase {
     let cardView = NSView()
     var forward: EngineCommandForwarding?
     var onCloseRequested: (@MainActor () -> Void)?
+    let isPrivate = false
     var decision: EngineLinkDecision = .cancel
     var activations: [EngineLinkActivation] = []
     func claim(_ command: EngineCommand) -> CommandClaim? { nil }

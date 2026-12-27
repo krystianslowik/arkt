@@ -61,6 +61,28 @@ struct FakeEnginePageInfoTests {
     #expect(table.sites().isEmpty)
   }
 
+  /// Kept per site for the panel (#651); WebKit moves no video.
+  @Test func autoPictureInPictureIsKeptPerSiteUntilReset() throws {
+    var table = FakeSitePermissions()
+    let origin = "https://alpha.example"
+    func value(_ address: String, _ table: FakeSitePermissions) -> SiteSwitch? {
+      table.pageInfo(tab: TabID(), url: URL(string: address), hasOnlySecureContent: true)?.autoPictureInPicture
+    }
+    #expect(value("https://alpha.example/", table) == SiteSwitch(isOn: true, isDefault: true))
+    #expect(value("file:///tmp/a.html", table) == nil, "a local file has no site settings")
+
+    let changed = table.setAutoPictureInPicture(false, forOrigin: origin)
+    let again = table.setAutoPictureInPicture(false, forOrigin: origin)
+    #expect(changed && !again)
+    #expect(value("https://alpha.example/b", table) == SiteSwitch(isOn: false, isDefault: false))
+    #expect(value("https://beta.example/", table)?.isOn == true)
+
+    let reset = table.reset(forOrigin: origin)
+    let resetAgain = table.reset(forOrigin: origin)
+    #expect(reset && !resetAgain)
+    #expect(value("https://alpha.example/", table) == SiteSwitch(isOn: true, isDefault: true))
+  }
+
   @Test func defaultPortsAreLeftOutOfTheOrigin() {
     #expect(FakeSitePermissions.origin(of: URL(string: "https://alpha.example:443/a")!) == "https://alpha.example")
     #expect(FakeSitePermissions.origin(of: URL(string: "http://alpha.example:80/")!) == "http://alpha.example")

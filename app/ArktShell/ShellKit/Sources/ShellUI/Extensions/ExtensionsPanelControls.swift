@@ -15,6 +15,7 @@ enum ExtensionsPanelMotion {
 /// The row's main button: the icon, name and status area. Clicking it runs the extension's action, anchored to the
 /// row. A real `NSButton` that always takes keyboard focus (the panel is a keyboard surface even without Full Keyboard
 /// Access), with the ink focus ring on its inside edge: the list clips what lies outside a row.
+/// The page info panel's Cookies and site data row uses it too.
 @MainActor
 final class ExtensionsRowButton: NSButton {
   var onFocusChange: (@MainActor (Bool) -> Void)?

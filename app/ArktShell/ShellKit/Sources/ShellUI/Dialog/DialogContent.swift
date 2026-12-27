@@ -214,6 +214,16 @@ extension DialogContent {
                   escapeAnswersCancel: true, primaryHelp: "Stops the downloads and quits Arkt")
   }
 
+  /// The last Incognito window closes while `count` downloads from Incognito run or are paused (#557). Close stops
+  /// them, so Return and Escape both keep the window.
+  public static func closeIncognito(stoppingDownloads count: Int) -> DialogContent {
+    DialogContent(title: "Stop \(downloads(count)) and close?", icon: .symbol("eyeglasses"),
+                  paragraphs: [.init("This is the last Incognito window. "
+                    + "Incognito downloads that haven't finished will stop.")],
+                  primaryTitle: "Close", cancelTitle: "Keep", defaultButton: .cancel, isDestructive: true,
+                  primaryHelp: "Stops the downloads and closes the window")
+  }
+
   private static func downloads(_ count: Int) -> String { "\(count) \(count == 1 ? "download" : "downloads")" }
 
   /// The line under "aren't saved" when downloads would stop as well; none without one.

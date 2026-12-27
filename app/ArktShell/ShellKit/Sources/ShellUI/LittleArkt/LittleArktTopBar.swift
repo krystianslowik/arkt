@@ -18,6 +18,7 @@ final class LittleArktTopBar: WindowDragView {
   /// The main button's fill ("Open in <Space>"), or the quiet style for a popup's "Open as Tab".
   private(set) var usesAccent = true
   private var swatchColors: [RGBA] = []
+  private var site = SiteText(plain: "")
 
   static let hostX: CGFloat = 80
   static let rightInset: CGFloat = 8
@@ -32,7 +33,8 @@ final class LittleArktTopBar: WindowDragView {
     // Read by VoiceOver before the host: nothing else says that the connection is secure.
     lockView.setAccessibilityLabelWithCell(LittleArktCopy.secure)
     hostLabel.font = ShellType.bodyEmphasis.font
-    hostLabel.lineBreakMode = .byTruncatingMiddle
+    hostLabel.lineBreakMode = .byTruncatingHead    // `layout` shortens the host by `SiteText` before this can
+    hostLabel.baseWritingDirection = .leftToRight
     hostLabel.cell?.truncatesLastVisibleLine = true
     hostLabel.setAccessibilityIdentifierWithCell(AXID.LittleArkt.host)
     copyButton.setAccessibilityIdentifier(AXID.LittleArkt.copyLink)
@@ -69,6 +71,7 @@ final class LittleArktTopBar: WindowDragView {
   /// the text's value as in the address bar.
   func configure(host: String, fullURL: String, secure: Bool, securityNote: String? = nil, openLabel: String,
                  openHelp: String, accent: Bool, swatch: [RGBA]) {
+    site = SiteText(hostOrAddress: host)
     hostLabel.stringValue = host
     hostLabel.toolTip = fullURL
     lockView.isHidden = !secure
@@ -105,8 +108,11 @@ final class LittleArktTopBar: WindowDragView {
     lockView.frame = CGRect(x: Self.hostX, y: ((height - 12) / 2).rounded(), width: 12, height: 12)
     let labelX = lockView.isHidden ? Self.hostX : lockView.frame.maxX + 7
     let labelHeight = ceil(hostLabel.intrinsicContentSize.height)
-    hostLabel.frame = CGRect(x: labelX, y: ((height - labelHeight) / 2).rounded(),
-                             width: max(0, copyButton.frame.minX - 8 - labelX), height: labelHeight)
+    let labelWidth = max(0, copyButton.frame.minX - 8 - labelX)
+    hostLabel.frame = CGRect(x: labelX, y: ((height - labelHeight) / 2).rounded(), width: labelWidth,
+                             height: labelHeight)
+    let shown = labelWidth > 0 ? site.fitted(width: labelWidth, font: ShellType.bodyEmphasis.font) : site.text
+    if hostLabel.stringValue != shown { hostLabel.stringValue = shown }
   }
 
   override func updateLayer() {
