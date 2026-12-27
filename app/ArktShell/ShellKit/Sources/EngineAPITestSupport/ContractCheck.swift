@@ -1,7 +1,8 @@
 import EngineAPI
 
-/// Every check of the shared engine contract (rules 1-28, 34 and 39), so the XCTest and Swift Testing suites and the
-/// in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it complete.
+/// Every check of the shared engine contract (rules 1-28, 34, 39 and 44), so the XCTest and Swift Testing suites and
+/// the in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it
+/// complete.
 public enum ContractCheck: String, CaseIterable, Sendable {
   // Rules 1-10
   case createdTabIsListedAndAnnounced, navigateReportsURLLoadingAndTitle, titleChangedAfterLoadIsReported
@@ -47,12 +48,18 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case selectionIsReported
   // Rule 39 (#996)
   case dockedToolsFollowTheirTab, dockedToolsMoveAndCloseWithTheirTab
+  // Rule 44 (#630)
+  case clearTakesOneKindOfOneSite, clearKeepsPrivateAndNormalDataApart, clearKeepsProfilesApart
+  case clearDoesNotReloadATabThatMovedOn, clearRefusesAPageThatIsNoWebsite
+  case networkInspectorOpensTheTabsTools, networkInspectorFollowsRefusedDocking
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
-  public static let chromiumDeferredRules: [Int: Int] = [28: 631, 34: 568, 39: 996]
+  public static let chromiumDeferredRules: [Int: Int] = [28: 631, 34: 568, 39: 996, 44: 630]
   /// Single checks it does not run yet, whatever their rule. The private page: until Incognito windows have a profile
   /// of their own (#557) and the pages of Blank windows, which stay on the normal one, are kept out of its history.
-  static let chromiumDeferredChecks: [ContractCheck: Int] = [.privatePagesNeverReachTheHistory: 557]
+  /// Clearing a private window's data waits for that profile too.
+  static let chromiumDeferredChecks: [ContractCheck: Int] = [.privatePagesNeverReachTheHistory: 557,
+                                                             .clearKeepsPrivateAndNormalDataApart: 557]
 
   private var chromiumIssue: Int? { Self.chromiumDeferredChecks[self] ?? Self.chromiumDeferredRules[rule] }
 
@@ -64,7 +71,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     allCases.compactMap { check in check.chromiumIssue.map { (check, $0) } }
   }
 
-  /// The contract rule (1-28, 34, 39) the check belongs to, as numbered in `EngineContract`'s documentation.
+  /// The contract rule (1-28, 34, 39, 44) the check belongs to, as numbered in `EngineContract`'s documentation.
   public var rule: Int {
     switch self {
     case .createdTabIsListedAndAnnounced, .tabIDsKeepCreationOrder: 1
@@ -106,6 +113,9 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .loadedPagesAreListedNewestFirst, .privatePagesNeverReachTheHistory, .deletingTakesOnlyWhatWasNamed: 28
     case .selectionIsReported: 34
     case .dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab: 39
+    case .clearTakesOneKindOfOneSite, .clearKeepsPrivateAndNormalDataApart, .clearKeepsProfilesApart,
+         .clearDoesNotReloadATabThatMovedOn, .clearRefusesAPageThatIsNoWebsite, .networkInspectorOpensTheTabsTools,
+         .networkInspectorFollowsRefusedDocking: 44
     }
   }
 
@@ -185,6 +195,13 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .selectionIsReported: try await EngineContract.selectionIsReported(h)
     case .dockedToolsFollowTheirTab: try await EngineContract.dockedToolsFollowTheirTab(h)
     case .dockedToolsMoveAndCloseWithTheirTab: try await EngineContract.dockedToolsMoveAndCloseWithTheirTab(h)
+    case .clearTakesOneKindOfOneSite: try await EngineContract.clearTakesOneKindOfOneSite(h)
+    case .clearKeepsPrivateAndNormalDataApart: try await EngineContract.clearKeepsPrivateAndNormalDataApart(h)
+    case .clearKeepsProfilesApart: try await EngineContract.clearKeepsProfilesApart(h)
+    case .clearDoesNotReloadATabThatMovedOn: try await EngineContract.clearDoesNotReloadATabThatMovedOn(h)
+    case .clearRefusesAPageThatIsNoWebsite: try await EngineContract.clearRefusesAPageThatIsNoWebsite(h)
+    case .networkInspectorOpensTheTabsTools: try await EngineContract.networkInspectorOpensTheTabsTools(h)
+    case .networkInspectorFollowsRefusedDocking: try await EngineContract.networkInspectorFollowsRefusedDocking(h)
     }
   }
 }

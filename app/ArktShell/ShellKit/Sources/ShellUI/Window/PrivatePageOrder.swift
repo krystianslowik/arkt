@@ -34,10 +34,11 @@ struct PrivatePageOrder: Equatable {
     pages.removeAll { $0 == tab }
   }
 
-  /// Close Oldest's pick: the top row that is neither `shown` nor playing sound (a muted page that still plays counts
-  /// as playing, one that went quiet does not). Nil when every page is one of those; the cap toast then has no action.
-  func oldestClosable(shown: TabID?, isPlaying: (TabID) -> Bool) -> TabID? {
-    pages.first { $0 != shown && !isPlaying($0) }
+  /// Close Oldest's pick: the top row that is neither `shown` nor spared, as a page that plays sound (a muted page that
+  /// still plays counts as playing, one that went quiet does not) or has open Developer Tools (#996). Nil when every
+  /// page is one of those; the cap toast then has no action.
+  func oldestClosable(shown: TabID?, isSpared: (TabID) -> Bool) -> TabID? {
+    pages.first { $0 != shown && !isSpared($0) }
   }
 
   /// The toast for a page refused at the cap (design/private-pages, "Past the cap").

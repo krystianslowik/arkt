@@ -14,7 +14,7 @@ enum FacadeScript: String, CaseIterable, Sendable {
 
 /// The shared contract against `ChromiumEngine` over the scripted facade, in plain `swift test` (no Chromium). Every
 /// harness driver of a rule it runs is present, so no rule is reported as not applicable.
-/// Rule 28 waits for #631, rule 34 for #568, rule 39 for #996.
+/// Rule 28 waits for #631, rule 34 for #568, rule 39 for #996, rule 44 for #630.
 @MainActor
 struct ChromiumEngineContractTests {
   @Test(arguments: ContractCheck.chromiumChecks, FacadeScript.allCases)
@@ -47,15 +47,15 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 63)
+    #expect(names.count == 70)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28).union([34, 39]))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...28).union([34, 39, 44]))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
     // Rule 28: Chromium's browsing history is not in the engine yet (#631). Rule 34 joins with #568,
-    // rule 39 with #996.
-    #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule)) == [28, 34, 39])
+    // rule 39 with #996, rule 44 with #630.
+    #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule)) == [28, 34, 39, 44])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 557 }.map(\.check)
-      == [.privatePagesNeverReachTheHistory])
+      == [.privatePagesNeverReachTheHistory, .clearKeepsPrivateAndNormalDataApart])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 568 }.map(\.check) == [.selectionIsReported])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 996 }.map(\.check)
       == [.dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab])

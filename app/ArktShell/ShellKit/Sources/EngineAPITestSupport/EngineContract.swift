@@ -111,6 +111,8 @@ public struct EngineHarness {
   public let removableExtension: RemovableExtension?
   /// Docks the tab's Developer Tools (rule 39, #996). Nil: not applicable.
   public let dockTools: DockTools?
+  /// Site data to clear (rule 44, #630). Nil: not applicable.
+  public let siteData: SiteDataDrivers?
 
   public init(makeEngine: @escaping @MainActor () -> any EngineClient,
               pageURL: @escaping @MainActor (String) throws -> URL,
@@ -137,7 +139,8 @@ public struct EngineHarness {
               downloads: DownloadDrivers? = nil,
               crashTab: EngineTabAction? = nil,
               removableExtension: RemovableExtension? = nil,
-              dockTools: DockTools? = nil) {
+              dockTools: DockTools? = nil,
+              siteData: SiteDataDrivers? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -154,6 +157,7 @@ public struct EngineHarness {
     self.crashTab = crashTab
     self.removableExtension = removableExtension
     self.dockTools = dockTools
+    self.siteData = siteData
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
@@ -163,6 +167,7 @@ public struct EngineHarness {
       makeEngine: {
         let engine = InMemoryEngine()
         engine.offersBrowsingHistory = true
+        engine.developerCommands = InMemoryDeveloperCommands(engine: engine)
         return engine
       },
       pageURL: { title in URL(string: "arkt-test://page/\(title)")! },
@@ -218,7 +223,8 @@ public struct EngineHarness {
         for window in windows { engine.setExtensionActions(engine.extensionActions(in: window) + [action], in: window) }
         return action.extensionID
       },
-      dockTools: { engine, id, side in try inMemory(engine).dockTools(of: id, side) }
+      dockTools: { engine, id, side in try inMemory(engine).dockTools(of: id, side) },
+      siteData: .inMemory()
     )
   }
 
@@ -364,7 +370,14 @@ public struct EngineHarness {
 ///     Control-Tab, the tab switcher. A key they do not use, with or without Command, the engine gives to the main menu
 ///     (a command in no menu, as Command-E, stays out of reach), and an unused F6 to `handleUnhandledKeyDown` with the
 ///     inspected tab. Not applicable to an engine whose `dockedTools` is nil.
-///     (Rules 29 to 33 and 35 to 38 belong to other open work.)
+///
+/// 44. Developer commands (#630). The two clears take one kind of data of one site with every host under it, from the
+///     tab's own profile or private windows only, and reload the tab unless it shows another site by then. A tab
+///     without an http or https page is refused, with nothing removed. They need the `siteData` driver.
+///     `openNetworkInspector` opens that tab's tools, in a window of their own where docking is refused, and leaves open
+///     ones as and where they are; a closed tab opens nothing. That needs `dockedTools`, and which panel is shown is
+///     for a check by hand. Not applicable to an engine whose `developerCommands` is nil.
+///     (Rules 29 to 33, 35 to 38 and 40 to 43 belong to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

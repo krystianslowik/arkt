@@ -105,6 +105,13 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public private(set) var contentViewCount = 0
   /// Test hook: false for an engine whose tools never dock, whose `dockedTools` is nil.
   public var offersDockedTools = true
+  /// View > Developer's site commands (#630): nil until a test sets an `InMemoryDeveloperCommands`.
+  public var developerCommands: (any EngineDeveloperCommands)?
+  /// Whose site data a window from `openEngineWindow` uses; every other window has the normal profile's.
+  /// Not to be read from a host that says it is private: a Blank window is, and stays on the normal profile. A window
+  /// from `createWindow` follows the engine's off-the-record flag once it has one (#557).
+  private var dataOwners: [EngineWindowID: InMemoryDataOwner] = [:]
+  public func dataOwner(of window: EngineWindowID) -> InMemoryDataOwner { dataOwners[window] ?? .normal }
 
   /// Whether a closed active tab's successor is already active when the close is reported. Activating it then changes
   /// nothing and reports nothing, as Chromium does when its own pick and the client's agree. Off: the successor is
@@ -764,6 +771,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public func openEngineWindow(_ request: EngineWindowRequest) -> EngineWindowID? {
     guard let provider = windowHostProvider else { return nil }
     let window = createWindow(host: provider(request))
+    dataOwners[window] = InMemoryDataOwner(profile: request.profile, isPrivate: request.isOffTheRecord)
     if let url = request.initialURL {
       insertTab(url: url, window: window, opener: nil, origin: .engine, activate: true)
     }
@@ -927,6 +935,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     windowIDs.removeAll { $0 == id }
     activeTabs[id] = nil
     actions[id] = nil
+    dataOwners[id] = nil
     if let host = hosts.removeValue(forKey: id) {
       host.onCloseRequested = nil
       host.forward = nil

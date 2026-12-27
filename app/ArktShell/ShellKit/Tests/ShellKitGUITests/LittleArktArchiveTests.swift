@@ -489,6 +489,22 @@ final class LittleArktArchiveTests: XCTestCase {
     _ = (audible, holding)
   }
 
+  /// #996: the tools of an inspected page would go with the window, and their console.
+  func testAWindowWithOpenDeveloperToolsIsNotClosedAsIdle() throws {
+    let (set, engine) = try makeSet()
+    let (inspected, inspectedWindow, tab) = try openPopup(engine, set)
+    let (idle, _, _) = try openPopup(engine, set)
+    engine.dockTools(of: tab, .right)
+    XCTAssertTrue(engine.hasOpenTools(tab))
+    XCTAssertNotEqual(engine.snapshot(of: tab)?.wouldHoldClose, true, "the tools alone keep it")
+    XCTAssertEqual(set.littleArktIdleCandidates().map(\.id), [idle.id])
+    set.closeIdleLittleArkts([inspected.id])
+    XCTAssertTrue(engine.windowIDs.contains(inspectedWindow), "tools opened after the pass picked it")
+
+    engine.undockTools(of: tab)
+    XCTAssertEqual(Set(set.littleArktIdleCandidates().map(\.id)), [inspected.id, idle.id])
+  }
+
   func testIdleTimeStartsAgainWhenAPageStopsPlaying() throws {  // not closed the moment the sound ends
     let (set, engine) = try makeSet()
     let start = clock
