@@ -120,6 +120,7 @@ final class ProfileScreenshotTests: XCTestCase {
       settings: AppSettings(defaults: try XCTUnwrap(UserDefaults(suiteName: suite))), services: services)
     let window = try XCTUnwrap(controller.window)
     window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
+    window.stayUnderTheDesktop()
     controller.show(pane: .spaces)
     defer { window.close() }
     open(controller)
@@ -136,6 +137,7 @@ final class ProfileScreenshotTests: XCTestCase {
   private func dialog(_ name: String, _ flavor: ThemeFlavor, _ content: DialogContent) throws {
     let window = try XCTUnwrap(DialogSheet(content: content).window)
     window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
+    window.stayUnderTheDesktop()
     window.orderFront(nil)
     defer { window.close() }
     try write(try XCTUnwrap(window.contentView), "dialog-\(name)", flavor)
@@ -157,6 +159,7 @@ final class ProfileScreenshotTests: XCTestCase {
     let window = try XCTUnwrap(controller.window)
     window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
     window.setContentSize(size)
+    window.stayUnderTheDesktop()
     controller.showWindow(nil)
     controller.activate(node: row)
     waitUntil("the notice shows") { controller.profileWait?.hasFailed == true }
@@ -169,6 +172,7 @@ final class ProfileScreenshotTests: XCTestCase {
                                                          hasOpenPage: isOpen).content)
     let window = try XCTUnwrap(sheet.window)
     window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
+    window.stayUnderTheDesktop()
     window.orderFront(nil)
     defer { window.close() }
     try write(try XCTUnwrap(window.contentView), name, flavor)
