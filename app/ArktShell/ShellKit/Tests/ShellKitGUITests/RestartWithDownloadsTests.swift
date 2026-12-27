@@ -98,6 +98,7 @@ final class RestartWithDownloadsTests: XCTestCase {
     start("one.pdf")
     pressRestart(in: window)
     _ = try question()
+    XCTAssertTrue(center.bringForward(forQuit: false))
     XCTAssertEqual(activations, 0)
 
     let gate = QuitWarningGate(powerOff: NotificationCenter())
@@ -339,12 +340,13 @@ final class RestartWithDownloadsTests: XCTestCase {
     let window = openWindow(), save = connectSave()
     pressRestart(in: window)
     pressRestart(in: window)
+    XCTAssertTrue(center.bringForward(forQuit: false), "as the last Incognito window asks when it closes (#557)")
     save.done[0](true)
     XCTAssertEqual(activations, 0)
     try XCTUnwrap(question().view.cancelButton).performClick(nil)
 
     pressRestart(in: window)
-    XCTAssertTrue(center.bringForward())
+    XCTAssertTrue(center.bringForward(forQuit: true))
     XCTAssertEqual(activations, 0, "nothing to show yet")
     save.done[1](true)
     _ = try question()
@@ -398,7 +400,7 @@ final class RestartWithDownloadsTests: XCTestCase {
   func testNothingRestartsWhenTheSaveEndsAfterALogoutOrAClosedWindow() {
     let window = openWindow(), save = connectSave()
     pressRestart(in: window)
-    XCTAssertTrue(center.bringForward(), "a quit meanwhile waits for what Restart asks")
+    XCTAssertTrue(center.bringForward(forQuit: true), "a quit meanwhile waits for what Restart asks")
     powerOff.post(name: NSWorkspace.willPowerOffNotification, object: nil)
     save.done[0](false)
     pressRestart(in: window)

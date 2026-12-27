@@ -228,6 +228,15 @@ struct BrowserProfileCopyTests {
     }
   }
 
+  @Test func theCleanupAtLaunchKeepsACopyInUse() async throws {
+    try await OtherBrowserFolder.with { folder in
+      try folder.write(Self.bookmark, to: "P/Bookmarks")
+      let copy = try folder.copy(.chrome, "P")
+      #expect(ArcProfileSnapshot.sweepStale(scratchParent: folder.scratch, now: .distantFuture) == 0)
+      #expect(try copy.bookmarks().found.bookmarks.count == 1)
+    }
+  }
+
   @Test func aBookmarksFileThatCannotBeReadSaysWhy() async throws {
     try await OtherBrowserFolder.with { folder in
       func read(_ name: String) -> BrowserReadProblem? {

@@ -35,7 +35,9 @@ Everyday chrome: the system font, the shell's tokens, no mustard anywhere (a sta
   pointer and never intercepts it (clicks and hover pass through).
 - **Truncation (middle)**: the host is never cut while it fits. The path, query and fragment are shortened in the middle
   ("/notices/2026/winter-t...=quay-office#section-4") so the start of the path and the end of the address both stay.
-  If the host alone is wider than the pill's maximum, its middle is shortened and the rest is dropped.
+  If the scheme, user info and host are wider than the pill's maximum, the rest is dropped, then the scheme and user
+  info, then labels from the start of the host, so the registrable domain stays whole ("…example.com"). Only a domain
+  too wide on its own loses the end of its own label ("a-very-long-na….com"); its ending never shows alone.
 - **Full address**: not shown here. Cmd-Option-click Copy Link and the context menu already give it; the pill is a
   glance, not a reader.
 - **Split panes and the smallest window**: the pill belongs to the card (or pane) under the pointer. Its maximum width is

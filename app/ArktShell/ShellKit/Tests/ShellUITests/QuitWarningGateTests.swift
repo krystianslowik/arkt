@@ -208,8 +208,8 @@ struct QuitWarningGateTests {
   private final class Restart: RestartQuestion {
     var isOpen = false
     private(set) var forwarded = 0
-    func bringForward() -> Bool {
-      if isOpen { forwarded += 1 }
+    func bringForward(forQuit: Bool) -> Bool {
+      if isOpen, forQuit { forwarded += 1 }
       return isOpen
     }
     func withdraw() { isOpen = false }
@@ -260,6 +260,15 @@ struct QuitWarningGateTests {
       probe.replies[0](true)
     }
     #expect(probe.reasons == [.system])
+  }
+
+  /// #557: never two questions, and a logout is not held up.
+  @Test(arguments: [false, true]) func everyQuitTakesTheIncognitoQuestionAway(isSystem: Bool) {
+    let gate = QuitWarningGate()
+    var withdrawn = 0
+    gate.withdrawCloseQuestion = { withdrawn += 1 }
+    #expect(gate.begin(.init(isSystem: isSystem, downloads: { 2 })) == (isSystem ? .proceed : .ask(.downloads(2))))
+    #expect(withdrawn == 1)
   }
 
   @Test func aQuitThatWaitsForAMenuIsNotAskedAboutAgain() {

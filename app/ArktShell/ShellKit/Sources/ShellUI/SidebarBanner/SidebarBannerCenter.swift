@@ -16,6 +16,8 @@ public final class SidebarBannerCenter {
   public var onRestartDeclined: @MainActor () -> Void = {}
   /// A quit is being decided: its question is the one open question, so Restart asks nothing.
   public var isQuitAsking: @MainActor () -> Bool = { false }
+  /// Restart asks its own question, so the one about the last Incognito window goes (#557).
+  var withdrawCloseQuestion: @MainActor () -> Void = {}
   /// Brings Arkt to the front with the question. Tests replace it.
   var activate: @MainActor () -> Void = { NSApp.comeForward() }
   /// The question before a restart; one for the whole app.
@@ -68,7 +70,8 @@ public final class SidebarBannerCenter {
 
   /// Restart in `window`'s banner: at once, or after one question when changes cannot be saved or downloads run.
   private func restart(from window: NSWindow) {
-    guard saving == nil, !bringForward(), !isQuitAsking(), let notice = model.current else { return }
+    guard !bringForward(forQuit: false), !isQuitAsking(), let notice = model.current else { return }
+    withdrawCloseQuestion()
     guard hasUnsavedChanges() else { return decide(notice, isUnsaved: false, on: window) }
     let id = UUID()
     saving = (id, ObjectIdentifier(window), false)
@@ -82,7 +85,7 @@ public final class SidebarBannerCenter {
       self.saving = nil
       guard let window, self.model.isOffered(notice) else { return self.onRestartDeclined() }
       self.decide(notice, isUnsaved: isUnsaved, on: window)
-      if saving.isQuitWaiting { _ = self.bringForward() }
+      if saving.isQuitWaiting { _ = self.bringForward(forQuit: true) }
     }
   }
 
@@ -118,14 +121,14 @@ public final class SidebarBannerCenter {
 extension SidebarBannerCenter: RestartQuestion {
   /// True also while the save before the question runs: a quit then waits for what Restart asks, and the question
   /// comes forward once it opens.
-  public func bringForward() -> Bool {
+  public func bringForward(forQuit: Bool) -> Bool {
     if let asking = restartSheet?.window?.sheetParent {
-      activate()
+      if forQuit { activate() }
       if asking.isMiniaturized { asking.deminiaturize(nil) }
       asking.makeKeyAndOrderFront(nil)
       return true
     }
-    saving?.isQuitWaiting = true
+    if forQuit { saving?.isQuitWaiting = true }
     return saving != nil
   }
 

@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import EngineAPI
 import ObjectiveC
 
 /// Settings > Shortcuts: the main menu's commands and their key equivalents by top-level menu, what the shortcut editor
@@ -349,20 +350,20 @@ public enum ShortcutCatalog {
   }
 
   /// Entries whose title, spoken keys ("Command-E" and "command e" match "Command E") or keycaps ("⌘E") contain
-  /// `query`, case-insensitively; sections without a match are dropped. A blank query keeps everything.
+  /// `query`, folded (`SearchText`); sections without a match are dropped. A blank query keeps everything.
   ///
   /// A query that spells a whole shortcut ("Command-E", "shift command d", "\u{2318}E") matches exactly that
   /// combination, so Command-T does not also find Shift-Command-T.
   public static func filter(_ sections: [Section], query: String) -> [Section] {
     let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     guard !trimmed.isEmpty else { return sections }
-    let combination = Combination(query: trimmed)
+    let combination = Combination(query: trimmed), name = SearchText.fold(trimmed)
     return sections.compactMap { section in
       let entries = section.entries.filter { entry in
         let names = entry.members.isEmpty ? [Entry.Member(title: entry.title, spoken: entry.spoken)] : entry.members
         if let combination, names.contains(where: { combination == Combination(spoken: $0.spoken) }) { return true }
         // "command bar" still finds Open Command Bar
-        return entry.title.lowercased().contains(trimmed) || names.contains { $0.title.lowercased().contains(trimmed) }
+        return ([entry.title] + names.map(\.title)).contains { SearchText.fold($0).contains(name) }
       }
       return entries.isEmpty ? nil : Section(title: section.title, entries: entries)
     }

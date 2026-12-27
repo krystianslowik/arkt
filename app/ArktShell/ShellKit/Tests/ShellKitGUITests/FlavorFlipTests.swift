@@ -708,7 +708,7 @@ final class FlavorFlipTests: XCTestCase {
 
     container.setPrivateKind(.incognito)
     XCTAssertEqual(container.privatePages.flavor, .dark)
-    XCTAssertEqual(container.windowKindLabel.textColor, ShellTokens.sidebarForeground.resolve(.dark).nsColor())
+    XCTAssertEqual(container.windowKindLabel.textColor, ShellTokens.secondaryText.resolve(.dark).nsColor())
     container.setFlavor(.light)
     XCTAssertEqual(container.privatePages.flavor, .light, "shown: flips with the chrome")
     container.setFlavor(.dark)
