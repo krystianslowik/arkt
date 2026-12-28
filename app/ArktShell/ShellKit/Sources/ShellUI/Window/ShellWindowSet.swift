@@ -98,6 +98,8 @@ public final class ShellWindowSet {
   var enterFullScreen: @MainActor (NSWindow) -> Void = { $0.toggleFullScreen(nil) }
   /// Built for an engine request, waiting for their window's `.windowOpened`.
   private var awaitingAdoption: [ShellWindowController] = []
+  /// The hosts of refused windows, until the engine announces those.
+  private var refusedHosts: [RefusedWindowHost] = []
   /// The launch window, while the default homepage may still open in it (#809): the first window built, opened by the
   /// shell to show a tab, when no session was saved. `openLaunchHomepage` clears it.
   weak var homepageWindow: ShellWindowController?
@@ -167,7 +169,7 @@ public final class ShellWindowSet {
     self.preservingUnansweredRecovery = engine.sessionRecovery?.lastSessionCrashed == true
     connectIncognitoClose()
     windowObservation = engine.observeWindows { [weak self] event in
-      guard case .windowOpened(let id) = event else { return }
+      guard case .windowOpened(let id) = event, self?.closeRefused(id) == false else { return }
       self?.followExtensions(ofWindow: id)
       self?.windowOpened(id)
     }
@@ -415,7 +417,8 @@ public final class ShellWindowSet {
   }
 
   private func closedWindow(of page: ShellRecoveryPage) -> LittleArktClosedWindow {
-    LittleArktClosedWindow(url: page.url, title: page.title, frame: nextLittleArktFrame(), isIdle: false)
+    LittleArktClosedWindow(url: page.url, title: page.title, frame: nextLittleArktFrame(), isIdle: false,
+                           profile: profile(of: page))
   }
 
   /// As if the page had been in a Little Arkt window that was closed: it is in the Archive too.
@@ -550,7 +553,13 @@ public final class ShellWindowSet {
   /// request gets a new window in the
   /// opener's Space, else the primary window's, with the requested frame. A request for a page of a blank or
   /// incognito window, or one the engine keeps off the record, gets a private window instead (#669).
+  /// A window of a profile that is not open is refused (#610): its page would get the sign-ins of another one.
   public func host(for request: EngineWindowRequest) -> any EngineWindowHosting {
+    if engine.offersProfiles, !engine.isProfileOpen(request.profile) {
+      let refusal = RefusedWindowHost()
+      refusedHosts.append(refusal)
+      return refusal
+    }
     if let presentation = privatePresentation(for: request) { return makePrivate(presentation, for: request) }
     if LittleArktRouting.opensInLittleArkt(request) { return makeLittleArkt(for: request).engineHost }
     let profile = engine.isProfileOpen(request.profile) ? request.profile : .default
@@ -628,6 +637,15 @@ public final class ShellWindowSet {
       return source.sidebarController.space(for: profile.rawValue)
     }
     return primaryRegular?.sidebarController.space(for: profile.rawValue)
+  }
+
+  /// True for a window that was refused: it closes a turn later, as the engine is still opening it.
+  private func closeRefused(_ id: EngineWindowID) -> Bool {
+    guard !refusedHosts.isEmpty, let host = hostLookup?(id),
+          let index = refusedHosts.firstIndex(where: { $0 === host }) else { return false }
+    refusedHosts.remove(at: index)
+    Task { [engine] in engine.closeWindow(id) }
+    return true
   }
 
   private func windowOpened(_ id: EngineWindowID) {

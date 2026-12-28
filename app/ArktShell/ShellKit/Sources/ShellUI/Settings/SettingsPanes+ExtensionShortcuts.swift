@@ -237,9 +237,9 @@ extension SettingsWindowController {
     let query = shortcutsSearch.stringValue
     let picker = services.extensions == nil ? nil : profileRow(.shortcuts)
     guard let model = ensureExtensionShortcuts() else {
-      guard let picker, let note = unopenedProfileNote(), query.isEmpty else { return [] }
+      guard let picker, query.isEmpty, let note = unopenedProfileBlock(.shortcuts) else { return [] }
       return [SettingsSectionView(title: "Extension Shortcuts", body: SettingsGroupView([picker])),
-              SiteSettingsNoteView(note)]
+              note]
     }
     let index = model.ownerIndex()
     var rows: [SettingsBlockView] = []
@@ -519,6 +519,7 @@ extension SettingsWindowController {
   }
 
   func announce(_ text: String) {
+    if let onAnnounce { return onAnnounce(text) }
     guard let window else { return }
     NSAccessibility.post(element: window, notification: .announcementRequested,
                          userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])

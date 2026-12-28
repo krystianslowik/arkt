@@ -67,11 +67,23 @@ extension SettingsWindowController {
       guard let self, self.profileChoice.opening == opening else { return }
       self.profileChoice.opening = nil
       self.drawChosenProfile()
+      if let failure = self.unopenedProfileNote() { self.announce(failure) }
     }
+  }
+
+  /// Try Again: the button goes while the profile opens, so the keyboard moves to the pop-up above it.
+  private func retryProfile(_ pane: SettingsPane) {
+    let button = (window?.firstResponder as? NSView)?.accessibilityIdentifier()
+    let hadFocus = button == AXID.Settings.control(pane.rawValue, "retryProfile")
+    setChosenProfile(profileChoice.chosen)
+    drawChosenProfile()
+    guard hadFocus, let built = builtPane(pane) else { return }
+    window?.makeFirstResponder(Self.view(AXID.Settings.control(pane.rawValue, "profile"), in: built))
   }
 
   /// A profile was added, renamed or deleted. A deleted one gives way to Default.
   private func profilesDidChange() {
+    refreshPasswords()
     let profiles = listedProfiles()
     guard profiles != profileChoice.profiles else { return }
     profileChoice.profiles = profiles
@@ -118,6 +130,24 @@ extension SettingsWindowController {
     guard let data = choosableProfiles, !data.isOpen(profileChoice.chosen) else { return nil }
     let name = profileChoice.name
     return profileChoice.opening == nil ? Self.profileFailedNote(name) : Self.profileOpeningNote(name)
+  }
+
+  /// That note as a block, with Try Again once the profile did not open.
+  func unopenedProfileBlock(_ pane: SettingsPane) -> SettingsBlockView? {
+    guard let note = unopenedProfileNote() else { return nil }
+    guard profileChoice.opening == nil else { return SiteSettingsNoteView(note) }
+    let button = pill(pane, "retryProfile", "Try Again") { [weak self] in self?.retryProfile(pane) }
+    button.setAccessibilityLabelWithCell("Try Again, \(profileChoice.name) profile")
+    return SiteSettingsNoteView(note, button: button)
+  }
+
+  // MARK: The password page
+
+  /// The profile whose passwords Settings opens: that of the Space in front of the window it was asked from. Nil with one
+  /// profile.
+  var passwordProfile: HistoryProfile? {
+    guard let front = services.dataProfiles?.front() else { return nil }
+    return listedProfiles().first { $0.id == front }
   }
 
   // MARK: Pages of the profile

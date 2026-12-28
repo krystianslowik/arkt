@@ -51,3 +51,25 @@ extension ExtensionShortcutsModel {
     }
   }
 }
+
+/// Arkt keeps its keys in every profile that was opened (#1033, #610): one check for each, gone with its profile.
+@MainActor
+public final class ExtensionShortcutChecks {
+  private let engine: any EngineClient
+  private let editor: ShortcutEditorModel
+  private var checks: [EngineProfileID: ExtensionShortcutCheck] = [:]
+
+  /// Takes the two handlers of `windows`, and starts with the profiles that are open.
+  public init(windows: ShellWindowSet, engine: any EngineClient, editor: ShortcutEditorModel) {
+    self.engine = engine
+    self.editor = editor
+    windows.openedProfiles.forEach(check)
+    windows.onProfileOpened = { [weak self] in self?.check($0) }
+    windows.onProfileDeleted = { [weak self] in self?.checks[$0] = nil }
+  }
+
+  private func check(_ profile: EngineProfileID) {
+    guard checks[profile] == nil, let extensions = engine.extensions(of: profile) else { return }
+    checks[profile] = ExtensionShortcutCheck(engine: extensions, editor: editor)
+  }
+}

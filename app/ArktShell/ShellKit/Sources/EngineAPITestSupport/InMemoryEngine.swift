@@ -1023,11 +1023,11 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
 
   /// Test driver: the engine asks for a window of its own (Dock reopen, `chrome.windows.create`). Builds the host
   /// through `windowHostProvider` and opens `initialURL` in an engine tab; nil without a provider. A request for a
-  /// profile that is not open gets a window of Default.
+  /// profile that is not open gets a window of Default while the engine has no other; with profiles the shell refuses it.
   @discardableResult
   public func openEngineWindow(_ request: EngineWindowRequest) -> EngineWindowID? {
     guard let provider = windowHostProvider else { return nil }
-    let profile = isProfileOpen(request.profile) ? request.profile : .default
+    let profile = offersProfiles || isProfileOpen(request.profile) ? request.profile : .default
     let window = insertWindow(host: provider(request), profile: profile)
     if request.isOffTheRecord || request.openerWindow.map(inMemoryBoosts.excludedWindows.contains) == true {
       inMemoryBoosts.exclude(window)

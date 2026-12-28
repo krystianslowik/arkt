@@ -1,3 +1,4 @@
+import EngineAPI
 import ShellUI
 
 /// The open Little Arkt pages in a quit (#1070, #1128). They have no sidebar row, so a quit archives them; this makes
@@ -39,5 +40,17 @@ public final class LittleArktQuit {
   /// The termination flush tried the entries again.
   public func entriesFlushed() {
     if clearsRecoveryList { finishSessionRecovery(cleanQuit: true) }
+  }
+}
+
+extension ShellWindowSet {
+  /// A Little Arkt window the user or the idle timer closed goes to `archive` under the Little Arkt source, with its
+  /// profile (#355, BH-138, KB-080, #610); Reopen Closed Tab takes the entry back.
+  public func archiveLittleArkt(in archive: ArchiveCoordinator) {
+    onLittleArktArchive = { [weak archive] closed in
+      archive?.archiveLittleArkt(url: closed.url, title: closed.title, reason: closed.isIdle ? .auto : .manual,
+                                 profile: closed.profile.rawValue).id
+    }
+    onLittleArktTakeBack = { [weak archive] id in archive?.takeBackLittleArkt(id) ?? false }
   }
 }

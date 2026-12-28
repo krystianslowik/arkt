@@ -21,6 +21,7 @@ public final class ProfilesModel: SettingsProfiles {
     self.times = times
     self.engine = engine
     self.windows = windows
+    archive.keepsProfilesApart = { [weak engine] in engine?.offersProfiles ?? false }
     times.resetsEveryProfile = { [weak engine] in engine?.offersProfiles ?? false }
   }
 
@@ -57,8 +58,8 @@ public final class ProfilesModel: SettingsProfiles {
   }
 
   /// The profiles for Settings > Extensions, its shortcuts and Sites (#610); none to choose while the engine offers
-  /// only Default. `openPage` opens a page in a Space of a profile.
-  public func forSettings(openPage: @escaping @MainActor (URL, EngineProfileID) -> Void) -> SettingsDataProfiles {
+  /// only Default.
+  public func forSettings() -> SettingsDataProfiles {
     let lists = forHistory()
     return SettingsDataProfiles(
       all: lists.all, front: lists.front,
@@ -69,7 +70,7 @@ public final class ProfilesModel: SettingsProfiles {
       hasSpace: { [source] profile in
         source.spaceOrder.contains { source.space($0)?.profile == profile.rawValue }
       },
-      openPage: openPage, observe: lists.observe)
+      openPage: { [weak windows] in windows?.openInBrowserTab($0, of: $1) }, observe: lists.observe)
   }
 
   private var downloads: (any EngineDownloads)? { engine as? any EngineDownloads }

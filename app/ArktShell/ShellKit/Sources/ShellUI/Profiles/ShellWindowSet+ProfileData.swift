@@ -1,4 +1,5 @@
 import EngineAPI
+import Foundation
 
 /// What the windows keep for each open profile (#610): the profiles open at launch, each has its install messages, and
 /// a deleted one leaves nothing behind.
@@ -51,6 +52,25 @@ extension ShellWindowSet {
       return .init(presenter: window.toasts)
     }
     return primary.map { .init(presenter: $0.toasts, profile: sidebar.shownProfileName(profile.rawValue)) }
+  }
+
+  // MARK: Pages from Settings
+
+  /// The links of Settings (#600) and About (#71) into a browser window: a new tab of the most recent regular window
+  /// (never a blank or incognito one), or of a new window (no blank first tab) when none is open.
+  /// `profile`: in a Space of it (#610); false, and nothing opens, when there is none.
+  @discardableResult
+  public func openInBrowserTab(_ url: URL, of profile: EngineProfileID? = nil) -> Bool {
+    if let profile, engine.offersProfiles,
+       !sidebar.spaceOrder.contains(where: { sidebar.space($0)?.profile == profile.rawValue }) { return false }
+    let window = primaryRegular ?? openWindow(opensFirstTab: false)
+    window.showWindow(nil)
+    if let profile {
+      window.openFromHistory(url, title: "", of: profile, inBackground: false)
+    } else {
+      window.openInNewTab(url)
+    }
+    return true
   }
 
   // MARK: Deleting

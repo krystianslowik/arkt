@@ -200,7 +200,7 @@ extension SettingsWindowController {
     let current = Set(state.list.map(\.id))
     extensionIconCache = extensionIconCache.filter { current.contains($0.key) }
     let picker = profileRow(.extensions).map { [SettingsSectionView(title: nil, body: SettingsGroupView([$0]))] } ?? []
-    if let problem = state.problem { return picker + [SiteSettingsNoteView(problem)] }
+    if let problem = unopenedProfileBlock(.extensions) { return picker + [problem] }
     let engine = shownExtensions
     let hasList = !state.list.isEmpty
     let store = pill(.extensions, "openWebStore", Self.openWebStoreTitle, primary: !hasList) {

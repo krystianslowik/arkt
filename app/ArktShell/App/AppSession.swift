@@ -172,12 +172,7 @@ final class AppSession {
       changedSinceBackup = true
     }
     windows.configure = { [weak self] controller in self?.wire(controller) }
-    // #355, BH-138, KB-080: a Little Arkt window the user or the idle timer closed goes to the Archive under the
-    // Little Arkt source; Reopen Closed Tab takes the entry back.
-    windows.onLittleArktArchive = { [weak archive] closed in
-      archive?.archiveLittleArkt(url: closed.url, title: closed.title, reason: closed.isIdle ? .auto : .manual).id
-    }
-    windows.onLittleArktTakeBack = { [weak archive] id in archive?.takeBackLittleArkt(id) ?? false }
+    windows.archiveLittleArkt(in: archive)
     // Boosts (#645): only for an engine that applies them.
     windows.boosts = boosts.flatMap { BoostsCenter(engine: engine, boosts: $0) }
     windows.boosts?.onChange = { [weak self, weak boostSaver] site, boost in
@@ -255,9 +250,7 @@ final class AppSession {
   /// the shown tab. The Chromium engine passes false when the windows it queued before ready (a startup URL, an
   /// extension's `chrome.windows.create`) opened one already; then the default homepage stays out too (#809).
   func finishLaunch(opensWindow: Bool, links: [URL] = []) {
-    windows.openedProfiles.forEach(checkExtensionShortcuts)
-    windows.onProfileOpened = { [weak self] in self?.checkExtensionShortcuts(of: $0) }          // #610
-    windows.onProfileDeleted = { [weak self] in self?.extensionShortcutChecks[$0] = nil }
+    extensionShortcutChecks = ExtensionShortcutChecks(windows: windows, engine: engine, editor: shortcutEditor)
     let window = opensWindow ? windows.openWindow() : windows.primary
     let homepage = opensWindow ? AppEnvironment.homepage : nil
     if let window {
@@ -270,12 +263,6 @@ final class AppSession {
     windows.startWebNotifications()                  // #627: a click that started the app waited for this
     startAutoArchive()
     windows.openProfilesOfSpaces()                   // #610: in the background
-  }
-
-  /// Arkt keeps its keys in every profile that was opened (#1033, #610).
-  private func checkExtensionShortcuts(of profile: EngineProfileID) {
-    guard extensionShortcutChecks[profile] == nil, let extensions = engine.extensions(of: profile) else { return }
-    extensionShortcutChecks[profile] = ExtensionShortcutCheck(engine: extensions, editor: shortcutEditor)
   }
 
   /// The launch's one-time crash report ask (#129), on the primary window unless a first run covers it.
@@ -554,7 +541,7 @@ final class AppSession {
   /// The system-wide ⌥⌘N (KB-045), created on the first sync; nil until then.
   private var littleArktHotKey: LittleArktHotKeyMonitor?
   /// An extension turned on again does not take a key back from Arkt (#1033).
-  private var extensionShortcutChecks: [EngineProfileID: ExtensionShortcutCheck] = [:]
+  private var extensionShortcutChecks: ExtensionShortcutChecks?
 
   /// File > New Little Arkt Window (Cmd-Opt-N, KB-044) and the system-wide hotkey (KB-045): the quick lookup bar over
   /// the current desktop. Return opens the result in a new Little Arkt window.
@@ -624,9 +611,7 @@ final class AppSession {
     services.shortcutEditor = shortcutEditor
     services.extensions = engine as? any EngineExtensions                               // #597
     services.siteSettings = engine.siteSettings                                        // #629
-    services.dataProfiles = profiles.forSettings { [weak self] url, profile in          // #610
-      self?.openInBrowserTab(url, of: profile)
-    }
+    services.dataProfiles = profiles.forSettings()                                     // #610
     services.openInBrowser = { [weak self] url in self?.openInBrowserTab(url) }       // #600
     services.openWebStore = { [weak self] in self?.openInBrowserTab(OnboardingController.Options.chromeWebStore) }
     services.offersCapture = engine.pageCapture != nil                                // #646
@@ -647,18 +632,8 @@ final class AppSession {
     return services
   }
 
-  /// The links of Settings (#600) and About (#71) into a browser window: a new tab of the most recent regular window
-  /// (never a blank or incognito one), or of a new window (no blank first tab) when none is open.
-  /// `profile`: in a Space of it (#610).
-  func openInBrowserTab(_ url: URL, of profile: EngineProfileID? = nil) {
-    let window = windows.primaryRegular ?? windows.openWindow(opensFirstTab: false)
-    window.showWindow(nil)
-    if let profile {
-      window.openFromHistory(url, title: "", of: profile, inBackground: false)
-    } else {
-      window.openInNewTab(url)
-    }
-  }
+  /// The links of Settings (#600) and About (#71) into a browser window.
+  func openInBrowserTab(_ url: URL) { windows.openInBrowserTab(url) }
 
   // MARK: - Arc import (E4c)
 

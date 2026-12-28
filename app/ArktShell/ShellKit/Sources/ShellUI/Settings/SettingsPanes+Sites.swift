@@ -16,7 +16,7 @@ extension SettingsWindowController {
     let picker = profileRow(.sites).map { [SettingsSectionView(title: nil, body: SettingsGroupView([$0]))] } ?? []
     guard let engine = shownSiteSettings else {
       siteSettingsView = nil
-      return picker + (unopenedProfileNote().map { [SiteSettingsNoteView($0)] } ?? [])
+      return picker + (unopenedProfileBlock(.sites).map { [$0] } ?? [])
     }
     let view = SiteSettingsView(engine: engine)
     view.onChange = { [weak self, weak view] change in

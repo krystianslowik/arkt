@@ -31,6 +31,7 @@ final class ProfilesSettingsTests: XCTestCase {
     let source: ModelSidebarSource
     let set: ShellWindowSet
     let archive: ArchiveCoordinator
+    let archived = FakeArchiveStore()
     let times: ArchiveSettingsModel
     let model: ProfilesModel
     let settings: SettingsWindowController
@@ -54,7 +55,7 @@ final class ProfilesSettingsTests: XCTestCase {
       engine.offersProfiles = offers
       engine.openProfiles = [EngineProfileID(work), EngineProfileID(old)]
       set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { [engine] in engine.host(of: $0) })
-      archive = ArchiveCoordinator(source: source, store: FakeArchiveStore(), now: { EngineWorld.now })
+      archive = ArchiveCoordinator(source: source, store: archived, now: { EngineWorld.now })
       times = ArchiveSettingsModel(state: FakeArchiveState(),
                                    profiles: { [source] in source.sidebar.profiles.map(\.id) },
                                    now: { EngineWorld.now })
@@ -65,6 +66,9 @@ final class ProfilesSettingsTests: XCTestCase {
       services.archiveRows = times.settingsRows
       services.spaces = { [source] in SettingsSpaceSummary.list(from: source) }
       services.profiles = model
+      services.passwordPage = { EngineWorld.url("passwords") }
+      services.openInBrowser = { _ in }
+      services.dataProfiles = model.forSettings()
       let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
       settings = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
       set.profileMover.askForSpace = { [unowned self] question, _, answer in
@@ -102,6 +106,12 @@ final class ProfilesSettingsTests: XCTestCase {
     }
 
     func press(_ setting: String) throws { try control(setting).performClick(nil) }
+
+    func press(_ setting: String, pane: String) throws {
+      let root = try XCTUnwrap(settings.window?.contentView)
+      let view = SettingsWindowController.view(AXID.Settings.control(pane, setting), in: root)
+      try XCTUnwrap(view as? NSButton).performClick(nil)
+    }
 
     func picker(_ space: SpaceID) throws -> SettingsPopUpButton {
       try control("profileOf.\(space.uuidString)", as: SettingsPopUpButton.self)
@@ -594,6 +604,156 @@ final class ProfilesSettingsTests: XCTestCase {
     try await XCTUnwrap(history).delete(matching: BrowsingHistoryQuery(), listedAt: nil)
     XCTAssertFalse(keeper.addresses(of: f.work).contains(page))
     XCTAssertTrue(keeper.addresses().contains(page))
+  }
+
+  /// The lists of a deleted profile leave the disk with it, and its Favorite starts again in Default's (#612, #610).
+  func testADeletedProfilesSavedListsGo() async throws {
+    let f = try make()
+    let page = EngineWorld.url("client"), saving = RecordedSaving()
+    let favorite = try f.source.addTab(url: page, title: "Client", in: .favorites(profile: f.old))
+    let kept = try f.source.addTab(url: page, title: "Client", in: .today(f.home))
+    let keeper = TabHistoryKeeper(lists: [:], saving: saving, sidebar: { [source = f.source] in source.sidebar })
+    f.source.onDidChange = { [weak keeper] _ in keeper?.sidebarChanged() }
+    let list = TabHistoryList(entries: [HistoryEntry(url: EngineWorld.url("first"), title: "First"),
+                                        HistoryEntry(url: page, title: "Client")], current: 1)
+    for node in [favorite, kept] { keeper.listChanged(list, of: node) }
+    let isSaved = await keeper.flush(atMost: .seconds(30))
+    XCTAssertTrue(isSaved)
+    let isGone = await f.model.delete(f.old).value
+    XCTAssertTrue(isGone)
+    let isWritten = await keeper.flush(atMost: .seconds(30))
+    XCTAssertTrue(isWritten)
+    let stored = await saving.stored
+    XCTAssertEqual(Set(stored.keys), [kept])
+    XCTAssertEqual(keeper.addresses(of: f.old), [])
+
+    let isArchived = await f.archive.flush()
+    XCTAssertTrue(isArchived)
+    let archived = await f.archived.stored[favorite]
+    let entry = try XCTUnwrap(archived)
+    XCTAssertNotNil(try f.archive.restore(entry, fallbackSpace: f.home))
+    XCTAssertEqual(f.source.profile(of: favorite), "default")
+    XCTAssertNil(keeper.savedList(of: favorite, openingAt: page))
+  }
+
+  private actor RecordedSaving: TabHistorySaving {
+    private(set) var stored: [SidebarModel.NodeID: SavedTabHistory] = [:]
+    func save(_ changes: [SidebarModel.NodeID: SavedTabHistory?]) async throws {
+      for (node, list) in changes { stored[node] = list }
+    }
+  }
+
+  // MARK: Little Arkt in the Archive (#610)
+
+  private func closeLittleArkt(of profile: EngineProfileID, in f: Fixture) throws -> ArchivedItem {
+    let little = try XCTUnwrap(f.set.openLittleArkt(url: EngineWorld.url("little"), profile: profile))
+    little.closeTab(nil)
+    little.finishMotion()
+    return try XCTUnwrap(f.archive.pendingItems.last)
+  }
+
+  func testALittleArktPageComesBackInItsProfile() throws {
+    let f = try make()
+    f.set.archiveLittleArkt(in: f.archive)
+    let page = try closeLittleArkt(of: EngineProfileID(f.work), in: f)
+    XCTAssertEqual(page.profile, f.work)
+    XCTAssertEqual(try f.archive.restore(page, fallbackSpace: f.home)?.space, f.office)
+    let own = try closeLittleArkt(of: .default, in: f)
+    XCTAssertNil(own.profile, "as the entries from before")
+    XCTAssertEqual(try f.archive.restore(own, fallbackSpace: f.office)?.space, f.home)
+  }
+
+  /// Several at once, one of a profile that is deleted by then.
+  func testLittleArktPagesComeBackTogether() async throws {
+    let f = try make()
+    f.set.archiveLittleArkt(in: f.archive)
+    let pages = try [f.work, f.old, "default"].map { try closeLittleArkt(of: EngineProfileID($0), in: f) }
+    let isGone = await f.model.delete(f.old).value
+    XCTAssertTrue(isGone)
+    XCTAssertEqual(f.archive.restore(pages, fallbackSpace: f.office).restored.map(\.space), [f.office, f.home, f.home])
+  }
+
+  /// With one profile in the engine, a page goes to the Space in front, whatever the sidebar calls its profile.
+  func testWithoutProfilesALittleArktPageGoesToTheSpaceInFront() throws {
+    let f = try make(offers: false)
+    f.set.archiveLittleArkt(in: f.archive)
+    let page = try closeLittleArkt(of: .default, in: f)
+    XCTAssertEqual(try f.archive.restore(page, fallbackSpace: f.office)?.space, f.office)
+  }
+
+  /// A quit archives the open pages, each with its profile.
+  func testAQuitKeepsTheProfileOfALittleArktPage() throws {
+    let f = try make()
+    f.set.archiveLittleArkt(in: f.archive)
+    XCTAssertNotNil(f.set.openLittleArkt(url: EngineWorld.url("little"), profile: EngineProfileID(f.work)))
+    f.set.archiveLittleArktsForTermination()
+    XCTAssertEqual(f.archive.pendingItems.map(\.profile), [f.work])
+  }
+
+  // MARK: What the app gives Settings (#610)
+
+  func testAPageFromSettingsOpensInASpaceOfItsProfile() throws {
+    let f = try make()
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.sidebarController.showSpace(f.home)
+    f.model.forSettings().openPage(EngineWorld.url("store"), EngineProfileID(f.work))
+    XCTAssertEqual(window.currentSpace, f.office)
+    XCTAssertEqual(window.currentNode.flatMap { f.source.profile(of: $0) }, f.work)
+    let count = f.source.sidebar.nodes.count
+    XCTAssertFalse(f.set.openInBrowserTab(EngineWorld.url("store"), of: EngineProfileID(f.old)))
+    XCTAssertEqual(f.source.sidebar.nodes.count, count, "no Space has it, and no other profile gets the page")
+  }
+
+  func testAPageFromSettingsOpensInFrontWithoutAProfile() throws {
+    let f = try make(offers: false)
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.sidebarController.showSpace(f.office)
+    XCTAssertTrue(f.set.openInBrowserTab(EngineWorld.url("store")))
+    XCTAssertEqual(window.currentSpace, f.office)
+  }
+
+  /// Arkt keeps its keys in every profile that opened, and a deleted one is let go (#1033).
+  func testArktKeepsItsKeysInEveryOpenProfile() async throws {
+    let f = try make(), work = EngineProfileID(f.work)
+    f.engine.openProfiles.remove(work)
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let suite = "dev.arkt.tests.keys.\(UUID().uuidString)"
+    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let editor = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu),
+                                     defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+    func take(_ profile: EngineProfileID) {
+      f.engine.inProfile(profile) {
+        f.engine.setExtensionCommands([ExtensionCommand(
+          id: ExtensionCommandID(extensionID: "mail", name: "open"), extensionName: "Mail", description: "Open Mail",
+          shortcut: ExtensionShortcut(key: .letter(.t), modifiers: [.command]))])
+      }
+    }
+    func key(_ profile: EngineProfileID) -> ExtensionShortcut? {
+      f.engine.extensions(of: profile)?.extensionCommands.first?.shortcut
+    }
+    let checks = ExtensionShortcutChecks(windows: f.set, engine: f.engine, editor: editor)
+    take(.default)
+    XCTAssertNil(key(.default))
+    let isOpen = await f.set.openProfile(work)
+    XCTAssertTrue(isOpen)
+    take(work)
+    XCTAssertNil(key(work), "a profile that opened later")
+    withExtendedLifetime(checks) {}
+  }
+
+  /// The password page belongs to the Space in front of the window Settings was opened from.
+  func testThePasswordPageOpensInTheProfileInFront() throws {
+    let f = try make()
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.sidebarController.showSpace(f.office)
+    f.settings.window?.close()
+    f.settings.show(pane: .privacy)
+    XCTAssertTrue(f.settings.visibleTexts().contains(
+      "Opens the Work profile\u{2019}s list in a tab. macOS asks before a password is shown."))
+    try f.press("savedPasswords", pane: "privacy")
+    let node = try XCTUnwrap(window.currentNode)
+    XCTAssertEqual(f.source.profile(of: node), f.work)
+    XCTAssertEqual(window.currentSpace, f.office)
   }
 
   private struct NoSaving: TabHistorySaving {

@@ -17,6 +17,10 @@ import Motion
 public final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   public let settings: AppSettings
   let services: SettingsServices
+  /// The profile that Privacy names for the password page, as it was drawn (#610).
+  var shownPasswordProfile: HistoryProfile?
+  /// In place of VoiceOver; tests set it.
+  var onAnnounce: (@MainActor (String) -> Void)?
   /// The panes this window has, in the bar's order; Sites only while the engine offers it (#629).
   public let panes: [SettingsPane]
   public private(set) var selectedPane: SettingsPane
@@ -367,6 +371,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     for item in chrome.items { item.setSelected(item.pane == pane, animated: itemAnimated) }
     chrome.titleLabel.stringValue = pane.title
     (window as? SettingsWindow)?.paneTitle = pane.title
+    if pane == .privacy { refreshPasswords() }
     let view = paneView(pane)
     paneContainer.subviews.filter { $0 !== view }.forEach { $0.removeFromSuperview() }
     if view.superview !== paneContainer { paneContainer.addSubview(view) }
@@ -474,6 +479,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     refreshExtensionsPane()          // a pin or developer mode changed elsewhere (#600)
     siteSettingsView?.refresh()      // a page's panel or prompt changed a site (#629)
     refreshProfilesPane()            // a Little Arkt window closed (#611)
+    refreshPasswords()               // another window was in front meanwhile (#610)
   }
 
   /// #611: a turn later, when the sheet's own end is over.

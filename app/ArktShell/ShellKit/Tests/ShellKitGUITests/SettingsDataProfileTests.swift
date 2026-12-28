@@ -63,6 +63,8 @@ final class SettingsDataProfileTests: XCTestCase {
     services.isSystemShortcut = { _ in false }
     services.extensions = engine
     services.siteSettings = engine
+    services.passwordPage = { EngineWorld.url("passwords") }
+    services.openInBrowser = { [weak self] _ in self?.opened.append("browser") }
     services.openWebStore = { [weak self] in self?.opened.append("front") }
     services.dataProfiles = SettingsDataProfiles(
       all: { [unowned self] in offers ? all : [] }, front: { [unowned self] in front },
@@ -210,6 +212,75 @@ final class SettingsDataProfileTests: XCTestCase {
       controller.visibleTexts().contains("The Old profile didn\u{2019}t open.")
     }
     XCTAssertEqual(picker(.extensions, in: controller)?.selectedTitle, "Old", "another one can be chosen")
+  }
+
+  /// Each of the three places has the button; the profile that opens this time shows, and the keyboard stays here.
+  func testAProfileThatDidNotOpenCanBeTriedAgain() async throws {
+    engine.failingProfiles = [old]
+    let controller = make()
+    var spoken: [String] = []
+    controller.onAnnounce = { spoken.append($0) }
+    controller.show(pane: .extensions, profile: old)
+    await suspendUntil("the note") { controller.visibleTexts().contains("The Old profile didn\u{2019}t open.") }
+    for pane in [SettingsPane.sites, .shortcuts, .extensions] {
+      controller.show(pane: pane)
+      let button = try XCTUnwrap(retry(pane, in: controller), pane.rawValue)
+      XCTAssertEqual(button.title, "Try Again")
+      controller.window?.makeFirstResponder(button)
+      engine.heldProfiles = [old]
+      button.performClick(nil)
+      XCTAssertNil(retry(pane, in: controller), "one try at a time")
+      XCTAssertTrue(controller.visibleTexts().contains("Opening the Old profile..."), pane.rawValue)
+      XCTAssertTrue(controller.window?.firstResponder === picker(pane, in: controller), pane.rawValue)
+      await suspendUntil("it is asked for") { engine.waitingOpens(of: old) == 1 }
+      engine.finishOpening(old, succeeds: false)
+      await suspendUntil("the note again") { retry(pane, in: controller) != nil }
+    }
+    XCTAssertEqual(spoken, Array(repeating: "The Old profile didn\u{2019}t open.", count: 4))
+    engine.failingProfiles = []
+    engine.heldProfiles = []
+    retry(.extensions, in: controller)?.performClick(nil)
+    await suspendUntil("it is shown") { controller.visibleTexts().contains("No extensions yet") }
+    XCTAssertNil(retry(.sites, in: controller))
+  }
+
+  private func retry(_ pane: SettingsPane, in controller: SettingsWindowController) -> ArchivePillButton? {
+    guard let root = controller.window?.contentView else { return nil }
+    return SettingsWindowController.view(AXID.Settings.control(pane.rawValue, "retryProfile"), in: root)
+      as? ArchivePillButton
+  }
+
+  // MARK: The password page
+
+  private static let passwords = "s list in a tab. macOS asks before a password is shown."
+
+  /// It names the profile in front, and follows when another window was used in between.
+  func testThePasswordPageNamesTheProfileItOpensIn() throws {
+    front = work
+    let controller = make()
+    controller.show(pane: .privacy)
+    XCTAssertTrue(controller.visibleTexts().contains("Opens the Work profile\u{2019}" + Self.passwords))
+    front = .default
+    controller.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+    XCTAssertTrue(controller.visibleTexts().contains("Opens the Default profile\u{2019}" + Self.passwords))
+    all[0] = HistoryProfile(id: .default, name: "Personal")
+    changed?()
+    XCTAssertTrue(controller.visibleTexts().contains("Opens the Personal profile\u{2019}" + Self.passwords))
+    let root = try XCTUnwrap(controller.window?.contentView)
+    let button = SettingsWindowController.view(AXID.Settings.control("privacy", "savedPasswords"), in: root)
+    try XCTUnwrap(button as? ArchivePillButton).performClick(nil)
+    XCTAssertEqual(opened, ["default"])
+  }
+
+  func testWithOneProfileThePasswordPageNamesNone() throws {
+    let controller = make(offers: false)
+    controller.show(pane: .privacy)
+    XCTAssertTrue(controller.visibleTexts().contains(
+      "Opens the list in a tab. macOS asks before a password is shown."))
+    let root = try XCTUnwrap(controller.window?.contentView)
+    let button = SettingsWindowController.view(AXID.Settings.control("privacy", "savedPasswords"), in: root)
+    try XCTUnwrap(button as? ArchivePillButton).performClick(nil)
+    XCTAssertEqual(opened, ["browser"])
   }
 
   func testADeletedProfileGivesWayToDefault() async {
