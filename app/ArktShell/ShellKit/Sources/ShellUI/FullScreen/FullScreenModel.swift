@@ -165,11 +165,12 @@ struct FullScreenHintText: Equatable {
     }
   }
 
-  /// The pointer's hint without how to end it, for a window too narrow to name the site as well: the key alone says it.
+  /// The pointer's hint for a window too narrow to name the site as well: shorter at its front, so that it still says
+  /// what the key does.
   var short: FullScreenHintText? {
     guard symbol == "cursorarrow" else { return nil }
     var text = self
-    (text.before, text.after) = (" is hiding your pointer.", "")
+    (text.site, text.before) = (nil, "Pointer hidden. Press")
     return text
   }
 

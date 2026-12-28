@@ -27,7 +27,7 @@ extension SettingsWindowController {
                 shown.contains(.safeBrowsing) ? nil : "Safe Browsing",
                 shown.contains(.defaultPermissions) ? nil : "default site permissions",
                 canClearBrowsingData ? nil : "clearing browsing data"])
-    case .advanced: "Picture in Picture for videos, and dragging the window from a page."
+    case .advanced: "Picture in Picture when you leave a video tab, and dragging the window from a page."
     case .shortcuts, .extensions, .sites: nil
     }
   }

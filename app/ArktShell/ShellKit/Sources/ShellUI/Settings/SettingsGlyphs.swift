@@ -3,11 +3,11 @@ import Motion
 
 // MARK: - Leading glyphs
 
-/// A Space's theme swatch: 20 x 20, radius 6, the theme's own gradient, the Space's icon on it. Decorative: the row
-/// reads the Space.
+/// A Space's theme swatch: 20 x 20, radius 6, the theme's own gradient, the Space's icon on it. Its edge keeps a
+/// dark theme visible on a dark group. Decorative: the row reads the Space.
 @MainActor
 final class SettingsSpaceSwatch: NSView {
-  private let gradient = CAGradientLayer()
+  let gradient = CAGradientLayer()
   private let icon = CATextLayer()
 
   /// `size`: the side it is drawn at; the emoji follows it.
@@ -34,11 +34,16 @@ final class SettingsSpaceSwatch: NSView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsLayout = true
+  }
+
   override func layout() {
     super.layout()
     ArchiveMotion.set {
       gradient.frame = bounds
-      gradient.borderColor = RGBA.black(0.12).cgColor
+      gradient.borderColor = ShellTokens.overlayEdge.resolve(archiveFlavor).cgColor
       icon.frame = CGRect(x: 0, y: (bounds.height - 14) / 2, width: bounds.width, height: 14)
       icon.contentsScale = window?.backingScaleFactor ?? 2
     }

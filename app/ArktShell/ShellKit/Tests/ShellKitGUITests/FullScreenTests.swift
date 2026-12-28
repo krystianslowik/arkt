@@ -322,15 +322,20 @@ final class FullScreenTests: XCTestCase {
     XCTAssertEqual(hint.keyLayer.frame.size, KeyCapLayer.size(of: "esc"))
   }
 
-  /// In a window as narrow as Little Arkt may be, the words get shorter before the site's name goes.
-  func testANarrowPointerHintKeepsItsSite() throws {
+  /// In a window as narrow as Little Arkt may be, the hint gets shorter at its front and still says what the key does.
+  func testANarrowPointerHintKeepsWhatTheKeyDoes() throws {
     let hint = FullScreenHintView(hint: .pointer(host: "games.example"))
     let full = FullScreenHintText(.pointer(host: "games.example"))
     XCTAssertEqual(hint.words(in: hint.preferredSize(in: 640).width), full)
     let narrow = hint.preferredSize(in: LittleArktLayout.minimumSize.width)
     XCTAssertLessThanOrEqual(narrow.width, 312)
     XCTAssertEqual(hint.words(in: narrow.width), try XCTUnwrap(full.short))
-    XCTAssertEqual(full.short?.site, "games.example")
+    XCTAssertLessThan(narrow.width, LittleArktLayout.minimumSize.width - 2 * FullScreenHintView.sideMargin,
+                      "it fits without being cut")
+    XCTAssertNil(full.short?.site)
+    XCTAssertEqual(full.short?.before, "Pointer hidden. Press")
+    XCTAssertEqual(full.short?.after, full.after)
+    XCTAssertEqual(full.spoken, "games.example is hiding your pointer. Press Escape to show it")
   }
 
   /// A narrow split pane at the window's edge: the hint may leave the page, not the window.
