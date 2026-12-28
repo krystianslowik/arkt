@@ -52,9 +52,11 @@ struct ShortcutRouter {
   private var held: (id: ShortcutActionID, turn: Turn)?
 
   /// Without a choice of the user: the reserved keys and the recorded ones go to the menu. Times are the events' own,
-  /// so a busy main thread does not turn two presses into one.
+  /// so a busy main thread does not turn two presses into one. "Press twice" starts only while a page has the
+  /// keyboard: there is nobody else to leave the first press to. One that started there goes on wherever it is.
   @MainActor
-  mutating func turn(for event: NSEvent, in menu: NSMenu?, reserved: ReservedKeys) -> Turn {
+  mutating func turn(for event: NSEvent, in menu: NSMenu?, reserved: ReservedKeys,
+                     pageHasKeyboard: @MainActor () -> Bool = { true }) -> Turn {
     guard let (id, priority) = ShortcutCatalog.chosenPriority(for: event, in: menu) else {
       firstPress = nil
       return reserved.matches(event) || ShortcutCatalog.reserves(event, in: menu) ? .menu : .page
@@ -63,18 +65,35 @@ struct ShortcutRouter {
       firstPress = nil
       return priority == .arkt ? .menu : .page
     }
+    let model = menu.flatMap(ShortcutCatalog.boundModel(of:))
+    let isOnPage = pageHasKeyboard()
     if event.isARepeat {                    // a held key is one press
-      return held?.id == id && held?.turn != .page ? .nobody : .page
+      guard held?.id == id else { return isOnPage ? .page : .menu }
+      return isOnPage && held?.turn == .page ? .page : .nobody
     }
-    let turn = pressTwice(id, at: event.timestamp, in: menu.flatMap(ShortcutCatalog.boundModel(of:)))
+    guard isOnPage || isWaiting(for: id, at: event.timestamp, in: model) else {
+      firstPress = nil
+      held = nil
+      return .menu
+    }
+    let turn = pressTwice(id, at: event.timestamp, in: model)
     held = (id, turn)
     return turn
+  }
+
+  /// Whether a first press left to a page still waits for its second one.
+  @MainActor
+  private func isWaiting(for id: ShortcutActionID, at time: TimeInterval, in model: ShortcutEditorModel?) -> Bool {
+    guard let first = firstPress, first.id == id, model?.presses.isWaiting(id, since: first.time) != false else {
+      return false
+    }
+    return (0...Self.secondPress).contains(time - first.time)
   }
 
   @MainActor
   private mutating func pressTwice(_ id: ShortcutActionID, at time: TimeInterval,
                                    in model: ShortcutEditorModel?) -> Turn {
-    if let first = firstPress, first.id == id {
+    if let first = firstPress, first.id == id, model?.presses.isWaiting(id, since: first.time) != false {
       let wait = time - first.time
       if wait == 0 { return .page }         // the same event, offered again
       if wait > 0, wait <= Self.secondPress {
@@ -83,6 +102,7 @@ struct ShortcutRouter {
       }
     }
     firstPress = (id, time)
+    model?.presses.noteFirst(of: id, at: time)
     return .page
   }
 }
@@ -92,12 +112,39 @@ struct ShortcutRouter {
 struct ShortcutPresses {
   private var ran: [ShortcutActionID: TimeInterval] = [:]
   private var taken: [ShortcutActionID: TimeInterval] = [:]
+  private var waiting: [ShortcutActionID: TimeInterval] = [:]
+  /// The commands whose last press, or sequence of two, began in a page.
+  private var fromPage: Set<ShortcutActionID> = []
 
   /// The menu ran the command for the press at `time`.
   mutating func noteRun(of id: ShortcutActionID, at time: TimeInterval) { ran[id] = time }
 
+  /// The press at `time` was left to a page.
+  mutating func noteFirst(of id: ShortcutActionID, at time: TimeInterval) {
+    waiting[id] = time
+    fromPage.insert(id)
+  }
+
+  func isWaiting(_ id: ShortcutActionID, since time: TimeInterval) -> Bool { waiting[id] == time }
+
+  /// A press where no page has the keyboard, on a way that does not pass a window's router (the command bar). True
+  /// when it must not run the command.
+  mutating func isSpentElsewhere(_ id: ShortcutActionID, at time: TimeInterval, isRepeat: Bool) -> Bool {
+    if isRepeat { return fromPage.contains(id) }
+    guard let first = waiting[id] else {
+      if taken[id] != time { fromPage.remove(id) }          // else the router passed this second press on
+      return false
+    }
+    if time == first { return false }                       // the page gives the first press back
+    if time > first, time - first <= ShortcutRouter.secondPress { return !second(of: id, at: time, after: first) }
+    waiting[id] = nil
+    fromPage.remove(id)
+    return false
+  }
+
   /// Whether the second press runs the command: not when the page left the first one and it ran already.
   mutating func second(of id: ShortcutActionID, at time: TimeInterval, after first: TimeInterval) -> Bool {
+    waiting[id] = nil
     if let ran = ran[id], ran >= first { return false }
     taken[id] = time
     return true
@@ -105,6 +152,12 @@ struct ShortcutPresses {
 
   /// A first press the page gives back after the second one ran the command.
   func isLate(_ id: ShortcutActionID, at time: TimeInterval) -> Bool { taken[id].map { time < $0 } ?? false }
+}
+
+/// A window that can tell whether a page has its keyboard.
+@MainActor
+protocol PageKeyboardWindow: NSWindow {
+  var pageHasKeyboard: @MainActor () -> Bool { get }
 }
 
 /// What a key down is compared by.
@@ -133,12 +186,16 @@ public final class ShortcutMenu: NSMenu {
   public override func performKeyEquivalent(with event: NSEvent) -> Bool {
     guard let press = ShortcutPress(event) else { return super.performKeyEquivalent(with: event) }
     // AppKit declares this for any thread and calls it on the main one.
+    let window = event.window
     let chosen = MainActor.assumeIsolated { () -> (id: ShortcutActionID, isDone: Bool)? in
       guard let menu = NSApp?.mainMenu, let model = ShortcutCatalog.boundModel(of: menu),
             let (id, priority) = ShortcutCatalog.chosenPriority(for: press, in: menu), priority == .pressTwice else {
         return nil
       }
-      return (id, press.isRepeat || model.presses.isLate(id, at: press.time))
+      let isOnPage = (window as? any PageKeyboardWindow)?.pageHasKeyboard() == true
+      let isSpent = isOnPage
+        ? press.isRepeat : model.presses.isSpentElsewhere(id, at: press.time, isRepeat: press.isRepeat)
+      return (id, isSpent || model.presses.isLate(id, at: press.time))
     }
     if chosen?.isDone == true { return true }
     guard super.performKeyEquivalent(with: event) else { return false }
