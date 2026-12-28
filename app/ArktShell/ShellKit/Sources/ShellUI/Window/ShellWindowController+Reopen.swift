@@ -43,6 +43,7 @@ extension ShellWindowController {
     while let item = reopenStack.pop() {
       if case .batch(let batch) = item { dismissUndoToast(of: batch.id) }
       if withTodayReturnMotion({ reopen(item) }) { return true }
+      if case .batch(let batch) = item { tellLeftInArchive(batch) }
     }
     return false
   }
@@ -53,15 +54,23 @@ extension ShellWindowController {
   /// Cmd-Z takes the top of the stack, which is the same batch until something else closes.
   func showUndoToast(_ toast: Toast, batch id: UUID) {
     undoToastBatch = id
-    toasts.show(toast) { [weak self] in self?.undo(batch: id) }
+    toasts.show(toast) { [weak self] in self?.undo(batch: id, tellsFailure: true) }
   }
 
-  /// The undo toast's action. True when something came back.
+  /// The undo toast's action. True when something came back. The Library's board says itself when nothing did.
   @discardableResult
-  func undo(batch id: UUID) -> Bool {
+  func undo(batch id: UUID, tellsFailure: Bool = false) -> Bool {
     guard let batch = reopenStack.remove(batch: id) else { return false }
     dismissUndoToast(of: id)
-    return withTodayReturnMotion { reopen(.batch(batch)) }
+    let isBack = withTodayReturnMotion { reopen(.batch(batch)) }
+    if !isBack, tellsFailure { tellLeftInArchive(batch) }
+    return isBack
+  }
+
+  /// An Undo that brought nothing back, with rows still in the Archive.
+  private func tellLeftInArchive(_ batch: ClosedBatch) {
+    guard batch.nodes.contains(where: { $0.isArchived && sidebar.node($0.node) == nil }) else { return }
+    toasts.show(Toast(text: Self.restoreFailedText, kind: .error))
   }
 
   private func dismissUndoToast(of id: UUID) {
