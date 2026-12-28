@@ -3,7 +3,8 @@ import XCTest
 /// The first run end to end (onboarding spec, #310), like U7: both branches through the accessibility identifiers to
 /// the browser, Make it yours after an import ("Imported" selected, Skip restores it), the Skip setup alert (cancel,
 /// confirm, confirm during an import), Escape in the Name field, the arrow rules, and no "Arc" in anything the
-/// flow shows. The default browser is never touched (`Sandbox` sets `ARKT_DEFAULT_BROWSER=notDefault`).
+/// flow shows, except as the browser chosen in the import's From list. The default browser is never
+/// touched (`Sandbox` sets `ARKT_DEFAULT_BROWSER=notDefault`).
 final class OnboardingTests: ArktUITestCase {
   private typealias ID = AXID.Onboarding
 
@@ -62,9 +63,17 @@ final class OnboardingTests: ArktUITestCase {
     return strings.filter { !$0.isEmpty }
   }
 
+  /// Only the import's From list may name the browser chosen in it: the owner agreed to that on 28 December 2026.
   private func assertNoArc(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) throws {
     let word = try Regex("\\bArc\\b")
-    for string in visibleStrings(app) {
+    var strings = visibleStrings(app)
+    let list = app.popUpButtons[AXID.BrowserDataImport.source]
+    if list.exists {
+      for own in [list.label, list.title, list.value as? String ?? ""] where own == "Arc" {
+        if let index = strings.firstIndex(of: own) { strings.remove(at: index) }
+      }
+    }
+    for string in strings {
       XCTAssertNil(string.firstMatch(of: word), "\"\(string)\" names Arc", file: file, line: line)
     }
   }
@@ -126,7 +135,11 @@ final class OnboardingTests: ArktUITestCase {
     XCTAssertTrue(Waits.until("\(ArcFixture.expected.spaces) Space dots") { dots.count == ArcFixture.expected.spaces },
                   "the import's Spaces, no fresh one")
     XCTAssertTrue(Shell.waitForCommandBar(app, open: true))
-    XCTAssertTrue(Shell.todayRow(app, label: "New Tab").exists || waitFor(Shell.todayRow(app, label: "New Tab")))
+    XCTAssertTrue(waitFor(Shell.element(app, AXID.FirstPage.root)), "the steps that were skipped (#1050)")
+    XCTAssertTrue(Shell.element(app, AXID.FirstPage.defaultButton).exists)
+    XCTAssertFalse(Shell.element(app, AXID.FirstPage.importRow).exists, "the import finished")
+    Waits.stays("no tab added") { !Shell.todayRow(app, label: "New Tab").exists }
+    XCTAssertFalse(Shell.todayRow(app, label: "New Tab").exists, "no tab is added")
     XCTAssertTrue(try checksums.unchanged(in: sandbox.arcDirectory), "the Arc copy is only read")
   }
 
@@ -176,6 +189,7 @@ final class OnboardingTests: ArktUITestCase {
     XCTAssertTrue(waitUntilGone(Shell.element(app, ID.root)))
     let dots = Shell.spaceDots(app)
     XCTAssertTrue(Waits.until("one Space dot") { dots.count == 1 })
+    Waits.stays("one Space") { dots.count == 1 }
     XCTAssertEqual(dots.firstMatch.label, "Space 1", "the Space Make it yours created, no second one")
   }
 
@@ -197,6 +211,7 @@ final class OnboardingTests: ArktUITestCase {
     XCTAssertTrue(waitUntilGone(Shell.element(app, ID.root)))
     let dots = Shell.spaceDots(app)
     XCTAssertTrue(Waits.until("\(ArcFixture.expected.spaces) Space dots") { dots.count == ArcFixture.expected.spaces })
+    Waits.stays("no Space added") { dots.count == ArcFixture.expected.spaces }
   }
 
   // MARK: - Help > Welcome to Arkt
@@ -213,6 +228,7 @@ final class OnboardingTests: ArktUITestCase {
 
     app = try launch(sandbox)
     XCTAssertTrue(Waits.until("one Space dot") { Shell.spaceDots(app).count == 1 })
+    Waits.stays("no first run") { !Shell.element(app, ID.root).exists }
     XCTAssertFalse(Shell.element(app, ID.root).exists, "a finished first run does not show again")
     app.menuBars.menuBarItems["Help"].click()
     app.menuBars.menuItems["Welcome to Arkt"].click()

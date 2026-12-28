@@ -176,6 +176,19 @@ final class LittleArktDialogTests: XCTestCase {
     XCTAssertEqual(strip.keyboardFocusedControl?.accessibilityLabel(), "Cancel", "the strip's first control")
   }
 
+  /// A Little Arkt window has no page info panel: the sharing infobar's button (#931) opens the engine's settings for
+  /// the site.
+  func testTheSurfaceControlButtonOpensTheSiteSettings() throws {
+    let scene = try makeScene(reduceMotion: true)
+    scene.little.infobarStrips.reduceMotion = { true }
+    scene.engine.finishLoad(scene.tab, title: "Popup")
+    scene.engine.raiseInfobar(in: scene.tab, message: "Sharing", okTitle: nil, cancelTitle: nil,
+                              surfaceControl: InfobarButton(title: "Scrolling"))
+    let row = try XCTUnwrap(scene.little.infobarStrips.strip(for: scene.tab)?.rows.first)
+    try XCTUnwrap(row.surfaceControlButton).performClick(nil)
+    XCTAssertEqual(scene.engine.openedSiteSettings.map(\.tab), [scene.tab])
+  }
+
   func testThePanelWidthFollowsTheLittleArktWindow() throws {
     let scene = try makeScene()
     scene.little.window.setFrame(NSRect(x: 100, y: 100, width: 360, height: 500), display: false)

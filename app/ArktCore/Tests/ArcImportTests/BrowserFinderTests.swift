@@ -12,6 +12,16 @@ struct BrowserFinderTests {
     try await OtherBrowserFolder.with { #expect(names($0) == []) }
   }
 
+  @Test func oneBrowsersFolderIsEnoughToOfferTheImport() async throws {
+    try await OtherBrowserFolder.with { folder in
+      #expect(!BrowserFinder.hasBrowser(in: folder.root))
+      try folder.write("not a folder", to: "Vivaldi")
+      #expect(!BrowserFinder.hasBrowser(in: folder.root))
+      try folder.write("", to: "Firefox/profiles.ini")
+      #expect(BrowserFinder.hasBrowser(in: folder.root))
+    }
+  }
+
   @Test func everyBrowserIsFoundInItsOwnFolder() async throws {
     let folders: [(OtherBrowser, String)] = [
       (.chrome, "Google/Chrome"), (.chromeCanary, "Google/Chrome Canary"), (.chromium, "Chromium"),

@@ -241,7 +241,7 @@ struct HiddenTextAccessibilityTests {
   // MARK: Settings
 
   @Test func theSettingsTitleIsTheWindowsTitle() {
-    let chrome = SettingsChromeView(items: SettingsPane.allCases.map(SettingsPaneItemView.init(pane:)))
+    let chrome = SettingsChromeView(items: SettingsPane.allCases.map { SettingsPaneItemView(pane: $0) })
     chrome.titleLabel.stringValue = SettingsPane.privacy.title
     #expect(texts(in: chrome).isEmpty)
   }

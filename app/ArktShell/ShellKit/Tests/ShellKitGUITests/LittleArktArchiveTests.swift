@@ -196,7 +196,7 @@ final class LittleArktArchiveTests: XCTestCase {
   func testAFailedOpenInNewWindowKeepsTheCloseHeldAtALeaveSitePrompt() throws {
     let (set, engine) = try makeSet()
     let (little, id, tab) = try openPopup(engine, set)
-    little.onOpenInNewWindow = { _, _ in false }           // the new window cannot take the page
+    little.onOpenInNewWindow = { _, _, _ in false }           // the new window cannot take the page
     engine.holdClose(tab)
     little.closeTab(nil)                                    // the prompt is up
 
@@ -480,13 +480,31 @@ final class LittleArktArchiveTests: XCTestCase {
     let (inUse, _, _) = try openPopup(engine, set)
     let (audible, _, audibleTab) = try openPopup(engine, set)
     let (holding, _, holdingTab) = try openPopup(engine, set)
+    let (calling, _, callingTab) = try openPopup(engine, set)
     let (idle, _, _) = try openPopup(engine, set)
     set.littleArktIsInUse = { $0 === inUse }
     engine.setAudible(audibleTab, true)
     engine.holdClose(holdingTab)
+    engine.setMediaUse(callingTab, .microphone)                 // #117: a quiet call
 
     XCTAssertEqual(set.littleArktIdleCandidates().map(\.id), [idle.id])
-    _ = (audible, holding)
+    _ = (audible, holding, calling)
+  }
+
+  /// #996: the tools of an inspected page would go with the window, and their console.
+  func testAWindowWithOpenDeveloperToolsIsNotClosedAsIdle() throws {
+    let (set, engine) = try makeSet()
+    let (inspected, inspectedWindow, tab) = try openPopup(engine, set)
+    let (idle, _, _) = try openPopup(engine, set)
+    engine.dockTools(of: tab, .right)
+    XCTAssertTrue(engine.hasOpenTools(tab))
+    XCTAssertNotEqual(engine.snapshot(of: tab)?.wouldHoldClose, true, "the tools alone keep it")
+    XCTAssertEqual(set.littleArktIdleCandidates().map(\.id), [idle.id])
+    set.closeIdleLittleArkts([inspected.id])
+    XCTAssertTrue(engine.windowIDs.contains(inspectedWindow), "tools opened after the pass picked it")
+
+    engine.undockTools(of: tab)
+    XCTAssertEqual(Set(set.littleArktIdleCandidates().map(\.id)), [inspected.id, idle.id])
   }
 
   func testIdleTimeStartsAgainWhenAPageStopsPlaying() throws {  // not closed the moment the sound ends

@@ -201,7 +201,8 @@ Lowest contrast on the panel, all steps: normal text 9.77 light, 5.55 dark; red 
   footer has small filled buttons, one at each end.
 - One popover at a time. Escape, a click outside or a second click on its button closes it; focus returns to the button.
 - With no room on its side the panel flips; the tail stays on the control. A long list scrolls between title and footer.
-- Long names truncate at the end, hosts in the middle.
+- Long names truncate at the end. A host loses whole labels from its start, so its domain stays; a domain too long on
+  its own loses the end of its own label ("accounts-sign....com"). The tooltip and VoiceOver have the full host.
 - The tail is for a popover opened from a control. Without a tail: menus, the tab switcher, the command bar, the lookup,
   and hover previews, which nobody opened.
 - Opens in 0.18 s: opacity and scale 0.97 to 1 from the tail. Closes with opacity in 0.10 s. Reduce Motion: opacity only.
@@ -271,7 +272,7 @@ Only rows that work. Under a pane's last group, 18 below, 12 pt `secondaryText`,
 | Spaces | profiles, and choosing where links open. |
 | Appearance | light or dark websites, and sound effects. |
 | Privacy | tracking protection, Safe Browsing, default site permissions and clearing browsing data. |
-| Advanced | Picture in Picture for videos, and dragging the window from a page. |
+| Advanced | Picture in Picture when you leave a video tab, and dragging the window from a page. |
 
 The Spaces pane keeps its Spaces group: each row shows the icon, name and detail, without the profile menu that cannot be
 used and without the sentence about it. Profiles, once each Space really has its own (#101), are drawn in
@@ -442,7 +443,7 @@ panel's edge to any text or icon and above a header, **8** below a header.
 | Tag "Little Arkt" | 22 high, corner 6, 8 at its sides, text 12 semibold | 13 above and below, 16 before it, 10 to the text |
 
 Heights are sums: typical list (9 rows, 5 headers) 521, recent (7 rows, 2 headers) 363, longest (16 rows, 5 headers) 765, longest with
-menu commands (18 rows, 6 headers, #561) 859, lookup with 5 rows 231, with 8 rows 333.
+menu commands (18 rows, 6 headers, #561) 859, with bookmarks too (21 rows, 7 headers, #639) 993, lookup with 5 rows 231, with 8 rows 333.
 
 - **Colors** are the command bar's tokens, light and dark with the system: `commandBarSurface` (solid under Reduce
   Transparency), `commandBarSecondaryText`, `commandBarTertiaryText`. The caret is `accentText`. The tag is mustard with
@@ -516,7 +517,7 @@ Nothing of today's Archive window is lost:
 
 | Today | In the Library |
 |---|---|
-| Live search of the whole Archive, accents ignored, tabs inside folders | the same, in the title bar field; Command-F |
+| Live search of the whole Archive, accents ignored, tabs inside folders | the same, and ł, ø, æ and the like are found by plain letters (#1262), in the title bar field; Command-F |
 | Folder opens to its matching tabs; match tint | the same; child rows 32, inset 50 |
 | Filter menu (Space, Little Arkt, close type), native | the same menu |
 | Chips with a remove button, Clear Filters | the same, corner 6, above the list |
@@ -527,7 +528,7 @@ Nothing of today's Archive window is lost:
 | "38 items", "3 results", "3 of 38 items" | the same |
 | Footer: "The Archive could not be read.", "2 items could not be read"; VoiceOver announces the footer | the same |
 | Error toast "The Archive could not be cleared."; Clear Archive off when empty | the same; a kept copy from before an update keeps it on (#1087, `design/archive-search/archive-search.md`, section 6) |
-| No Archived Tabs, No Results | the same |
+| No Archived Tabs, No Results | "No archived tabs", "No results": titles are sentences, and every part of the Library uses these words |
 | Escape clears the search, then closes; Command-W | the same, as the Library does today |
 | Tooltip with host, Space, close type and exact date; VoiceOver labels | the same |
 | Opens unfiltered, focus on the list | the same, also when switching to the section |

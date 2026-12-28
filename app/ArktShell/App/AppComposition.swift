@@ -1,4 +1,5 @@
 import AppKit
+import ArcImport
 import CoreBridge
 import EngineAPI
 import OSLog
@@ -18,9 +19,10 @@ final class AppComposition {
   private(set) var session: AppSession?
   /// The main menu's app-level target.
   let commands = AppCommands()
-  /// Shared by Settings and each installed menu; the catalog comes from an untouched menu.
+  /// Shared by Settings and each installed menu; the catalog comes from an untouched menu with every command, as the
+  /// engine that decides about some (`hasDeveloperCommands`) may start later.
   private lazy var shortcutEditor = ShortcutEditorModel(
-    catalog: ShortcutCatalog.definitions(from: MainMenu.make(commands: commands).menu),
+    catalog: ShortcutCatalog.definitions(from: MainMenu.make(commands: commands, hasDeveloperCommands: true).menu),
     defaults: AppEnvironment.userDefaults)
 
   private let launchLinks = LaunchLinks()
@@ -30,7 +32,14 @@ final class AppComposition {
     MainMenu.dockMenu(commands: commands, littleArkts: session?.windows.littleArktMenus)
   }
 
-  func installMenu() { MainMenu.install(commands: commands, shortcutEditor: shortcutEditor) }
+  /// The engine has View > Developer's site commands (#630). Known once it started, before or after the first install.
+  private var hasDeveloperCommands = false
+  private var isMenuInstalled = false
+
+  func installMenu() {
+    isMenuInstalled = true
+    MainMenu.install(commands: commands, shortcutEditor: shortcutEditor, hasDeveloperCommands: hasDeveloperCommands)
+  }
   /// How the app quits once everything is asked: `NSApp.terminate` in both builds, in the Engine build through
   /// `QuitRunner` (`ChromiumShell`). There `terminate:` is Chromium's `BrowserCrApplication`, which takes Chromium's
   /// quit path (the quit seams run as for the Quit item, week-3 results W3-8 run B).
@@ -85,9 +94,13 @@ final class AppComposition {
 
   /// Restart in the update banner (#722) counts as the one open question, and asks about unsaved changes too (#928).
   private func connectRestart(to session: AppSession) {
+    let isQuitAsking = { @MainActor [quitWarning] in quitWarning.isAsking || quitWarning.isQuitWaiting() }
+    let incognitoClose = session.windows.incognitoClose                                               // #557
+    incognitoClose.isQuitAsking = isQuitAsking
+    quitWarning.withdrawCloseQuestion = { [weak incognitoClose] in incognitoClose?.withdraw() }
     guard let banner = session.windows.sidebarBanner else { return }
     quitWarning.restart = banner
-    banner.isQuitAsking = { [quitWarning] in quitWarning.isAsking || quitWarning.isQuitWaiting() }
+    banner.isQuitAsking = isQuitAsking
     banner.hasUnsavedChanges = { [weak session] in session?.hasUnsavedChanges ?? false }
     banner.saveBeforeRestart = { [weak self] done in self?.saveBeforeQuit(then: done) }
     banner.onRestartDeclined = { [weak session] in session?.quitDeclined() }
@@ -129,16 +142,30 @@ final class AppComposition {
   /// window to `finishLaunch(opensWindow:)` (Chromium, after `embedderReady`).
   func start(engine: any EngineClient, hostLookup: ShellWindowSet.HostLookup? = nil,
              defersWindows: Bool = false) async throws {
+    // The copies of an import that a crash cut short hold history, cookies and logins.
+    Task.detached(priority: .utility) {
+      ArcProfileSnapshot.sweepStale(scratchParent: AppEnvironment.scratchDirectory)
+    }
     while true {
       do {
         let location = try await AppEnvironment.databaseLocation()
         let state = try await ArktLaunch.openAndLoad(location, now: .now)
         let recoveryPages = try await SettingsStore(database: state.database).loadRecoveryPages(at: .now)
+        let boosts = await BoostSaver.load(from: BoostStore(database: state.database))    // #645: before a page loads
         let favicons = await AppEnvironment.faviconStore(in: location)
+        // #612. An engine that restores no lists must not leave older ones on disk, where no deletion reaches them.
+        let tabHistory = engine.restoresTabHistory ? await TabHistoryStore.open(in: location) : nil
+        if !engine.restoresTabHistory { await TabHistoryStore.remove(in: location) }
         let session = AppSession(state: state, recoveryState: recoveryPages, location: location, engine: engine,
-                                 faviconStore: favicons, shortcutEditor: shortcutEditor, hostLookup: hostLookup)
+                                 tabHistory: tabHistory,
+                                 faviconStore: favicons, shortcutEditor: shortcutEditor, boosts: boosts,
+                                 hostLookup: hostLookup)
         self.session = session
         connectRestart(to: session)
+        if engine.developerCommands != nil, !hasDeveloperCommands {
+          hasDeveloperCommands = true
+          if isMenuInstalled { installMenu() }
+        }
         // The first run's record decides whether the launch window opens on it; loaded before the window exists.
         session.onboardingRecord = (try? await session.settingsStore.load(OnboardingRecord.self)) ?? .defaultValue
         session.start(outcome: state.outcome, links: launchLinks.takeForLaunch(), defersWindows: defersWindows)

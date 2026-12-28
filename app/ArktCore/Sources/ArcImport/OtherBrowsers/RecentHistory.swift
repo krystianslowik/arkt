@@ -10,7 +10,8 @@ public enum RecentHistory {
     public var visits = 0
     /// Visits before the window.
     public var tooOld = 0
-    /// Visits without a usable time or address, and those that are not pages, such as downloads and parts of a page.
+    /// Visits without a usable time (none, or in the future) or address, and those that are not pages, such as
+    /// downloads and parts of a page.
     public var skipped = 0
 
     public init(addresses: Int = 0, visits: Int = 0, tooOld: Int = 0, skipped: Int = 0) {
@@ -98,6 +99,7 @@ public enum RecentHistory {
       throw ChromiumReadError.missingColumns(table: table, columns: needed.filter { !present.contains($0) })
     }
     let start = Int64((oldest.timeIntervalSince1970 * 1_000_000).rounded(.up)) + schema.epoch
+    let end = Int64(ImportedDate.latest.timeIntervalSince1970 * 1_000_000) + schema.epoch
 
     var counts = try database.query(
       "SELECT COUNT(*), COALESCE(SUM(\(schema.time) > 0 AND \(schema.time) < ?1), 0) FROM \(schema.visits)",
@@ -113,15 +115,15 @@ public enum RecentHistory {
       """
       WITH recent AS (
         SELECT \(schema.address) AS id, MAX(\(schema.time)) AS newest FROM \(schema.visits)
-        WHERE \(schema.time) >= ?1 GROUP BY \(schema.address))
+        WHERE \(schema.time) BETWEEN ?1 AND ?2 GROUP BY \(schema.address))
       SELECT recent.id, a.url, \(column("title", "a", addressColumns)), \(column("visit_count", "a", addressColumns)),
         \(column(schema.typed, "a", addressColumns)), \(column(schema.hidden, "a", addressColumns)),
         v.\(schema.time), \(column(schema.kind, "v", visitColumns))
       FROM recent JOIN \(schema.addresses) a ON a.id = recent.id
-      JOIN \(schema.visits) v ON v.\(schema.address) = recent.id AND v.\(schema.time) >= ?1
+      JOIN \(schema.visits) v ON v.\(schema.address) = recent.id AND v.\(schema.time) BETWEEN ?1 AND ?2
       ORDER BY recent.newest DESC, recent.id, v.\(schema.time)
       """,
-      columns: ["id", "url", "title", "count", "typed", "hidden", "time", "kind"], values: [start])
+      columns: ["id", "url", "title", "count", "typed", "hidden", "time", "kind"], values: [start, end])
     return Rows(cursor: cursor, schema: schema)
   }
 
@@ -166,5 +168,18 @@ public enum RecentHistory {
       }
       return nil
     }
+  }
+}
+
+/// Which dates of another browser are believed.
+enum ImportedDate {
+  /// A day from now, for a clock or a time zone that is a little off. What lies later is a mistake, and as a visit it
+  /// would outlive every cleanup by age.
+  static var latest: Date { Date(timeIntervalSinceNow: 86_400) }
+
+  /// Nil for a date in the future or none at all.
+  static func checked(_ date: Date?) -> Date? {
+    guard let date, date.timeIntervalSince1970.isFinite, date <= latest else { return nil }
+    return date
   }
 }

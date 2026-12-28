@@ -52,6 +52,8 @@ final class CommandBarDirectionTests: XCTestCase {
           XCTAssertEqual(right.frame, mirrored, "\(name), selected \(selected), pointer \(hovered)")
         }
         XCTAssertGreaterThan(rtl.icon.frame.minX, rtl.title.frame.maxX - 2 * CommandBarGeometry.labelInset)
+        XCTAssertEqual(ltr.trailingText.alignment, .right, "at the row's end")
+        XCTAssertEqual(rtl.trailingText.alignment, .left)
       }
     }
   }

@@ -16,6 +16,11 @@ public final class ShellEngineHost: EngineWindowHosting {
   /// Set by the engine; the close button and Close Window call it, and the shell never closes its window itself.
   public var onCloseRequested: (@MainActor () -> Void)?
   weak var controller: ShellWindowController?
+  /// Whether the controller shows a page that is the engine's active tab too. The commands that need one are off
+  /// without it (`PageCommands`), and so without a controller.
+  private var hasPageInFront: Bool { hasPageInFrontForTesting ?? (controller?.commandPage != nil) }
+  /// For a host without a controller.
+  var hasPageInFrontForTesting: Bool?
 
   init(window: NSWindow, cardView: NSView) {
     self.window = window
@@ -39,10 +44,10 @@ public final class ShellEngineHost: EngineWindowHosting {
 
   /// An Esc the page did not use closes an open Peek (Esc goes to the page first, decided 2026-10-25); otherwise it
   /// stops the page while it loads, unless another Esc owner is open (KB-055, #614). An F6 the page did not use puts the
-  /// keyboard in the tab's infobar strip (#478).
+  /// keyboard in the tab's docked Developer Tools (#996) or infobar strip (#478).
   public func handleUnhandledKeyDown(_ event: NSEvent, in tab: TabID?) -> Bool {
     guard let controller else { return false }
-    if controller.focusInfobarStrip(event, in: tab) { return true }
+    if controller.moveKeyboardOnF6(event, in: tab) { return true }
     guard event.keyCode == 53 else { return ShortcutCatalog.runUnused(event, in: NSApp.mainMenu) }
     return controller.peek.handleEscape(in: tab) || controller.stopLoadingOnEscape(event, in: tab)
   }
@@ -54,19 +59,26 @@ public final class ShellEngineHost: EngineWindowHosting {
     controller.toasts.show(toast) { edit(id) }
   }
 
+  /// A blank or incognito window keeps its pages out of the history (#631). So does a window whose controller is gone:
+  /// nobody can say any more that it was a regular one.
+  public var isPrivate: Bool { controller?.isPrivateWindow ?? true }
+
   /// A command from a menu item or key equivalent: the shell runs the commands it claims, the engine the rest.
-  /// Nothing happens for an unclaimed command while no engine window exists yet.
+  /// Nothing happens for an unclaimed command while no engine window exists yet, or while the page it needs is not
+  /// shown.
   func dispatch(_ command: EngineCommand, disposition: EngineDisposition) {
     if claim(command) != nil {
       _ = perform(command, disposition: disposition)
-    } else {
+    } else if !PageCommands.needsPage(command) || hasPageInFront {
       forward?.execute(command, disposition)
     }
   }
 
-  /// The enabled state of `command`: the shell's claim, else the engine's answer; disabled with neither.
+  /// The enabled state of `command`: the shell's claim, else the engine's answer; disabled with neither, and without
+  /// the page it needs.
   func validate(_ command: EngineCommand) -> Bool {
     if let claim = claim(command) { return claim.isEnabled }
+    guard !PageCommands.needsPage(command) || hasPageInFront else { return false }
     return forward?.validate(command) ?? false
   }
 }

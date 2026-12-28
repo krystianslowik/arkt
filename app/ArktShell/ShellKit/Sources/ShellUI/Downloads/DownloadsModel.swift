@@ -82,6 +82,11 @@ public final class DownloadsModel: AppSettingsObserver {
   /// The downloads a quit or restart would stop (#928): running or paused, not a file held for the user's decision.
   public var runningCount: Int { activeItems.count { !$0.isHeldForDecision } }
 
+  /// Those of them that started in an Incognito window of `profile`, which the close of its last one would stop (#557).
+  public func runningIncognitoCount(of profile: EngineProfileID) -> Int {
+    activeItems.count { $0.isOffTheRecord && $0.profile == profile && !$0.isHeldForDecision }
+  }
+
   public func item(_ id: DownloadID) -> DownloadItem? { items.first { $0.id == id } }
 
   /// The Library button's state: the whole's progress while anything runs, else a dot for what finished, failed or is

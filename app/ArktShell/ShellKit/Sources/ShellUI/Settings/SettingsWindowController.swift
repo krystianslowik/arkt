@@ -2,12 +2,12 @@ import AppKit
 import EngineAPI
 import Motion
 
-/// The Settings window (#307; docs/design/settings.md, design/settings/): seven panes under one unified bar. Arkt >
+/// The Settings window (#307; docs/design/settings.md, design/settings/): its panes under one unified bar. Arkt >
 /// Settings... (Cmd-,) opens it or brings it forward; there is one instance. Changes apply at once.
 ///
 /// - Width 680 (decision 5); the height fits the pane up to the screen's visible height minus 120, and the content
 ///   scrolls past that. The last pane and the window's top-left corner are restored (`AppSettings`).
-/// - Cmd-1 to Cmd-7 switch panes instantly while Settings is key; Go to Sidebar Item validates false here, so the
+/// - Cmd-1 to Cmd-8 switch panes instantly while Settings is key; Go to Sidebar Item validates false here, so the
 ///   keys reach the window (decision 1). Cmd-W and Escape close it (decision 2); Escape in the Shortcuts search field
 ///   clears a non-empty search first.
 /// - A click switch resizes the window (0.25 s, the strong ease-out) and fades and raises the new pane on `firm`;
@@ -17,6 +17,8 @@ import Motion
 public final class SettingsWindowController: NSWindowController, NSWindowDelegate {
   public let settings: AppSettings
   let services: SettingsServices
+  /// The panes this window has, in the bar's order; Sites only while the engine offers it (#629).
+  public let panes: [SettingsPane]
   public private(set) var selectedPane: SettingsPane
   /// The window title (the pane's name), drawn in the chrome.
   public var titleLabel: NSTextField { chrome.titleLabel }
@@ -62,11 +64,17 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   /// Settings > Shortcuts > Hold a key (#561).
   var commandHoldSwitch: SettingsSwitch?
   var controlHoldSwitch: SettingsSwitch?
+  var heldDragSwitch: SettingsSwitch?
   var importButton: ArchivePillButton?
   /// Settings > Privacy > Crash reports (#129).
   var crashReportsSwitch: SettingsSwitch?
   var sendCrashReportButton: ArchivePillButton?
   var sendCrashReportRow: SettingsRowView?
+  /// The rows the engine keeps or applies (#616, #628, #629), once built.
+  var websiteColorsControl: SettingsSegmentedControl?
+  var thirdPartyCookiesSwitch: SettingsSwitch?
+  var safeBrowsingPopUp: SettingsPopUpButton?
+  var defaultPermissionPopUps: [SitePermissionKind: SettingsPopUpButton] = [:]
   let shortcutsSearch = ArchiveSearchField(frame: .zero)
   private var undoReporter: FieldUndoReporter?
   var shortcutSections: [ShortcutCatalog.Section] = []
@@ -111,8 +119,29 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   /// Settings > Spaces and Profiles > Archive (#448): the two pop-ups, refreshed after Reset all settings.
   var archiveTabsPopUp: SettingsPopUpButton?
   var archiveLittleArktPopUp: SettingsPopUpButton?
-  /// The Reset all settings confirmation while it shows (#617).
+  /// Settings > Spaces and Profiles > Profiles (#611): the open profile, whether a new one is being named, the profile
+  /// picked for a Space while its question is open, what the pane shows, the name field, the question or failure, the
+  /// observation while the window is open, and the deletion in flight (tests await it).
+  var expandedProfileID: String?
+  var isNamingProfile = false
+  var pickedProfiles: [SpaceID: String] = [:]
+  var shownProfilesState: ProfilesPaneState?
+  var profileNameField: SettingsProfileNameField?
+  var profileSheet: DialogSheet?
+  var profilesObservation: SidebarObservation?
+  var profileTargets: [NSObject] = []
+  var isProfilesRefreshScheduled = false
+  var pendingProfileDeletion: Task<Void, Never>?
+  /// The names of profiles that were not deleted, until the user was told.
+  var undeletedProfiles: [String] = []
+  /// Settings > Sites (#629), once built.
+  var siteSettingsView: SiteSettingsView?
+  /// Replaces the view's `onNextTurn` in tests.
+  var siteChangesOnNextTurn: (@MainActor (@escaping @MainActor () -> Void) -> Void)?
+  /// A reset's question while it shows (#617: all settings, all shortcuts; #629: one site).
   var resetSheet: DialogSheet?
+  /// Clear browsing data (#637), while the engine can clear.
+  var clearBrowsingDataRow: SettingsRowView?
   /// Settings > Extensions (#600): the engine's observation while the window is open, the extension whose details
   /// show, what the pane shows (it rebuilds only when that changes), the developer mode switch, the remove sheet and
   /// the load error while they show, and the unpacked load in flight (tests await it).
@@ -153,8 +182,13 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   public init(settings: AppSettings, services: SettingsServices) {
     self.settings = settings
     self.services = services
-    selectedPane = settings.lastPane
-    chrome = SettingsChromeView(items: SettingsPane.allCases.map(SettingsPaneItemView.init(pane:)))
+    let panes = SettingsPane.offered(sites: Self.offersSites(services))
+    self.panes = panes
+    selectedPane = panes.contains(settings.lastPane) ? settings.lastPane : .general
+    let size = SettingsMetrics.paneItemSize(count: panes.count)
+    chrome = SettingsChromeView(items: panes.enumerated().map { index, pane in
+      SettingsPaneItemView(pane: pane, number: index + 1, size: size)
+    })
     let style: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
     let window = SettingsWindow(contentRect: NSRect(x: 0, y: 0, width: SettingsMetrics.windowWidth, height: 400),
                                 styleMask: style, backing: .buffered, defer: true)
@@ -223,11 +257,14 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     observeShortcutEditor()
     observeExtensionShortcuts()
     observeInstalledExtensions()
+    observeProfiles()
     if !wasVisible {
       // The Spaces (and the preview's theme) may have changed while the window was closed, and so may the extensions.
       paneViews[.spaces] = nil
       paneViews[.appearance] = nil
       paneViews[.extensions] = nil
+      paneViews[.sites] = nil                    // a new search, no open site (#629)
+      siteSettingsView = nil
       refreshLiveRows()
       install(pane ?? settings.lastPane)
       placeOnFirstOpen(window)
@@ -240,6 +277,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     // key view loop.
     if !wasVisible { window.makeFirstResponder(nil) }
     window.layoutTrafficLights()
+    tellUndeletedProfiles()                           // #611
   }
 
   /// The remembered top-left corner when it is still on a screen; otherwise centered on the key window's screen.
@@ -260,8 +298,9 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
   /// Selects `pane`. A click animates (window frame, pane fade and rise); the keyboard does not.
   public func select(_ pane: SettingsPane, animated: Bool) {
-    guard pane != selectedPane || paneContainer.subviews.isEmpty else { return }
+    guard panes.contains(pane), pane != selectedPane || paneContainer.subviews.isEmpty else { return }
     if selectedPane == .shortcuts { cancelShortcutRecording() }
+    if selectedPane == .spaces { leaveProfiles() }
     let reduce = reduceMotion()
     // The old pane, as drawn now, fades out over the new one (a click only).
     let snapshot = animated ? paneContainer.subviews.first.flatMap(snapshot(of:)) : nil
@@ -319,7 +358,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     CATransaction.commit()
   }
 
-  private func install(_ pane: SettingsPane, itemAnimated: Bool = false) {
+  private func install(_ wanted: SettingsPane, itemAnimated: Bool = false) {
+    let pane = panes.contains(wanted) ? wanted : .general
     selectedPane = pane
     settings.lastPane = pane
     for item in chrome.items { item.setSelected(item.pane == pane, animated: itemAnimated) }
@@ -396,17 +436,19 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   }
 
   private func commandNumber(_ number: Int) -> Bool {
-    guard let pane = SettingsPane(commandNumber: number) else { return false }
-    select(pane, animated: false)
+    guard panes.indices.contains(number - 1) else { return false }
+    select(panes[number - 1], animated: false)
     return true
   }
 
   // MARK: Closing and keys
 
-  /// Escape: clears a non-empty Shortcuts search, else closes the window.
+  /// Escape: clears a non-empty search of the shown pane, else closes the window.
   public override func cancelOperation(_ sender: Any?) {
     if selectedPane == .shortcuts, !shortcutsSearch.stringValue.isEmpty {
       setShortcutSearch("")
+    } else if selectedPane == .sites, let sites = siteSettingsView, !sites.search.stringValue.isEmpty {
+      sites.setSearch("")
     } else {
       window?.performClose(sender)
     }
@@ -415,7 +457,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   /// File > Archive Tab (Cmd-W) while Settings is key: closes Settings.
   @objc public func closeTab(_ sender: Any?) { window?.performClose(sender) }
 
-  /// Tabs > Go to Sidebar Item while Settings is key: never enabled (Cmd-1 to Cmd-7 select panes here).
+  /// Tabs > Go to Sidebar Item while Settings is key: never enabled (Cmd-1 to Cmd-8 select panes here).
   @objc public func goToSidebarItem(_ sender: Any?) {}
 
   public func windowDidResignKey(_ notification: Notification) {
@@ -428,6 +470,16 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   public func windowDidBecomeKey(_ notification: Notification) {
     refreshLiveRows()
     refreshExtensionsPane()          // a pin or developer mode changed elsewhere (#600)
+    siteSettingsView?.refresh()      // a page's panel or prompt changed a site (#629)
+    refreshProfilesPane()            // a Little Arkt window closed (#611)
+  }
+
+  /// #611: a turn later, when the sheet's own end is over.
+  public func windowDidEndSheet(_ notification: Notification) {
+    guard !undeletedProfiles.isEmpty else { return }
+    RunLoop.main.perform(inModes: [.common]) { [weak self] in
+      MainActor.assumeIsolated { self?.tellUndeletedProfiles() }
+    }
   }
 
   public func windowDidResize(_ notification: Notification) {
@@ -441,6 +493,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     extensionCommandsObservation?.cancel()
     extensionCommandsObservation = nil
     stopObservingInstalledExtensions()                // #600
+    stopObservingProfiles()                           // #611
     if let observer = shortcutObserver { services.shortcutEditor?.removeObserver(observer); shortcutObserver = nil }
     rememberPosition()
   }
@@ -470,7 +523,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   private static func keyViews(in view: NSView) -> [NSView] {
     var found: [NSView] = []
     for child in view.subviews {
-      if child is NSControl, !(child is NSTextField) || child is NSSearchField {
+      if child is NSControl, !(child is NSTextField) || child is NSSearchField || child is SettingsNameTextField {
         found.append(child)
       } else {
         found += keyViews(in: child)
@@ -517,9 +570,11 @@ extension SettingsWindowController: AppSettingsObserver {
     reorderHapticsSwitch?.setOn(settings.playsReorderHaptics, animated: true)
     commandHoldSwitch?.setOn(settings.opensCommandBarOnCommandHold, animated: true)              // #561
     controlHoldSwitch?.setOn(settings.searchesMenusOnControlHold, animated: true)
+    heldDragSwitch?.setOn(settings.capturesOnHeldDrag, animated: true)                           // #646
     crashReportsSwitch?.setOn(settings.sendsCrashReports, animated: true)
     applySendCrashReportState()                     // #129
     applyDownloadLocation()                         // #132
+    websiteColorsControl?.select(PageColorScheme.allCases.firstIndex(of: settings.websiteColorScheme) ?? 0)   // #628
   }
 }
 

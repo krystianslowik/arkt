@@ -84,6 +84,10 @@ Links and names are at our pin, 156.0.8078.48. The engine moves to 160.0.8195.45
 
 The other linked names still exist on 160. That they behave the same was not checked.
 
+**Check when moving to 160: the tab sharing bar.** `arkt_infobars.mm` casts the bar's delegate to `TabSharingInfoBarDelegate`. On 160
+the feature parameter `kMigratedTabSharing` (`chrome/browser/infobars/infobar_features.h`) moves this bar to a new shared framework, and
+the cast would then be wrong. It is off by default. (read in source) Check that it is still off, or test the delegate's type first.
+
 <details><summary>Files</summary>
 
 - `InstalledExtensionsChanged = 33`: `engine/arkt/api/arkt_engine.h`
@@ -99,24 +103,33 @@ The other linked names still exist on 160. That they behave the same was not che
 
 **Clear cookies or cache, then reload**
 
-- Get the remover with `BrowserContext::GetBrowsingDataRemover()` and call
+- Get the remover with `BrowserContext::GetBrowsingDataRemover()`, on the context of the tab's own `WebContents` and never on the normal
+  profile: that keeps private and normal data apart once Incognito has a profile of
+  its own (#557). Until then Incognito is on the normal profile, and Blank windows stay on it for good, so a clear there would sign the user
+  out everywhere: the shell offers no clear in private windows. Incognito can have them back with #557, Blank not. Call
   [`BrowsingDataRemover::RemoveWithFilterAndReply`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#240). (read in source)
-- Filter with [`BrowsingDataFilterBuilder::Create`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#69)`(Mode::kDelete)`
+- Filter with [`BrowsingDataFilterBuilder::Create`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#69)`(Mode::kDelete,
+  OriginMatchingMode::kOriginAndThirdParty)`; the default mode leaves what the site stored inside other sites (read in source),
   and [`AddRegisterableDomain`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#90). `AddOrigin` does not work for
   cookies. Use the registrable domain, or the host itself for localhost and IP addresses. (read in source)
 - Cookies: `DATA_TYPE_COOKIES`, with `DATA_TYPE_AVOID_CLOSING_CONNECTIONS` so other tabs keep their connections. (read in source)
 - Cache: `DATA_TYPE_CACHE`, plus `DATA_TYPE_CACHE_STORAGE` if a service worker's cache should go too. (read in source)
 - Origin type: `ORIGIN_TYPE_UNPROTECTED_WEB`. (read in source)
 - The call takes a `BrowsingDataRemover::Observer`, not a callback. Add our observer first, keep it alive until
-  `OnBrowsingDataRemoverDone`, then remove it. (read in source)
+  `OnBrowsingDataRemoverDone`, then remove it. (read in source) The observer must not belong to the tab, which may close
+  first. Answer the completion exactly once in every case: false for a page that is no website, for a failure Chromium reports, and when
+  the profile goes first. In the last two a part may be gone already.
 - Reload when it is done: `ReloadType::NORMAL` after cookies, `ReloadType::BYPASSING_CACHE` after cache. (read in source)
+  Pass true for `check_for_repost`, so a page that came from a form asks before it is sent again.
 
 **Network panel**
 
 - Call the [`DevToolsWindow::OpenDevToolsWindow`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_window.h#154) overload that takes
   `DevToolsOptions`, with `DevToolsOptions("network")`. The value becomes `&panel=network` in the
-  [DevTools address](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_window.cc#1463). (read in source; that `network` is the panel's id
-  is an assumption)
+  [DevTools address](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_window.cc#1463). (read in source) `network` is
+  [the panel's id](https://chromium.googlesource.com/devtools/devtools-frontend/+/bdaddeea1247953d5fea726d2e7a6af5e8c423ea/front_end/panels/network/network-meta.ts#229) on 160. (read in source)
+- The tools dock or open their own window by the same rules as any others (brief data, section 11). Where docking is refused they
+  open in a window of their own. Use the overload with a profile and pass null: it then takes the tab's own. (read in source)
 
 **Facade:** `clearSiteCookiesAndReload(completion:)`, `clearSiteCacheAndReload(completion:)` and
 `openNetworkInspector()` on the tab. No event.
@@ -124,21 +137,45 @@ The other linked names still exist on 160. That they behave the same was not che
 **Traps**
 
 - The panel applies only when the DevTools window is created. If DevTools is already open for the tab, it stays on its
-  current panel. (read in source) Accept this in the first version.
+  current panel, comes forward and takes the keyboard. (read in source) Accept this in the first version.
+- `OpenDevToolsWindow` also makes the inspected tab its window's active one, from a posted task. (read in source) The shell calls it only
+  for the active tab.
+- Cookies in frames of other sites on the page belong to those sites and stay. Partitioned cookies of the site go on every
+  page that embeds it, because the filter sets no partition. (read in source)
+- When a policy forbids the tools, Chromium 160 shows a dialog of its own on the tab. (read in source) How it looks over
+  Arkt's window was not checked.
 - The remover works for the whole site: cookies on `a.example.com` and `b.example.com` both go. (read in source) The menu
   text should say "site".
 - The tab may have moved to another site before the reply. Reload only if the registrable domain is still the same.
 - Decline on `chrome://`, extension and `file:` pages.
+- The data is gone before the reload. A page that asks before it is left can keep its old state; nothing brings the data back.
 
 **Smoke:** a loopback page sets a cookie and logs the `Cookie` header it receives. Clear, then expect the reload without
 it, and a cookie of a second host still present. For the cache, count server hits on a resource with a long
-`max-age`. For the panel, check that the DevTools address contains `panel=network`.
+`max-age`. For the panel, check that the DevTools address contains `panel=network`. Then:
 
-**Shell:** three items under View > Developer, enabled only on http(s) pages (Network Inspector everywhere).
+1. Network Inspector with no tools open, at the side used last: the Network panel shows, and typing goes to the tools.
+2. Again with the tools at Elements: they stay there and get the keyboard. Again with the tools in their own window: it comes forward.
+3. In a Peek and in Little Arkt: a window of its own, on the Network panel.
+4. Both clears with tools docked: the tools stay, their console says that the page was loaded again, and Network lists the new requests.
+5. Clear cookies while the page stands at a breakpoint: the page goes on or loads again, and nothing hangs.
+6. In an Incognito and in a Blank window both clears are gray and Network Inspector works. After #557: offered in Incognito, and a clear there
+   leaves the site signed in in a normal window, and the other way round.
+7. Close the tab, and quit, right after choosing Clear Cache and Refresh on a large cache: no crash.
+8. After launch the three items are in View > Developer once, a shortcut changed in Settings still works, the Window menu lists the
+   windows and Services is filled: the menu is installed a second time when the engine turns out to have the commands.
+9. With a page open, change to an empty Space: all three items are gray.
+
+**Shell (built, hidden until the engine has it):** three items under View > Developer, the clears enabled only on http(s) pages of windows that are
+not private, Network Inspector on every page. In an empty Space all three are off: the engine keeps its
+last tab active there, and nobody sees it. They appear once `EngineClient.developerCommands` is not nil: `ChromiumEngine` has to answer it when the facade
+gets the three selectors, it does not do so by itself. Contract rule 44; its checks for this engine wait for #630 in `ContractCheck.chromiumDeferredRules`.
 
 <details><summary>Files</summary>
 
 - `BrowserContext::GetBrowsingDataRemover()`: [content/public/browser/browser_context.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browser_context.h#149)
+- `WebContents`: [content/public/browser/web_contents.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/web_contents.h#179)
+- `check_for_repost`: [content/public/browser/navigation_controller.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/160.0.8195.45/content/public/browser/navigation_controller.h#703)
 - `AddOrigin`: [content/public/browser/browsing_data_filter_builder.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#82)
 - `DATA_TYPE_COOKIES`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#88)
 - `DATA_TYPE_AVOID_CLOSING_CONNECTIONS`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#101)
@@ -164,8 +201,18 @@ it, and a cookie of a second host still present. For the cache, count server hit
   [`CookieControlsMode`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#41)`::kBlockThirdParty` (1), allow is
   `kIncognitoOnly` (2). (read in source)
 - Chromium's default is `kIncognitoOnly`; the design wants block. (read in source)
-- Set our default with `SetDefaultPrefValue` in `ArktBrowserMainExtraParts::PostProfileInit`. A user's own choice still
-  wins, and reset is `ClearPref`. (assumption; the same call on local state in `PreProfileInit` was built before)
+- **Every profile (decided):** the switch counts for all profiles, also for ones created later. The pref is one per profile, so:
+  - Set our default with `SetDefaultPrefValue` in `ArktBrowserMainExtraParts::PostProfileInit`, for each profile and not only the
+    initial one. Chromium calls it for every loaded profile and for each one added later. (read in source) Else another profile
+    allows third-party cookies while Settings says they are blocked.
+  - Keep the user's choice once for the browser, in local state. A change writes it there and to every loaded profile, and
+    `PostProfileInit` gives it to the profile that comes. (proposal)
+  - A different choice made on Chromium's own settings page is replaced at the next start, once the user has chosen or reset in Arkt.
+    Without that the profile's own value stays. (proposal)
+  - Reading: the browser's choice, or the default when there is none. Managed: as the normal profile has it. (proposal)
+- Reset removes the choice from local state and from every profile with `ClearPref`, also while a policy decides: it removes the user's
+  value whatever the policy says, so the old choice does not come back when the policy goes. (read in source) A profile that is
+  not loaded then loses its value in `PostProfileInit`. (proposal)
 - `CookieSettings` observes the pref, so a change applies without a relaunch. Private windows block third-party cookies
   whatever the switch says. (read in source)
 - Per-site exceptions exist when a design asks for them:
@@ -268,7 +315,8 @@ while Settings is the only writer. (proposal)
 
 **Smoke:** a page on `127.0.0.1` embeds a frame from `localhost` that sets a `SameSite=None; Secure` cookie (over https,
 or it is refused for another reason). Expect it missing with the switch on and present after switching off, with no
-relaunch. Restart with the same profile and read the value back.
+relaunch. Restart with the same profile and read the value back. Then load a second profile and create a third: both follow the
+switch. Contract rule 32 covers the values, not the clears of section 3.
 
 **Shell:** one row in Settings > Privacy, joining "Reset all settings" (#617). This also creates the engine preferences
 bridge of `docs/design/settings.md`, section 8, which brief 7 reuses. The maintainer's real `args.gn` and environment
@@ -280,20 +328,37 @@ were not checked for a key.
 - `kIncognitoOnly`: [components/content_settings/core/browser/cookie_settings.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#42)
 - `SetDefaultPrefValue`: [components/prefs/pref_service.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/prefs/pref_service.h#312)
 - `ArktBrowserMainExtraParts::PostProfileInit`: `engine/arkt/browser/arkt_browser_main_extra_parts.mm`
+- `PostProfileInit`: `engine/arkt/browser/arkt_browser_main_extra_parts.mm`
 - `ClearPref`: [components/prefs/pref_service.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/prefs/pref_service.h#261)
-- `PreProfileInit`: `engine/arkt/browser/arkt_browser_main_extra_parts.mm`
 - `CookieSettings`: [components/content_settings/core/browser/cookie_settings.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#55)
 - `ResetThirdPartyCookieSetting`: [components/content_settings/core/browser/cookie_settings.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/cookie_settings.h#141)
 - `google_api_key`: [google_apis/BUILD.gn](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/google_apis/BUILD.gn#25)
 - `GOOGLE_API_KEY`: [google_apis/google_api_keys.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/google_apis/google_api_keys.h#5)
 - `downloadPromptsForLocation`: `engine/arkt/api/arkt_engine.h`
-- `PostProfileInit`: `engine/arkt/browser/arkt_browser_main_extra_parts.mm`
 
 </details>
 
 ## 5. Full screen (#613)
 
 **Result:** no patch. Holding Esc is already in Chromium and on by default. The issue is smaller than planned.
+
+**Changed (2026-12-26): the engine no longer has to detect the double Esc or report the hold.** Points 2 and 4 below and the event
+`EscapeHoldChanged` are optional. The shell's window sees each key before the page and passes every one on, so the page and Chromium still
+get every Esc. The shell counts the double press and times "Keep holding". This was not tried with a Chromium build. If it fails there, the
+engine event is the second source, and the shell would then need code for it.
+
+The engine half still needs:
+
+- `ExclusiveAccessChanged` with the kind, the tab and the site's host. The shell knows four kinds: window (also for an extension), page,
+  page that takes the Esc key, and pointer. A page in full screen that also hides the pointer is reported as page.
+- `exitFullScreen()` for a window. The shell calls it for a double press, and for a hold when the page has no focus.
+- Chromium's own exits as they are: a hold of 1.5 s with the page focused, and one Esc for a page's full screen or a hidden pointer.
+
+**Trap:** the shell leaves through AppKit when the engine has not started to leave 0.5 s after `exitFullScreen()`. When Chromium's
+own hold did not end it, the shell calls `exitFullScreen()` 1 s later. An exit that the engine posts must therefore check, when it runs, that the window is still in full screen
+and not already leaving. Else it could enter full screen again.
+
+Still open: holding an Esc that closed Peek or the find bar, see "Traps".
 
 **What Chromium does today**
 
@@ -324,7 +389,8 @@ were not checked for a key.
    letting go early in window full screen
    [reports nothing](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/exclusive_access/fullscreen_controller.cc#487). (read in source) Send `EscapeHoldChanged`
    from `ArktBrowserWindow::PreHandleKeyboardEvent`: "held" on the first key-down without a modifier, "let go" on the key-up. The
-   shell shows the text after 0.5 s.
+   shell shows the text after 0.5 s. Also send "let go" when the window stops being key and when full screen ends: the key-up
+   can go elsewhere then, and the text would stay. (corrected 2026-12-26)
 5. **New windows.** The shell enters full screen for a window created from a full screen one (BH-171).
 
 **Facade:** event `ExclusiveAccessChanged` with the kind (none, window full screen, page full screen, pointer lock,
@@ -350,10 +416,18 @@ again. (read in source)
 - An Esc that exits full screen must not also stop the page. Add full screen as an owner in
   `ShellWindowController.escapeStopsLoading`.
 
+**What a page asks for (#122).** The shell keeps its sheets back while a page is in HTML full screen, because the address
+that says who asks is out of sight, and shows them when `EngineWindowEvent.exclusiveAccessChanged` reports the end.
+To show one sooner, the shell calls `EngineFullScreen.exitFullScreen(in:)`, the call above (contract rule 33); no second
+one is needed. It also ends the window's own full screen.
+Known limit until then: the sheet for a page that does not respond waits too, so a hung page in full screen says nothing
+until the user leaves full screen.
+
 **Smoke:** with real key events on a page that logs `keydown`: one Esc (page logs it, still full screen), hold 2 s
 (exits), two quick presses (exits, page logs both), the same on a page that calls `preventDefault()`, one Esc in video
 full screen (exits the video only), one tap for each Esc owner followed by 2 s of waiting (still full screen), and Esc held for 2 s while Peek or the find bar is
-open (closes only that, still full screen; the next hold exits).
+open (closes only that, still full screen; the next hold exits). Also a page that hides the pointer or fills the screen and then calls
+`alert()`: does its dialog end the pointer lock or full screen first? If not, look whether the dialog covers the hint.
 
 **Shell:** the hint as a toast with a Reduce Motion variant, Fn-F, the owner order above, and new windows.
 
@@ -450,6 +524,27 @@ The hard case is a page control that uses dragging itself, such as a slider at t
 
 </details>
 
+### 6.5 What the shell's prompts need from the engine (#122)
+
+The shell has the sheets and cards; the values are in `EnginePagePrompts.swift`, the rules in contract rule 31. These
+are easy to miss:
+
+- **An answer that does not fit ends the prompt as `.dismiss`.** The values can change while the user answers (a device is
+  gone, a new password became an update). The shell has let go of the prompt by then, so one that stayed open would leave
+  its page waiting.
+- **`SignInPrompt.startedByUser`** (HTTP and proxy sign-in): true when the user started the load that asks, by an address, a
+  bookmark or a link. Only then does the sheet take the keyboard at once. False when the page went on by itself, and when
+  the engine cannot tell: the sheet then waits for a pause in typing, so keys meant for one site never land in another's
+  password. Likely source: the navigation's own "started by the browser" and "had a user gesture". (assumption, to be read)
+- **`SignInPrompt.isForPage`**: false for a picture or a frame. True empties the page under the sheet, since what is still
+  loaded can be another site's.
+- **`AccountPrompt.privacyPolicy` and `.termsOfService`**: the links of the site one signs in to, not of the service. The
+  shell writes "See this site's ..." itself, so `disclosure` must come without that sentence, or it stands there twice.
+  Chromium has a text without links (`..._NO_PP_OR_TOS`). (read on Chromium's main, not at our version)
+- **Bluetooth**: `.bluetoothOff` and `.bluetoothBlocked` (macOS does not let Arkt use it) are two states, each with its own pane:
+  `openBluetoothSettings()` and `openBluetoothPrivacySettings()`. The prompt stays open and goes back to `.searching` when
+  Bluetooth is there.
+
 ## 7. Media (#117)
 
 ### 7.1 Camera and microphone state (BH-189)
@@ -469,10 +564,13 @@ The hard case is a page control that uses dragging itself, such as a slider at t
   ([`OnIsCapturingWindowChanged`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/media/webrtc/media_stream_capture_indicator.h#64) and its two neighbors), and
   `IsCapturingTab`, `IsCapturingWindow` and `IsCapturingDisplay` give the state. "Window" also stands for shared desktop sound.
   `StopMediaCapturing` with `kDisplayMedia` ends only the sharing. (read in source)
+- An extension that records a tab is not reported here. (read in source by the engine lane)
 - `IsBeingMirrored` is the other direction: this tab is what is being shared. (read in source)
 
-**Facade:** event `CaptureStateChanged`, and `isUsingCamera`, `isUsingMicrophone` and `sharedSurface` (none, tab, window, display) on
-the tab.
+**Facade:** event 42, `MediaUseChanged`, and `mediaUse` on the tab: camera, microphone and screen, any of them together.
+"Screen" is one value for a tab, a window and a display, because the shell draws one sign for all three. Report the whole
+value on each change, only when it differs from the last, and nothing after the tab closed. The shell's side is contract
+rule 45 (`EngineContract+Media.swift`), which the in-memory engine passes.
 
 **Traps:** the observer list checks at shutdown that it is empty, so remove ours before that. (read in source) Callbacks may name a
 `WebContents` without a tab handle, such as a DevTools window or a page inside another: ignore it or map it to its tab.
@@ -481,6 +579,55 @@ the tab.
 **Smoke:** `--use-fake-device-for-media-stream --use-fake-ui-for-media-stream`, a page that starts and stops each
 device, and closing the tab while both are on. Share a tab, a window and a display once each, stop from the page and by closing the
 tab. The first share needs a person, because macOS asks for screen recording.
+
+### 7.1a Player state and commands (BH-183, BH-184)
+
+The media tray and the Picture in Picture menu items need three things from each tab. `content::MediaSession` gives part of
+them. It does not know every player, so follow the players as well.
+
+- **Who has a session:** a player gets one only while it plays with sound in a page that is
+  [not muted](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_controller.cc#273), or while the page has a video in Picture in
+  Picture, or during remote playback. Muting the page takes its players out of the session. (read in source) So a muted
+  page and a video without sound are missing there.
+- **State:** nothing to play, playing or paused. Follow the players with `MediaStartedPlaying` and `MediaStoppedPlaying` of
+  [`WebContentsObserver`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/web_contents_observer.h#928). (read in source) A muted page that plays still
+  counts as playing, so our own code keeps its player while the session has none. In the session's info read `state` first: inactive means nothing from the session, suspended means
+  paused. [`playback_state`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#1155) alone is not enough, it also says
+  paused for an inactive session. (read in source)
+- **Paused or gone:** `MediaStoppedPlaying` comes for a pause, at the end and when the player goes away. Its reason only
+  tells the end of the stream from everything else. (read in source) For a muted page our code must find out which it was,
+  or a removed player leaves a "paused" row in the tray.
+- **Which silent players count:** `MediaStartedPlaying` also comes for players without sound, so a looping background video
+  would give its page a row. Count a player that has sound (`has_audio`), or whose video is in Picture in Picture.
+  (suggestion) The comment on `MediaPlayerInfo` says `has_audio` can be false for a muted player. (read in source) Check it
+  first with a page that we muted ourselves.
+- **Commands:** play and pause. `Resume` and [`Suspend`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#739) of the session
+  with `SuspendType::kUI` go to the page's own play or pause handler if it has one, otherwise to the players. `Suspend` does
+  nothing without an active session. (read in source) So a muted page needs another way to pause. Chromium's session pauses
+  a player through `RequestPause` of the player's own interface, inside `content/`. (read in source) Reaching it probably
+  needs a small patch. (assumption)
+- **Picture in Picture:** "active" is `picture_in_picture_state` of the session's info, which also counts a document in
+  Picture in Picture. "Available" needs [exactly one normal player](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#2116) in
+  the session, so a page with two videos reports unavailable. (read in source) The command comes from a menu, and the page
+  must see a user action. (assumption)
+- **Short sounds:** a player of [5 seconds or less](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/media/base/media_content_type.cc#12) is transient. A session with only such players is not
+  controllable. (read in source) Leave them out of the tray, and give the contract driver `playVideo` one video with
+  sound that is longer than 5 seconds.
+- **Crash:** a crashed page uses and plays nothing. Report both events.
+- **Sleeping tabs:** Chromium's own rule for putting tabs to sleep already
+  [spares](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/performance_manager/policies/discard_eligibility_policy.cc#287)
+  pages with sound, capture or Picture in Picture. (read in source) Add nothing for it.
+
+**Facade:** event 44, `MediaPlaybackChanged`, `playback` on the tab with both values, `setPlaying:` and
+`setPictureInPicture:`. A command that does not fit the state does nothing. Each change comes back as the event, also one
+the page or Chromium's own window made. Contract rule 45 covers it. Make the new header members optional: an engine without
+them counts as "none" and "unavailable".
+
+**Until then** the engine offers no `media` object. The shell then hides the menu bar item, and has no tray and no signs.
+
+**Smoke:** a page with a video: play, pause and end it from the page and through the facade, also while the page is
+muted; move it out and back both ways;
+close the tab while it is out.
 
 ### 7.2 Auto Picture in Picture (BH-183, BH-185 to BH-188)
 
@@ -515,8 +662,8 @@ the result back; do not write our own trigger without a decision.
 - **Keys:** Space and the arrow keys are handled by Chromium's own window (KB-087). (read in source) The hardware play
   key (KB-088) was not checked.
 
-**Facade:** `autoPictureInPictureEnabled` on the engine, a per-site value in the site settings, event
-`PictureInPictureChanged`.
+**Facade:** `autoPictureInPictureEnabled` on the engine, a per-site value in the site settings, the
+Picture in Picture state of section 7.1a.
 
 **Traps**
 
@@ -535,8 +682,8 @@ the result back; do not write our own trigger without a decision.
 **Smoke:** the first step above as a repeatable case, a call page with fake devices, a site set to Block, and "back to
 tab" from another Space.
 
-**Shell:** the setting, the per-site switch, the indicators in the sidebar and tab switcher. The media tray (BH-184)
-still needs a design.
+**Shell:** the setting and the per-site switch. The signs, the media tray (BH-184) and the menu commands are built and wait
+for sections 7.1 and 7.1a.
 
 Two more assumptions: that the feature works on our windows at all, and that a muted tab is excluded.
 
@@ -575,27 +722,35 @@ Shell overlays are not in the result, which is what we want. (assumption)
 
 ### 8.2 Full page
 
-Use [`PageContentScreenshotService::RequestScreenshot`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/page_content_annotations/content/page_content_screenshot_service.h#53)
-from `PageContentScreenshotServiceFactory::GetForProfile`. It records the page's drawing and paints it in a separate
-process, without scrolling or resizing the page. (read in source) That fits the design's "Scroll stays where it is".
+Record the page once with
+[`PaintPreviewBaseService::CapturePaintPreview`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/paint_preview/browser/paint_preview_base_service.h#160), in memory and
+without a clip, then paint strips of that one recording with
+[`PaintPreviewCompositorClient::BitmapForMainFrame`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/paint_preview/public/paint_preview_compositor_client.h#54). The
+painting runs in a separate process. The page is not scrolled or resized. (read in source) That fits the design's
+"Scroll stays where it is".
 
-- Ask for strips with `clip_rect`, one request at a time, for the design's "Part 3 of 7" and to limit memory.
-  (`clip_rect` read in source; the strips are an assumption)
-- Read the page size first with a script in an isolated world (`scrollWidth`, `scrollHeight`). (assumption)
-- Encode on the thread pool, as `CopyFrame` does. (built before)
+- The strips give the design's "Part 3 of 7". One recording means no seams between them. (read in source)
+- The recording states the page's size, so no script in the page is needed. (read in source)
+- Join and encode on the thread pool, as `CopyFrame` does. (built before)
 
-**Facade:** `captureFullPage(progress:completion:)` returning a cancel handle. Send strips or a file, not one huge
-bitmap. State the maximum height and say so in the result when a page is cut.
+**Not `PageContentScreenshotService`:** it cuts the recording to `clip_rect` and then cuts the same place out of it again
+([line 72](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/page_content_annotations/content/page_content_screenshot_service.cc#72),
+[line 151](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/page_content_annotations/content/page_content_screenshot_service.cc#151)), so every strip but the first is
+empty. It also records the page again for each request. (read in source)
+
+**Facade:** `captureFullPage(progress:completion:)` on the tab, returning an object with `stop`. The result is one PNG
+that states its density. A page over the maximum (30,000 pixels high, 100 million pixels in all) gets a smaller scale and
+is never cut.
 
 **Traps**
 
-- The bitmap is valid only during the callback. Copy it. (read in source)
-- The service is missing for private profiles. Decline there (decision 5). (read in source)
-- Each strip records the page again, so a page that changes can show a seam. (assumption) Compare one large request with strips
-  before choosing.
+- The unit of the recording is device pixels. (read in source; to confirm on the first run)
+- A page that hangs never answers. Stop, a closed tab and a crash must each end the capture.
+- Private windows: decline (decision 5). Recording there would be possible, so this is a choice, not a limit of Chromium.
 - Video, WebGL and canvas may be missing or empty in a recording. Test all three. (assumption)
 
-**Fallback:** DevTools' `Page.captureScreenshot` with `captureBeyondViewport`
+**Fallback:** one request for the whole page through `PageContentScreenshotService`, without strips. After that, DevTools'
+`Page.captureScreenshot` with `captureBeyondViewport`
 ([`page_handler.cc`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/devtools/protocol/page_handler.cc#1420)), through `DevToolsAgentHost`. It draws the
 real page but resizes the view while it works, so the user may see it flicker. (read in
 source; the flicker is an assumption)

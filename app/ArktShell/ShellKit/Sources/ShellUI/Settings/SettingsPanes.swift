@@ -5,20 +5,39 @@ import AppKit
 /// group 5). There is no ad and tracker blocking row (decision 3), and no user-facing "Arc".
 extension SettingsWindowController {
   func blocks(for pane: SettingsPane) -> [SettingsBlockView] {
-    groups(for: pane) + (Self.comingLater(in: pane).map { [SettingsComingLaterView($0)] } ?? [])
+    groups(for: pane) + (comingLaterText(in: pane).map { [SettingsComingLaterView($0)] } ?? [])
+  }
+
+  /// Without "profiles" once the engine has them (#611).
+  private func comingLaterText(in pane: SettingsPane) -> String? {
+    if pane == .spaces, offeredProfiles != nil { return "choosing where links open." }
+    return Self.comingLater(in: pane, shown: shownEngineRows, canClearBrowsingData: services.browsingDataTarget != nil)
   }
 
   /// What `pane` does not have yet. When a feature arrives, its row appears and its words leave the line; nil: no line.
-  static func comingLater(in pane: SettingsPane) -> String? {
+  /// `shown`: the rows the engine offers already.
+  static func comingLater(in pane: SettingsPane, shown: Set<EngineRow> = [],
+                          canClearBrowsingData: Bool = false) -> String? {
     switch pane {
     case .general: "choosing what opens at launch, and automatic updates."
     case .spaces: "profiles, and choosing where links open."
-    case .appearance: "light or dark websites, and sound effects."
+    case .appearance: shown.contains(.websiteColors) ? "sound effects." : "light or dark websites, and sound effects."
     case .privacy:
-      "tracking protection, Safe Browsing, default site permissions and clearing browsing data."
-    case .advanced: "Picture in Picture for videos, and dragging the window from a page."
-    case .shortcuts, .extensions: nil
+      sentence([shown.contains(.thirdPartyCookies) ? nil : "tracking protection",
+                shown.contains(.safeBrowsing) ? nil : "Safe Browsing",
+                shown.contains(.defaultPermissions) ? nil : "default site permissions",
+                canClearBrowsingData ? nil : "clearing browsing data"])
+    case .advanced: "Picture in Picture when you leave a video tab, and dragging the window from a page."
+    case .shortcuts, .extensions, .sites: nil
     }
+  }
+
+  /// "a, b and c."; nil when nothing is left to name.
+  private static func sentence(_ parts: [String?]) -> String? {
+    let words = parts.compactMap(\.self)
+    guard let last = words.last else { return nil }
+    guard words.count > 1 else { return last + "." }
+    return words.dropLast().joined(separator: ", ") + " and " + last + "."
   }
 
   private func groups(for pane: SettingsPane) -> [SettingsBlockView] {
@@ -29,6 +48,7 @@ extension SettingsWindowController {
     case .shortcuts: shortcutsBlocks()
     case .extensions: extensionsBlocks()
     case .privacy: privacyBlocks()
+    case .sites: sitesBlocks()
     case .advanced: advancedBlocks()
     }
   }
@@ -76,7 +96,7 @@ extension SettingsWindowController {
     return button
   }
 
-  private func destructive(_ pane: SettingsPane, _ setting: String, _ title: String,
+  func destructive(_ pane: SettingsPane, _ setting: String, _ title: String,
                            action: (@MainActor () -> Void)? = nil) -> ArchivePillButton {
     let button = ArchivePillButton(style: .destructive, title: title)
     if let action {
@@ -182,11 +202,14 @@ extension SettingsWindowController {
   func refreshLiveRows() {
     refreshDefaultBrowserRow()
     importButton?.isEnabled = services.canImportBrowserData()
+    refreshEnginePreferences()
+    refreshClearBrowsingDataRow()
   }
 
   // MARK: Spaces and Profiles
 
   private func spacesBlocks() -> [SettingsBlockView] {
+    if let profiles = offeredProfiles { return profilesBlocks(profiles) }        // #611
     let spaces = services.spaces()
     let spaceRows: [SettingsBlockView] = spaces.map { space in
       let row = SettingsRowView(label: space.title, caption: space.detail,
@@ -210,17 +233,19 @@ extension SettingsWindowController {
   public static let archiveAfterTitles = ["1 hour", "6 hours", "12 hours", "24 hours", "7 days", "30 days", "Never"]
 
   /// "Archive Today tabs after" (the Default profile, BH-080, BH-081) and "Archive Little Arkt windows after"
-  /// (BH-137). Each choice applies at once.
-  private func archiveRows(_ rows: SettingsArchiveRows) -> [SettingsBlockView] {
+  /// (BH-137). Each choice applies at once. `showsTabs`: the first row; with several profiles each has its own (#611).
+  func archiveRows(_ rows: SettingsArchiveRows, showsTabs: Bool = true) -> [SettingsBlockView] {
     let tabs = popUp(.spaces, "archiveTodayAfter", Self.archiveAfterTitles, rows.tabsAfter())
     tabs.onChange = { title in rows.setTabsAfter(title) }
     let littleArkt = popUp(.spaces, "archiveLittleArktAfter", Self.archiveAfterTitles, rows.littleArktAfter())
     littleArkt.onChange = { title in rows.setLittleArktAfter(title) }
     archiveTabsPopUp = tabs
     archiveLittleArktPopUp = littleArkt
+    let littleArktRow = row("Archive Little Arkt windows after", nil, [littleArkt])
+    guard showsTabs else { return [littleArktRow] }
     return [
       row("Archive Today tabs after", "Tabs you haven\u{2019}t looked at for this long move to the Archive.", [tabs]),
-      row("Archive Little Arkt windows after", nil, [littleArkt]),
+      littleArktRow,
     ]
   }
 
@@ -260,6 +285,7 @@ extension SettingsWindowController {
     applyToolbarSetting(animated: false)
     return [
       SettingsSectionView(title: nil, body: SettingsGroupView([preview])),
+    ] + websitesBlocks() + [
       section("Toolbar", [toolbarRow, fullURLRow]),
       section("Sidebar", [
         row("Count Favorites in Command-1 to Command-8", nil, [favorites]),
@@ -402,7 +428,19 @@ extension SettingsWindowController {
 
   // MARK: Privacy and Security
 
-  private func privacyBlocks() -> [SettingsBlockView] { [crashReportsSection()] }
+  private func privacyBlocks() -> [SettingsBlockView] {
+    [passwordsSection()].compactMap { $0 } + trackingBlocks() + clearBrowsingDataBlocks() + [crashReportsSection()]
+  }
+
+  /// The list opens in a tab, where macOS asks before it shows a password (#632).
+  private func passwordsSection() -> SettingsSectionView? {
+    guard let page = services.passwordPage(), let openInBrowser = services.openInBrowser else { return nil }
+    let open = pill(.privacy, "savedPasswords", "Open") { openInBrowser(page) }
+    open.setAccessibilityLabelWithCell("Open saved passwords")
+    return section("Passwords", [
+      row("Saved passwords", "Opens the list in a tab. macOS asks before a password is shown.", [open]),
+    ])
+  }
 
   // MARK: Advanced
 
@@ -455,7 +493,7 @@ extension SettingsWindowController {
       }
       return texts.filter { !$0.isEmpty } + view.subviews.flatMap(collect)
     }
-    return collect(paneContainer) + SettingsPane.allCases.map(\.label) + [titleLabel.stringValue]
+    return collect(paneContainer) + panes.map(\.label) + [titleLabel.stringValue]
   }
 
   /// The Appearance preview shows the Toolbar strip.

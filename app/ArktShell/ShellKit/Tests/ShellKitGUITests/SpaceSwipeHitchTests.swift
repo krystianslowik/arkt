@@ -618,8 +618,16 @@ final class SpaceSwipeHitchTests: XCTestCase {
     return row.flatMap { outline.view(atColumn: 0, row: $0, makeIfNecessary: false) as? SidebarTabCellView }
   }
 
+  /// No page is drawn ahead (#1063) from here on, nor by a wait that has begun. Drawing ahead shows a hidden page for a
+  /// moment, and a page shown between a row reload and AppKit's clean-up keeps the rows it was about to lose. It
+  /// runs only while the app is active, so whether it did here depended on the tests before.
+  private func holdDrawAhead() {
+    controller.pager.drawAhead.isInUse = { _ in false }
+  }
+
   /// A hidden Space of 300 tabs with its rows built; `inView` has a cell, `outOfView` has none.
   private func hiddenSpaceWithTabs() throws -> (page: NSView, inView: NodeID, outOfView: NodeID) {
+    holdDrawAhead()
     let space = sidebar.addSpace(title: "Imported", after: sidebar.spaceOrder[0])
     let nodes = (0..<300).map {
       sidebar.addTab(url: URL(string: "https://site\($0).example/page")!, title: "Imported tab \($0)", in: .today(space))
@@ -648,7 +656,8 @@ final class SpaceSwipeHitchTests: XCTestCase {
     let (rows, outline) = try builtRows(page)
     XCTAssertFalse(rows.isEmpty)
     outline.reloadItem(outline.item(atRow: 0), reloadChildren: false)
-    // AppKit drops them from a timer, which does not end a run loop turn: `waitUntil` would sit out its deadline.
+    // AppKit drops them from a timer a quarter of a second after the reload (`_removeRowsBeingAnimatedOff`), which does
+    // not end a run loop turn: `waitUntil` would sit out its deadline.
     let deadline = Date().addingTimeInterval(10)
     while try !builtRows(page).rows.isEmpty, Date() < deadline {
       RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
@@ -750,6 +759,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
   /// #1027: on a hidden page a split's row follows its panes' titles and a folder's row its name, in the built cells,
   /// and the page keeps its rows. A tab that gets an X while the pointer rests on its row shows it.
   func testSplitFolderAndCloseButtonFollowAChangeOnAHiddenPage() throws {
+    holdDrawAhead()
     let space = sidebar.addSpace(title: "Mixed", after: sidebar.spaceOrder[0])
     let url = try XCTUnwrap(URL(string: "https://site.example/"))
     let pinned = sidebar.addTab(url: url, title: "Pinned", in: .pinned(space))

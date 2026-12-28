@@ -22,7 +22,7 @@ Everyday chrome: system font, shell tokens, one primary pill (Open on the select
 - **Rows**: 44 pt, radius 9: 22 pt site tile, title (one line, truncates at the end), host under it (11.5 pt
   `textSecondary`), time trailing (12 pt `textSecondary`, tabular figures). The selected row takes `fillHover` and shows
   **Open** (the main button, small, Return).
-- **Footer** (44 pt): "Clear browsing data..." (quiet link, opens the Clear browsing data sheet, `design/clear-browsing-data`)
+- **Footer** (44 pt): "Clear Browsing Data..." (quiet link, opens the Clear browsing data sheet, `design/clear-browsing-data`)
   and the total visit count trailing.
 
 ## Library window rail
@@ -37,19 +37,49 @@ only once that is decided. `design/library-spaces` and `design/boosts` use this 
 Merged into the same list by date, with no per-row mark. The Show pop-up filters it (This Mac or Imported), and search
 covers it.
 
+## Profiles
+
+Picked by the maintainer on 2026-12-27: the picker is in the top bar. For [`design/profiles`](../profiles), #101.
+
+- **One profile at a time**, never all together. History opens with the profile of the Space in front.
+- **The picker** stands left of the search field, 8 from it, where the Archive has its filter button. It is the shared picker, 28
+  high: "Profile: Work", at most 208 wide; a longer name ends in "...", and its tooltip and VoiceOver give all of it. The menu
+  lists the profiles in the order of Settings, Default first.
+- **With one profile there is no picker**, and History looks as before.
+- **Keyboard and VoiceOver:** Tab reaches the picker right before the search field. VoiceOver: "Profile: Work". When the
+  picker goes while it has the keyboard, the list gets it.
+- **Everything acts on the shown profile only**: the list, the search, Show, Delete, Delete Day... and the count in the footer.
+- Another profile keeps the search text and the Show filter; the list starts at its top with nothing selected. (1)
+- The choice lasts until the Library closes. A Space that comes to the front meanwhile does not change it. (1)
+- **Open** shows the page in a Space of the shown profile: the one in front when it has that profile, else the one shown last. The
+  Space in front takes it only when the profile has no Space. (1)
+- **A deleted profile** leaves the list at once, also in a minimized window, with an open Delete Day question. Default shows then. (1)
+- **A deletion that ends after another profile was picked** names its own: "3 pages deleted in Work", "History in Work could not be
+  deleted." (1)
+
+(1) is a proposal, not the maintainer's pick.
+
 ## Search
 
-Matches titles and addresses across every day, imported included; results keep their day headers. The matched text is
+Matches titles and addresses across every day, imported included; results keep their day headers. A word matches the
+start of a word: "lich" finds "lichen", "chen" does not. In titles letters compare as in every other search, so "lodz"
+finds "Łódź"; in addresses accents count, so a look-alike host is not found by its plain name. The matched text is
 tinted with a mustard fill at 35 % (`accent` 0.35, radius 3). It is a fill, never a stroke or text color.
 
 ## Delete
 
-- Delete (the key) removes the selected rows.
+- Delete (the key) removes the selected rows: every visit to those pages on that day, also one made after the list was
+  read, because the user named the page.
+- Nothing goes that the search or the Show filter hides (decided 2026-12-26). Under Imported, a visit to the same page
+  made on this Mac stays; Delete Day during a search removes the day's results only, and its sheet counts those and adds
+  "Pages that the current search or filter hides stay."
+- Delete Day takes what the list showed when it was asked for. A visit made after the list was read, in another window
+  say, is not counted and stays. One limit: on a day with a visit dated in the future, from a clock that was wrong,
+  such a new visit goes too when it was made before Delete Day was confirmed.
 - **Delete Day...**: pointing at a day header shows "Delete Day..." at its trailing end (12 pt, `destructive`); the
-  header takes `fill`. It is also in the header's context menu. It opens a window sheet: "Delete Today's history?" /
+  header takes `fill`. It is also in the header's context menu. It opens a window sheet: "Delete today's history?" /
   "<n> pages visited on <date> are removed from History. Your Spaces, sidebar tabs and Archive stay as they are."
-  Cancel (neutral, Return default) and **Delete Day** (neutral pill, red title, never the main button, never the Return
-  default).
+  Cancel (neutral) and **Delete Day** (neutral pill, red title, never the main button). Neither answers to Return.
 
 ## Motion
 
@@ -65,7 +95,7 @@ tinted with a mustard fill at 35 % (`accent` 0.35, radius 3). It is a fill, neve
 - The list is a table; each day header is a group heading.
 - Row label: "<title>, <host>, <time>"; imported rows read the same.
 - Day header button: "Delete <day>", hint "Deletes every page visited on <date>".
-- Show pop-up: "Show: <source>".
+- Show pop-up: label "Show", value "<source>".
 
 ## States
 

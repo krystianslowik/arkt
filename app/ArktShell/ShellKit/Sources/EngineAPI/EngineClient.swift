@@ -82,18 +82,25 @@ public struct TabSnapshot: Equatable, Sendable {
   public var zoom: TabZoom
   /// An element of the page fills the screen (HTML `requestFullscreen`, not the window's own full screen).
   public var isTabFullscreen: Bool
+  /// What the page uses now (#117): the camera, the microphone, a shared screen. A quiet call plays nothing, so
+  /// `isAudible` says nothing about it.
+  public var mediaUse: TabMediaUse
+  /// The page's player and its Picture in Picture window (#117).
+  public var playback: TabPlayback
 
   public init(id: TabID, url: URL? = nil, title: String = "", faviconData: Data? = nil, isLoading: Bool = false,
               canGoBack: Bool = false, canGoForward: Bool = false, window: EngineWindowID? = nil,
               opener: TabID? = nil, origin: TabOrigin = .client, isActive: Bool = false, isClosing: Bool = false,
               wouldHoldClose: Bool = false, isAudible: Bool = false, isMuted: Bool = false,
-              crash: TabTerminationStatus? = nil, zoom: TabZoom = .default, isTabFullscreen: Bool = false) {
+              crash: TabTerminationStatus? = nil, zoom: TabZoom = .default, isTabFullscreen: Bool = false,
+              mediaUse: TabMediaUse = [], playback: TabPlayback = .none) {
     self.id = id; self.url = url; self.title = title; self.faviconData = faviconData; self.isLoading = isLoading
     self.canGoBack = canGoBack; self.canGoForward = canGoForward
     self.window = window; self.opener = opener; self.origin = origin; self.isActive = isActive
     self.isClosing = isClosing; self.wouldHoldClose = wouldHoldClose
     self.isAudible = isAudible; self.isMuted = isMuted
     self.crash = crash; self.zoom = zoom; self.isTabFullscreen = isTabFullscreen
+    self.mediaUse = mediaUse; self.playback = playback
   }
 }
 
@@ -138,6 +145,11 @@ public enum EngineEvent: Equatable, Sendable {
   case audibleChanged(TabID, isAudible: Bool)
   /// The tab was muted or unmuted (contract rule 17).
   case mutedChanged(TabID, isMuted: Bool)
+  /// The page started or stopped using the camera, the microphone or a shared screen (contract rule 45): all of what
+  /// it uses now. A page that starts two at once may report twice.
+  case mediaUseChanged(TabID, TabMediaUse)
+  /// The page's player started, paused or went away, or its video entered or left its own window (contract rule 45).
+  case playbackChanged(TabID, TabPlayback)
   /// The page raised an `alert()`, `confirm()` or `prompt()` (contract rule 19). At most one is pending per tab; a
   /// later one ends the earlier first.
   case dialogRequested(JavaScriptDialog)
@@ -152,6 +164,14 @@ public enum EngineEvent: Equatable, Sendable {
   /// the tab hidden or closing, the site withdrawing it). Exactly one per request, and before the `.tabClosed` of its
   /// tab (contract rule 20).
   case permissionEnded(TabID, PermissionRequestID)
+  /// A page asks for something else the shell draws (contract rule 31, #122, EnginePagePrompts.swift): saving a
+  /// password, a device, signing in. A tab can have several. Only from an engine with `pagePrompts`.
+  case pagePromptRequested(PagePrompt)
+  /// A prompt that is still open has other values (a device was found); same id, tab and kind of request.
+  case pagePromptChanged(PagePrompt)
+  /// The prompt is over, however it ended: the shell answered it, or the engine ended it (a navigation, the tab
+  /// closing, the page answering again). Exactly one per request, and before the `.tabClosed` of its tab.
+  case pagePromptEnded(TabID, PagePromptID)
   /// The tab's infobars changed (contract rule 21, #400): the whole list in the engine's order, empty when the last
   /// one went. A tab keeps its infobars while it is hidden or moved to another window (the new list follows the move).
   /// The list is empty before the tab's `.tabClosed`.
@@ -188,21 +208,40 @@ public enum EngineEvent: Equatable, Sendable {
   /// the connection's state changed without a navigation (mixed content appeared), or the site data count arrived.
   case pageInfoChanged(TabID)
 
+  // MARK: Boosts (#645, EngineBoosts.swift)
+
+  /// Another document is the tab's page now, also after a reload or out of the back/forward cache (contract rule 36).
+  /// `EngineBoosts.site(of:)` and `scheme(of:)` name it already, or a later one: read them when this arrives. It comes
+  /// when a load commits: `.urlChanged` and `.loadingChanged(true)` come when it starts, and a load that ends as a
+  /// download, without an answer (204) or cancelled leaves the page and never sends this. Nor does a move inside the
+  /// document (a fragment, `pushState`). Only an engine with `boosts` has to send it.
+  case pageReplaced(TabID)
+
+  // MARK: Docked Developer Tools (#996, EngineDockedTools.swift)
+
+  /// The tab's docked tools came, went, changed sides or moved their divider: the shell reads `dockedTools(of:)` again.
+  /// Before tools go, the engine takes their view out of its superview (contract rule 39). Nothing announces a tab
+  /// switch.
+  case dockedToolsChanged(TabID)
+
   public var tabID: TabID {
     switch self {
     case .tabCreated(let id), .tabClosed(let id, _), .urlChanged(let id, _), .titleChanged(let id, _),
          .faviconChanged(let id, _), .loadingChanged(let id, _), .historyChanged(let id, _, _),
          .activeTabChanged(let id), .closeCancelled(let id), .audibleChanged(let id, _), .mutedChanged(let id, _),
-         .dialogEnded(let id, _), .permissionEnded(let id, _), .infobarsChanged(let id, _),
+         .mediaUseChanged(let id, _), .playbackChanged(let id, _),
+         .dialogEnded(let id, _), .permissionEnded(let id, _), .pagePromptEnded(let id, _), .infobarsChanged(let id, _),
          .findResult(let id, _, _, _, _), .targetURLChanged(let id, _):
       return id
     case .tabCrashed(let id, _), .tabRecovered(let id), .zoomChanged(let id, _, _), .tabFullscreenChanged(let id, _),
-         .pageInfoChanged(let id):
+         .pageInfoChanged(let id), .pageReplaced(let id), .dockedToolsChanged(let id):
       return id
     case .dialogRequested(let dialog):
       return dialog.tab
     case .permissionRequested(let request):
       return request.tab
+    case .pagePromptRequested(let prompt), .pagePromptChanged(let prompt):
+      return prompt.tab
     }
   }
 }
@@ -261,6 +300,14 @@ public protocol EngineClient: AnyObject {
   func goToHistory(_ id: TabID, offset: Int)
   /// The tab's back and forward entries (nearest-first); nil once closed (#81, GS-024, GS-025, contract rule 9).
   func history(of id: TabID) -> TabHistory?
+  /// The tab's whole list, the page it shows included (#612); nil for an unknown tab and one without a page.
+  func historyList(of id: TabID) -> TabHistoryList?
+  /// Whether `createTab(history:in:)` is available (#612). While it is not, the shell saves no lists.
+  var restoresTabHistory: Bool { get }
+  /// Opens a tab with a saved list (contract rule 37, #612). It shows the current entry, loads it when it is first
+  /// shown, and loads no other entry before the user goes there. Nil, and no tab, for an index outside the list and
+  /// where `restoresTabHistory` is false.
+  @discardableResult func createTab(history: TabHistoryList, in window: EngineWindowID) -> TabID?
   /// Creates a new tab copying `id`'s current URL, title and back/forward history (#81, GS-026, BH-027, contract rule
   /// 10), in `id`'s window; nil when `id` is unknown or closed.
   @discardableResult func duplicateTab(_ id: TabID) -> TabID?
@@ -282,6 +329,10 @@ public protocol EngineClient: AnyObject {
   /// (a find session cannot cross windows, #134). A no-op for an unknown or closing tab, an unknown window, or the tab's own
   /// window. Default: a no-op, for an engine that cannot move tabs.
   func moveTab(_ id: TabID, to window: EngineWindowID)
+  /// Whether `moveTab(_:to:)` can take the tab to `window`: both are open and have the same engine profile
+  /// (#610). Ask before the shell moves its own row; when false, open the address there instead. It does not replace
+  /// the shell's check for a private window: until #557 the shell's own are on the normal profile. Default: true.
+  func canMoveTab(_ id: TabID, to window: EngineWindowID) -> Bool
   /// Mutes or unmutes the tab's sound (#364, BH-126, contract rule 17): `isMuted` in the snapshot and one
   /// `.mutedChanged` per change; setting the state the tab already has reports nothing. The page keeps playing and
   /// keeps its `isAudible`. A no-op for an unknown or closed tab.
@@ -309,6 +360,8 @@ public protocol EngineClient: AnyObject {
   /// request that already ended or was answered, so a click that races the engine's own end does nothing. Default: a
   /// no-op, for an engine that raises none.
   func respond(toPermission request: PermissionRequestID, choice: PermissionChoice)
+  /// Page prompts (#122, EnginePagePrompts.swift); nil for an engine that draws its own. Default: nil.
+  var pagePrompts: (any EnginePagePrompts)? { get }
   /// Acts on an infobar of a tab: a button, its link or its close button (#400, contract rule 21). The engine's
   /// delegate decides whether the infobar goes; the shell sees the next `.infobarsChanged`. A no-op for an infobar
   /// that is gone, so a click that races the engine's own removal does nothing. Default: a no-op, for an engine that
@@ -319,6 +372,9 @@ public protocol EngineClient: AnyObject {
   /// tab and for a tab with no frame to copy (not drawn yet, hidden long enough to be evicted, discarded); the tab is
   /// never shown, woken or reloaded for it. Default: nil, for an engine that cannot copy frames.
   func pageImage(of id: TabID, _ request: PageImageRequest) async -> PageImage?
+  /// Capture (#646, EnginePageCapture.swift); nil for an engine whose pages cannot be captured, so the shell offers no
+  /// Capture. Default: nil.
+  var pageCapture: (any EnginePageCapture)? { get }
   /// The text selected in the tab's main-frame page now (#404, BH-193: Copy URL offers a link to it), whitespace as the
   /// page reports it; nil for no selection, an unknown or closed tab, and after a new document commits. A read only:
   /// never focuses, wakes or reloads the tab. Default: nil, for an engine that does not report selections.
@@ -340,6 +396,71 @@ public protocol EngineClient: AnyObject {
   /// Page info and per-site permissions; nil for an engine that offers neither, so the shell shows no page info
   /// panel. Default: nil.
   var siteSettings: (any EngineSiteSettings)? { get }
+  /// Hints and leaving for full screen and hidden pointers (#613, #626); nil when the engine reports none of it, and
+  /// then the shell shows no hint and leaves Esc as it is. Default (`EngineFullScreen.swift`): nil.
+  var fullScreen: (any EngineFullScreen)? { get }
+
+  /// Notifications of pages (#627, EngineWebNotifications.swift); nil for an engine that reports none. Default: nil.
+  var webNotifications: (any EngineWebNotifications)? { get }
+
+  // MARK: Settings (#616, #628, #629, EnginePreferences.swift)
+
+  /// The engine settings the Settings window edits; nil for an engine that has none. Default: nil.
+  var preferences: (any EnginePreferences)? { get }
+
+  // MARK: Media (#117, EngineMedia.swift)
+
+  /// Commands for the players of pages; nil for an engine that reports none, so the shell offers none. Default: nil.
+  var media: (any EngineMedia)? { get }
+
+  // MARK: Browsing history (#631, EngineBrowsingHistory.swift)
+
+  /// Default's history; nil for an engine whose history the shell cannot read: the Library's History section then
+  /// shows its placeholder. Default: nil.
+  var browsingHistory: (any EngineBrowsingHistory)? { get }
+  /// The history of `profile` (contract rule 42): for Default the object of `browsingHistory`, for another profile one
+  /// of its own, the same each time while it is open. Nil while the profile is not open: this never opens one. Default
+  /// answer: nil for every profile but Default.
+  func browsingHistory(of profile: EngineProfileID) -> (any EngineBrowsingHistory)?
+
+  // MARK: Clearing browsing data (#637, EngineDataClearing.swift)
+
+  /// Counts and clears browsing data; nil for an engine that cannot, so the shell offers no Clear browsing data.
+  /// Default: nil.
+  var dataClearing: (any EngineDataClearing)? { get }
+
+  /// The same for `profile`: for Default the object of `dataClearing`, for another profile one of its own, which leaves
+  /// the others alone, also their downloads (`DownloadItem.profile`). Nil while the engine has no data of
+  /// that profile to clear. Default: nil for all but Default.
+  func dataClearing(of profile: EngineProfileID) -> (any EngineDataClearing)?
+
+  // MARK: Bookmarks (#639, EngineBookmarks.swift)
+
+  /// At most `limit` bookmarks of Default in which every word of `text` starts a word of the title, the address or
+  /// a folder's name, the engine's best first (contract rule 35). Titles and folders are compared by
+  /// `SearchText.fold`; in an address only case is ignored. The name of the import's own folder,
+  /// `BookmarkMatch.importFolder`, is not searched. None for a text without a word, and none while the bookmarks are
+  /// still being read: it never waits for them. A private window asks the same; reading writes nothing. Default: none.
+  func bookmarks(matching text: String, limit: Int) async -> [BookmarkMatch]
+  /// The same for the bookmarks of `profile` (#101); the call above answers for Default. None while the profile is not
+  /// open: this never opens one. Default answer: none for every profile but Default.
+  func bookmarks(matching text: String, limit: Int, of profile: EngineProfileID) async -> [BookmarkMatch]
+
+  // MARK: Boosts (#645, EngineBoosts.swift)
+
+  /// The user's changes to sites; nil for an engine that cannot apply them, so the shell offers none. Default: nil.
+  var boosts: (any EngineBoosts)? { get }
+
+  // MARK: Docked Developer Tools (#996, EngineDockedTools.swift)
+
+  /// Developer Tools docked in the page's card; nil for an engine whose tools are always in their own window. Default:
+  /// nil.
+  var dockedTools: (any EngineDockedTools)? { get }
+
+  // MARK: Developer commands (#630, EngineDeveloperCommands.swift)
+
+  /// View > Developer's site commands; nil for an engine that has none, so the menu does not list them. Default: nil.
+  var developerCommands: (any EngineDeveloperCommands)? { get }
 
   /// Whether the engine tells a window's host what became of each shortcut that went to its page (#441,
   /// `NSEvent.isPageShortcut`): `keyDownUsedByPage` when the page used it, `handleUnhandledKeyDown` when it did not. An
@@ -359,6 +480,36 @@ public protocol EngineClient: AnyObject {
   /// Creates an engine window hosted by `host`, synchronously, and announces it with `.windowOpened`. The engine
   /// sets the host's `forward` and `onCloseRequested`.
   @discardableResult func createWindow(host: any EngineWindowHosting) -> EngineWindowID
+
+  // MARK: Profiles (#101, EngineProfiles.swift)
+
+  /// Whether windows of `profile` can be created now. Default is always open. Default answer: only that one is.
+  func isProfileOpen(_ profile: EngineProfileID) -> Bool
+  /// Opens `profile`, and creates it when it is new. True once it is open, at once when it already was; false when the
+  /// engine could not open it. Default answer: true only for Default.
+  func openProfile(_ profile: EngineProfileID) async -> Bool
+  /// `createWindow(host:)` for a window of `profile`; nil, and nothing happens, while that profile is not open. Default
+  /// answer: `createWindow(host:)` for Default, else nil.
+  func createWindow(host: any EngineWindowHosting, profile: EngineProfileID) -> EngineWindowID?
+  /// The engine can have profiles besides Default. While false the shell shows nothing about profiles (#611). True only
+  /// for an engine that deletes them too, and names the profile of every download (`DownloadItem.profile`): a running
+  /// one keeps its profile from being deleted (contract rule 41). Default answer: false.
+  var offersProfiles: Bool { get }
+  /// Deletes `profile` with its history, cookies, passwords and extensions. True once it is gone; false, and nothing
+  /// is deleted, for Default, while a window of it is open, and when the engine could not. Default answer: false.
+  func deleteProfile(_ profile: EngineProfileID) async -> Bool
+  /// The profile the window was created in; Default for an unknown window. Default answer: Default.
+  func profile(of window: EngineWindowID) -> EngineProfileID
+  /// One shell window can have an engine window of each profile: their hosts name the same `NSWindow`, and at most one
+  /// of them is in front and uses it. A new one is in front when no other is, else it starts at the back. This sends
+  /// the one in front back, then brings `window` forward. A no-op for an unknown window. Default: a no-op.
+  func bringToFront(_ window: EngineWindowID)
+  /// The window gives up the front. None is in front until the next `bringToFront` or the next new window; the same
+  /// when the one in front closes. A no-op for an unknown window. Default: a no-op.
+  func sendToBack(_ window: EngineWindowID)
+
+  // MARK: Closing and activation
+
   /// Closes the window: unload processing for its tabs first. Then `.tabClosed(reason: .windowClosing)` for each
   /// tab and `.windowClosed` (`.userClose`). If a tab holds and its close is cancelled, the window stays open: `.closeCancelled`
   /// for that tab and no `.windowClosed`.
@@ -372,7 +523,7 @@ public protocol EngineClient: AnyObject {
   /// adopts tabs or emits events. Nil for an unknown window, no active tab, or a live tab not mapped by this client.
   /// Batched engines override this query; `activeTab(in:)` and snapshots retain their event-consistent semantics.
   func latestActiveTab(in window: EngineWindowID) -> TabID?
-  /// Window events (`.windowOpened`, `.windowClosed`, `.extensionActionsChanged`), through the same FIFO as `observe`.
+  /// Window events (`EngineWindowEvent`), through the same FIFO as `observe`.
   func observeWindows(_ handler: @escaping @MainActor (EngineWindowEvent) -> Void) -> EngineObservation
   /// Per-window routing: only the events of tabs that were in `window` when the event was emitted, including their
   /// `.tabCreated` (engine-origin ones too) and `.tabClosed`. Events of window-less tabs reach only `observe`.

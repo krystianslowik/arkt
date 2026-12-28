@@ -45,6 +45,7 @@ final class CommandBarPanel: NSPanel {
   var isPresented = false {
     didSet {
       guard isPresented != oldValue else { return }
+      if !isPresented { tellClicksEnd() }
       alphaValue = isPresented ? 1 : 0
       ignoresMouseEvents = !isPresented
     }

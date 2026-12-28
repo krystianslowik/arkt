@@ -5,14 +5,16 @@ import Carbon.HIToolbox
 /// 2026-10-25) and turned on in Settings > Links. A Carbon hotkey needs no accessibility permission and reaches the
 /// app while another app, a full-screen one included, is frontmost; the menu item (KB-044) works either way.
 ///
-/// `state` is the last registration answer, so Settings can say "⌥⌘N is used by another app." A taken or failed
-/// registration leaves the setting on, as the menu item still works; turning the switch off and on tries again.
+/// `state` is the last registration answer, so Settings can say "⌥⌘N is used by another app." A taken
+/// combination leaves the setting on, as the menu item still works, and Arkt stays registered: macOS sends it the
+/// presses as soon as the other app lets go. The first one ends `taken`.
+/// Any other failure turns the setting off (`AppSettings.applyLittleArktHotKeyState`).
 @MainActor
 public final class LittleArktHotKeyMonitor {
   public enum State: Equatable, Sendable {
     case off
     case active
-    /// Another app holds the combination (`eventHotKeyExistsErr`).
+    /// Another app holds the combination for itself.
     case taken
     /// Any other Carbon status, kept for the log.
     case failed(OSStatus)
@@ -51,8 +53,14 @@ public final class LittleArktHotKeyMonitor {
       update(.off)
       return
     }
-    let status = registrar.register { [weak self] in self?.onPress?() }
-    update(Self.state(for: status))
+    let isHeld = registrar.isHeldByAnotherApp()      // before Arkt's own registration, which would answer the same
+    let status = registrar.register { [weak self] in self?.pressed() }
+    update(isHeld && status == noErr ? .taken : Self.state(for: status))
+  }
+
+  private func pressed() {
+    if state == .taken { update(.active) }           // the other app let go
+    onPress?()
   }
 
   static func state(for status: OSStatus) -> State {
@@ -71,6 +79,8 @@ public final class LittleArktHotKeyMonitor {
 /// What registers the combination; Carbon in the app, a fake in the tests.
 @MainActor
 protocol LittleArktHotKeyRegistering: AnyObject {
+  /// Asked while Arkt itself is not registered.
+  func isHeldByAnotherApp() -> Bool
   func register(action: @escaping @MainActor () -> Void) -> OSStatus
   func unregister()
 }
@@ -106,6 +116,19 @@ private final class CarbonLittleArktHotKey: LittleArktHotKeyRegistering {
     }
     hotKeyRef = reference
     return noErr
+  }
+
+  /// macOS names a held combination only to an app that asks for it exclusively, so this asks once and lets go at
+  /// once: Arkt's own registration takes the combination from nobody. An app that holds it without exclusivity
+  /// cannot be seen; both then get the press. Measured on macOS 27.3 with a second process, since CarbonEvents.h says
+  /// both this and the opposite.
+  func isHeldByAnotherApp() -> Bool {
+    var probe: EventHotKeyRef?
+    let status = RegisterEventHotKey(LittleArktHotKeyMonitor.keyCode, LittleArktHotKeyMonitor.modifiers,
+                                     EventHotKeyID(signature: LittleArktHotKeyMonitor.signature, id: 2),
+                                     GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &probe)
+    if let probe { UnregisterEventHotKey(probe) }
+    return status == OSStatus(eventHotKeyExistsErr)
   }
 
   func unregister() {

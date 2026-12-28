@@ -617,8 +617,9 @@ final class ExtensionShortcutsSettingsTests: XCTestCase {
       for state in ["", "-recording", "-conflict", "-worst-case"] {
         let engine = state == "-worst-case" ? worstCaseEngine() : designEngine()
         let (controller, _) = make(engine: engine, appearance: dark ? .darkAqua : .aqua)
-        controller.show(pane: .shortcuts)
         let window = try XCTUnwrap(controller.window)
+        window.stayUnderTheDesktop()
+        controller.show(pane: .shortcuts)
         if state == "-recording" { try recorder(read, in: controller).performClick(nil) }
         if state == "-conflict" {
           try recorder(read, in: controller).performClick(nil)

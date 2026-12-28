@@ -11,6 +11,9 @@ import Testing
 struct FakeEngineTabStateTests {
   init() { _ = NSApplication.shared }
 
+  /// Settings then shows none of its rows (#616, #628, #629).
+  @Test func engineSettingsAreNotAvailable() { #expect(FakeEngine().preferences == nil) }
+
   @Test func zoomFollowsPageZoomAndIsReportedOncePerChange() throws {
     let engine = FakeEngine()
     let tab = engine.createTab(url: nil, in: engine.createWindow(host: StubWindowHost()))

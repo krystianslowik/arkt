@@ -437,11 +437,8 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
     if headerDragOffset != 0 { setHeaderDragOffset(0) }
   }
 
-  /// This profile's Spaces, in sidebar order. The drag's slots are this list; `moveSpace` indexes the full order.
-  private var visibleSpaceOrder: [SpaceID] {
-    let profile = source.space(spaceID)?.profile
-    return source.spaceOrder.filter { source.space($0)?.profile == profile }
-  }
+  /// The Spaces the window shows, in sidebar order. The drag's slots are this list; `moveSpace` indexes the full order.
+  private var visibleSpaceOrder: [SpaceID] { source.spaceOrder.filter { source.space($0) != nil } }
 
   @objc private func editButtonPressed(_ sender: Any?) { beginRename() }
 

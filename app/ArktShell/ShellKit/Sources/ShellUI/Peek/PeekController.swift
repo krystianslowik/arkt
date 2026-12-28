@@ -72,8 +72,8 @@ public final class PeekController {
   var moveAccessibilityFocus: @MainActor (NSView) -> Void = { element in
     NSAccessibility.post(element: element, notification: .focusedUIElementChanged)
   }
-  private var observation: EngineObservation?
-  private var observedWindow: EngineWindowID?
+  /// Its engine windows, one per profile with an open or hidden Peek (#101).
+  private var observations: [EngineWindowID: EngineObservation] = [:]
   private var mouseMonitor: Any?
   /// The last left mouse down in the window: where a clicked link probably was.
   private var lastMouseDown: (point: CGPoint, time: TimeInterval)?
@@ -98,6 +98,11 @@ public final class PeekController {
     if let session { tabs.append((session.tab, sourceNode)) }
     return tabs
   }
+  /// The page the Peek `tab` belongs to, whether that Peek is open or hidden; nil when `tab` is no Peek.
+  func source(ofPeek tab: TabID) -> TabID? {
+    session?.tab == tab ? session?.source : hiddenPeeks.first { $0.value.tab == tab }?.key
+  }
+
   /// The cards that make room while the Peek moves into its pane (#563), each with its pane in its superview.
   private struct Room {
     var card: ContentCardView
@@ -139,8 +144,7 @@ public final class PeekController {
     if animator.isRunning { animator.jump(to: animator.currentScene) }
     if let mouseMonitor { NSEvent.removeMonitor(mouseMonitor) }
     mouseMonitor = nil
-    observation = nil
-    observedWindow = nil
+    observations = [:]
     overlay?.restoreKeyLoop()
     showSourceInAccessibility()
     hiddenPeeks.removeAll()                                     // their tabs close with the window
@@ -218,7 +222,8 @@ public final class PeekController {
       }
       teardown(closingTab: true, remember: true)
     }
-    let tab = shell.engine.createTab(url: url, in: shell.ensureEngineWindow())
+    guard let window = shell.ensureEngineWindow(in: shell.slot(ofTab: source)) else { return }
+    let tab = shell.engine.createTab(url: url, in: window)
     if !present(tab, url: url, from: source, motion: .open(at: point)) {
       shell.engine.closeTab(tab, mode: .skipUnloadHandlers)
     }
@@ -266,6 +271,7 @@ public final class PeekController {
     shell.beginPageChange()
     defer { shell.endPageChange() }
     if hiddenPeeks[source] != nil { closeHidden(of: source, withSource: false) }   // one Peek per source
+    shell.engine.dockedTools?.setDockingAllowed(false, in: tab)    // #996: a Peek's tools have their own window
     let overlay = makeOverlay()
     overlay.card.mount(page)
     let geometry = overlay.geometry ?? PeekLayout.compute(content: shell.rootView.card.frame)
@@ -506,6 +512,7 @@ public final class PeekController {
     guard let session, let toolbar = overlay?.card.toolbar else { return }
     let snapshot = shell.engine.snapshot(of: session.tab)
     toolbar.urlBar.url = snapshot?.url ?? session.url
+    toolbar.urlBar.mediaUse = snapshot?.mediaUse ?? []
     toolbar.setHistory(canGoBack: snapshot?.canGoBack ?? false, canGoForward: snapshot?.canGoForward ?? false)
   }
 
@@ -607,12 +614,14 @@ public final class PeekController {
     shell.beginPageChange()
     defer { shell.endPageChange() }
     if session != nil { teardown(closingTab: true, remember: true) }
-    if let copy = closed.parked, shell.engine.snapshot(of: copy) != nil,
+    let slot = shell.slot(ofTab: source)
+    if let copy = closed.parked, shell.engine.snapshot(of: copy) != nil, shell.slot(ofTab: copy) === slot,
        present(copy, url: closed.url, from: source, motion: .reopen(linkOffset: closed.linkOffset)) {
       return true
     }
     if let copy = closed.parked { shell.engine.closeTab(copy, mode: .skipUnloadHandlers) }
-    let tab = shell.engine.createTab(url: closed.url, in: shell.ensureEngineWindow())
+    guard let window = shell.ensureEngineWindow(in: slot) else { return false }
+    let tab = shell.engine.createTab(url: closed.url, in: window)
     guard present(tab, url: closed.url, from: source, motion: .reopen(linkOffset: closed.linkOffset)) else {
       shell.engine.closeTab(tab, mode: .skipUnloadHandlers)
       return false
@@ -621,7 +630,7 @@ public final class PeekController {
   }
 
   func hideRecoveryTab(_ tab: TabID) {
-    if session?.tab == tab { hide() }
+    if session?.tab == tab { makeWay() }
   }
 
   func removeRecoveryTab(_ tab: TabID) {
@@ -718,6 +727,17 @@ public final class PeekController {
     removeOverlay()
     if let current = shell.currentTab { shell.activateEngineTab(current) }
     shell.refreshAddress()
+  }
+
+  /// An open Peek of another source than `source` hides, or finishes its close. One on its way into a tab or a pane
+  /// goes on.
+  func makeWay(for source: TabID) {
+    if session?.source != source { makeWay() }
+  }
+
+  private func makeWay() {
+    guard let session, session.phase != .expanding else { return }
+    if session.phase == .closing { teardown(closingTab: true, remember: true) } else { hide() }
   }
 
   /// Brings back the hidden Peek of a shown tab, the current tab's first, with the open motion (a fade under Reduce
@@ -897,8 +917,12 @@ public final class PeekController {
     }
     let (url, title) = pageInfo(session)
     let sourceNode = shell.nodeByTab[session.source]
-    guard let space = sourceNode.flatMap({ shell.sidebar.spaceID(containing: $0) }) ?? shell.currentSpace
-      ?? shell.createSpace() else {
+    // From a Favorite: the user may have gone to a Space with another profile while the card moved (#101).
+    let ofItsProfile = shell.engineProfile(ofTab: session.tab).flatMap {
+      shell.sidebarController.space(for: $0.rawValue)
+    }
+    guard let space = sourceNode.flatMap({ shell.sidebar.spaceID(containing: $0) }) ?? ofItsProfile
+      ?? shell.currentSpace ?? shell.createSpace() else {
       teardown(closingTab: true)
       return
     }
@@ -931,6 +955,7 @@ public final class PeekController {
     shell.nodeByTab[tab] = node
     shell.sidebarController.markLoaded(node: node)
     if let snapshot = shell.engine.snapshot(of: tab) { shell.showAudio(of: snapshot, in: node) }   // #364
+    shell.saveTabHistory(of: node)                                                                   // #612
   }
 
   private func pageInfo(_ session: PeekSession) -> (URL, String) {
@@ -1034,17 +1059,19 @@ public final class PeekController {
 
   // MARK: - Engine events
 
-  /// Observes the engine window while a Peek is open or hidden.
+  /// Observes the engine window of the open Peek's source while a Peek is open or hidden. The ones the engine closed
+  /// go; the others may still have a hidden Peek.
   private func observe() {
-    guard let window = shell.engineWindow, observation == nil || observedWindow != window else { return }
-    observedWindow = window
-    observation = shell.engine.observe(window: window) { [weak self] event in self?.handle(event) }
+    guard let source = session?.source, let window = shell.slot(ofTab: source).window else { return }
+    let open = shell.engineWindows
+    observations = observations.filter { open.contains($0.key) }
+    guard observations[window] == nil else { return }
+    observations[window] = shell.engine.observe(window: window) { [weak self] event in self?.handle(event) }
   }
 
   private func dropObservationIfIdle() {
     guard session == nil, hiddenPeeks.isEmpty else { return }
-    observation = nil
-    observedWindow = nil
+    observations = [:]
   }
 
   private func handle(_ event: EngineEvent) {

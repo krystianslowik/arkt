@@ -286,6 +286,7 @@ struct TabStateTests {
     engine.resetZoom(tab)
     #expect(engine.sessionRecovery == nil)
     #expect(engine.siteSettings == nil)  // page info (#582): no panel without it
+    #expect(engine.boosts == nil)        // #645: no way to make a Boost without it
   }
 }
 

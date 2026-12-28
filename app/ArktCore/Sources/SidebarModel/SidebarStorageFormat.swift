@@ -298,7 +298,8 @@ extension Sidebar: Codable {
       forKey: .favorites)
   }
 
+  /// As they are written: the tabs in the model keep a user name and password in their address, the file has neither.
   private func trees(in location: Location) -> [NodeSnapshot] {
-    children(of: location).compactMap { snapshot(of: $0) }
+    children(of: location).compactMap { snapshot(of: $0)?.withoutUsersAndPasswords() }
   }
 }

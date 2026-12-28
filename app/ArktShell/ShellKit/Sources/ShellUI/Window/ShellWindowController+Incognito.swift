@@ -24,6 +24,7 @@ extension ShellWindowController {
   /// under the Peek must not change unseen. A tab the engine opens here (`engineDidCreateTab`) is one too (#559).
   private func keepVisitsOutOfTheSharedSidebar() {
     isPrivateWindow = true
+    if let engineWindow { engine.boosts?.exclude(engineWindow) }
     onBecomingPrivate?()
     commandBar.onOpen = { [weak self] url, target in self?.openPrivatelyFromCommandBar(url, target, isSearch: false) }
     commandBar.onSearch = { [weak self] url, target in self?.openPrivatelyFromCommandBar(url, target, isSearch: true) }
@@ -174,11 +175,13 @@ extension ShellWindowController {
   }
 
   /// Closes `tab`, one of this window's private pages, unless it is the last one. False when it is not closed here. A
-  /// page whose close is already held at its leave-site prompt is left to that prompt: true, and nothing is pushed.
+  /// page whose close is already held at its leave-site prompt is left to that prompt: true, and nothing is pushed. The
+  /// same for the last open page while the question about Incognito downloads is up.
   @discardableResult
   func closePrivatePage(_ tab: TabID) -> Bool {
     guard privateTabs.contains(tab), privateTabs.count > 1 else { return false }
     guard engine.snapshot(of: tab)?.isClosing != true else { return true }
+    guard incognitoClose?.allowsClose(of: self, page: tab) != false else { return true }                     // #557
     rememberPrivateClose(of: tab)                   // #746: Cmd-Shift-T brings it back in this window
     engine.closeTab(tab)
     return true
@@ -205,17 +208,17 @@ extension ShellWindowController {
       guard let snapshot = engine.snapshot(of: tab) else { return nil }
       return PrivatePageRowContent(tab: tab, title: snapshot.title, url: snapshot.url, favicon: snapshot.faviconData,
                                    isShown: tab == currentTab,
-                                   audio: TabAudio(isAudible: snapshot.isAudible, isMuted: snapshot.isMuted))
+                                   audio: TabAudio(isAudible: snapshot.isAudible, isMuted: snapshot.isMuted),
+                                   mediaUse: snapshot.mediaUse)
     }
     sidebarController.view.privatePages.setPages(rows)
     privatePageURLs = rows.reduce(into: [:]) { urls, row in urls[row.tab] = row.url }    // #746
   }
 
-  /// The page Close Oldest would close now: the earliest-opened page that is neither shown nor playing sound.
+  /// The page Close Oldest would close now: the earliest-opened page that is neither shown nor playing sound, and has
+  /// no open Developer Tools (#996).
   var privatePageToCloseOldest: TabID? {
-    privatePageOrder.oldestClosable(shown: currentTab) { [engine] in
-      engine.snapshot(of: $0).map(PrivatePageOrder.isPlaying) ?? false
-    }
+    privatePageOrder.oldestClosable(shown: currentTab, isSpared: { self.playsMedia($0) || self.hasOpenTools($0) })
   }
 
   /// The toast for a page refused at the cap, with Close Oldest while a page can be closed. Close Oldest picks again
@@ -238,7 +241,7 @@ extension ShellWindowController {
   /// Forward state follow the shown page; an engine activation shows its page. When the engine closes the shown page
   /// (a script, an extension), the page shown before it comes back, over the engine's own pick; with none left the
   /// window is empty, and the next visit makes a new one.
-  func handlePrivateTabEvent(_ event: EngineEvent) -> Bool {
+  func handlePrivateTabEvent(_ event: EngineEvent, in slot: EngineWindowSlot) -> Bool {
     let tab = event.tabID
     guard privateTabs.contains(tab) else { return false }
     switch event {
@@ -248,7 +251,7 @@ extension ShellWindowController {
     case .titleChanged, .faviconChanged, .audibleChanged, .mutedChanged:
       refreshPrivatePages()
     case .activeTabChanged:
-      engineDidActivate(tab) { showPrivatePage(tab) }
+      engineDidActivate(tab, in: slot) { showPrivatePage(tab) }
     case .tabClosed(_, let reason):
       privateTabClosed(tab, reason: reason)
     case .closeCancelled:

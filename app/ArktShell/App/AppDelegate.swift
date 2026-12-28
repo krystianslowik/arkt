@@ -16,6 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// normal launch.
   private var smokeController: ShellWindowController?
   #endif
+  #if DEBUG
+  /// UI tests only (#580): tells a killed run from a clean quit, as the Chromium engine does.
+  private var sessionRecovery: FakeSessionRecovery?
+  #endif
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     #if DEBUG
@@ -47,7 +51,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     #endif
     Task { [composition] in
       do {
-        try await composition.start(engine: FakeEngine())        // FakeEngine: composition root only
+        let engine = FakeEngine()                                // FakeEngine: composition root only
+        #if DEBUG
+        if AppEnvironment.isUITest, AppEnvironment.smokePhase == nil {
+          let folder = try await AppEnvironment.databaseLocation().directory
+          sessionRecovery = FakeSessionRecovery(marker: folder.appendingPathComponent("SessionIsRunning"))
+          engine.sessionRecovery = sessionRecovery
+        }
+        #endif
+        try await composition.start(engine: engine)
       } catch {
         composition.quit(.user)                                  // Quit in the launch-failure alert
       }
@@ -129,6 +141,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     return .terminateLater
   }
+
+  #if DEBUG
+  func applicationWillTerminate(_ notification: Notification) { sessionRecovery?.endSession() }
+  #endif
 
   /// A link or file another app opened with Arkt (it can be the default browser, onboarding section 6.4).
   func application(_ application: NSApplication, open urls: [URL]) {

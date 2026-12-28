@@ -174,6 +174,39 @@ read, not watched.
 - The Keychain line shows again during a Retry's progress, inside the password group, as the spec says for the pre-prompt line.
 - "Waiting for macOS" is inferred: from the user's answer until the coordinator's first progress event, because the coordinator reports no event for the Keychain prompt.
 
+## Other browsers (#654)
+
+The same sheet and the same step of the first run, with a list on top. Not picked by the maintainer yet.
+
+- **From**: a native menu under the subtitle. Browsers that were found come first, each profile on its own
+  ("Google Chrome, Work"; the profile is named only where there are several), then the browser with Spaces,
+  "Safari...", a separator and "Bookmarks file...". It starts at the default browser. It is gone once the import runs.
+- **What comes over**: bookmarks and the last 90 days of history. One group, "What to import", two rows. "Counting..."
+  while the files are read; Import need not wait. No passwords and no cookies.
+- **A row that can't be read** says why in place of its count: "Couldn't be read. Quit Google Chrome and try again."
+  with Try Again, "macOS didn't let Arkt read this.", or "Encrypted by the browser. Export them there, then pick
+  Bookmarks file in the list." The other row still comes over. "Some couldn't be read." stays in the result.
+- **Safari** asks for the file that Safari exports: three steps, an area to drop it, Choose File..., and "The file is
+  not encrypted. Delete it when the import is done." A wrong file says so and the step stays. The list stays too, so
+  there is no Back. Several Safari profiles are one History row, "From 2 profiles".
+- **First run**: the Import step names the browser it found ("From Google Chrome. It stays as it is.") and shows no
+  numbers: history and bookmarks are read only after the click on Import, which opens the consent with the list. With
+  `BrowserDataSources.countsBeforeImport` on, they are read before it and the step shows bookmarks in the large number
+  and pages under it. Without numbers the mark stands in their place, with the spacing of the default browser step. The
+  consent and Safari's step stand in the middle of the window when they are short. The count of
+  Spaces and tabs stays as it was. The step is skipped, as before, when no browser with readable files is on the Mac.
+- **When Arkt becomes active**, the first page only looks whether a browser's folder is there. Profile names are read
+  when the first run starts and when the sheet opens.
+- **Left out**: visits and bookmark dates more than a day in the future, and a Safari export of more than 512 MB.
+- **Name**: the list is the one place that names the browser with Spaces (`BrowserDataSources.sidebarBrowser`).
+- **Bookmarks** have no folder in the sidebar; they are found through the command bar (#639). Until that works, they
+  are not offered (`BrowserDataSources.offersBookmarks`): the sheet has the History row alone, "Bookmarks file..." is
+  not in the list, Safari's steps name only History, and the first run, where it counts, shows the pages as the large
+  number.
+
+Screens, light and dark, with invented counts: `ARKT_IMPORT_SHOTS_DIR=<folder> swift test --filter
+BrowserDataImportScreenshotTests`. The app shows each browser's own icon in the list.
+
 ## Open questions (answered above)
 
 1. **Direction**: A or B (the one open choice).

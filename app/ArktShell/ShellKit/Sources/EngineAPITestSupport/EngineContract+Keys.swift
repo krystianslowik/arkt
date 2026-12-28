@@ -10,6 +10,7 @@ extension EngineContract {
     var used: [TabID?] = [], unused: [TabID?] = []
     var window: NSWindow { stub.window }
     var cardView: NSView { stub.cardView }
+    let isPrivate = false
     var forward: EngineCommandForwarding?
     var onCloseRequested: (@MainActor () -> Void)?
     func claim(_ command: EngineCommand) -> CommandClaim? { nil }

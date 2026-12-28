@@ -97,6 +97,7 @@ final class LaunchTests: ArktUITestCase {
     let rows = app.outlineRows
     waitForOutlineRows("current Space page has rows") { rows.count > 0 }
     XCTAssertTrue(Waits.until("fixture page requested from loopback server", { !server.requestedPaths.isEmpty }))
+    Waits.stays("fixture pages only") { server.requestedPaths.allSatisfy(ArcFixture.fixturePaths.contains) }
     let unexpected = server.requestedPaths.filter { !ArcFixture.fixturePaths.contains($0) }
     XCTAssertEqual(unexpected, [], "server saw non-fixture paths: \(unexpected)")
 

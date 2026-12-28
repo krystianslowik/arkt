@@ -56,7 +56,7 @@ final class ControlsScreenshotTests: XCTestCase {
   func testSettingsShots() throws {
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     for dark in [false, true] {
-      for pane in SettingsPane.allCases {
+      for pane in SettingsPane.offered(sites: false) {
         let menu = MainMenu.make(commands: AppCommands()).menu
         let editor = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
         ShortcutCatalog.bind(model: editor, to: menu)

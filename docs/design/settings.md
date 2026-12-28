@@ -53,14 +53,14 @@ engine bridge), **out** (deliberately not offered; see section 9).
 | General | Open a Peek window when clicking on links with Shift held | toggle | `disableShiftClickToOpenLinksInModal` (inverted) | on | **exists** (#348) | BH-145 |
 | General | Open Little Arkt when clicking on links with ⌥⌘ held (also a sidebar tab) | toggle | `optionCommandClickLittleArcEntryPointEnabled` | on | **exists** (#356) | BH-132, GS-028 |
 | General | Update Arkt automatically | toggle, disabled until the release work (decision 6) | `shouldAutomaticallyUpdate` | off | planned (#128 release) | BH-213 |
-| Spaces | Profile per Space | popup per Space row, with two profiles or more | model (Space -> profile) | Default | planned (#611, hidden until #101; design in `design/profiles`) | BH-034 |
+| Spaces | Profile per Space | popup per Space row, with two profiles or more | model (Space -> profile) | Default | **exists** (#611; hidden while the engine offers one profile; design in `design/profiles`) | BH-034 |
 | Spaces | Space name, icon, theme | not here: edited in the sidebar header | model | n/a | exists (#287) | BH-038 |
 | Spaces | Archive Today tabs after | popup: 1 hour, 6 hours, 12 hours, 24 hours, 7 days, 30 days, Never | `autoArchiveTimeThresholdsPerProfile` | 12 hours | **exists** (#448; edits the Default profile. With two profiles or more it moves into each profile, `design/profiles`) | BH-080, BH-081, BH-083 |
 | Spaces | Archive Little Arkt windows after | popup, same options | `autoArchiveLittleArcTimeThreshold` | 6 hours | **exists** (#448; archiving Little Arkt windows is #355) | BH-137 |
-| Spaces | Profiles list, New Profile | rows that open in place, add row | profiles | Default | planned (#611, hidden until #101; design in `design/profiles`) | BH-034, BH-178, BH-179 |
+| Spaces | Profiles list, New Profile | rows that open in place, add row | profiles | Default | **exists** (#611; hidden while the engine offers one profile; design in `design/profiles`) | BH-034, BH-178, BH-179 |
 | Spaces | Links from other apps open in | popup: Current Space / Little Arkt | `openExternalLinksInLittleBrowserEnabled` | Little Arkt | planned (#28) | BH-129, BH-156 |
 | Spaces | Link routes ("contains" / "is") | rows, Edit, Add Route... | routes | none | planned | BH-155 |
-| Appearance | Websites use | segmented: Light / Dark / Automatic | `appearance` | Automatic | engine, planned | BH-204 |
+| Appearance | Websites use | segmented: Light / Dark / Automatic | `websiteColorScheme` | Automatic | built in the shell (#628), hidden until the engine can apply it | BH-204 |
 | Appearance | Show Toolbar | toggle (also Cmd-Shift-D) | `topBarURLEnabled` | off | **exists** (`ToolbarSetting.isVisible`) | BH-032, KB-018 |
 | Appearance | Show the full URL | toggle, disabled while the Toolbar is off | `toolbarShowFullURLsEnabledPreference` | on | **exists** (`ToolbarSetting.showsFullURL`) | BH-032 |
 | Appearance | Count Favorites in Command-1 to Command-8 | toggle | `excludeFavoritesInSwitchToNthTab` (inverted) | on | planned | BH-014 |
@@ -75,20 +75,22 @@ engine bridge), **out** (deliberately not offered; see section 9).
 | Shortcuts | Extension Shortcuts: one group per extension, record, clear, In Arkt or All Apps | recorder or Set Shortcut pill, scope pop-up per command | Chromium `CommandService` (engine) | the extension's suggestion | **exists** (#597; suspension while recording: engine side #954) | BH-202 |
 | Extensions | Installed list: enable, pin, details (Options..., Keyboard Shortcuts..., Remove...) | toggle, pin button, row click | Chromium extension prefs | n/a | **exists** (#600; engine side #964) | 2.x extensions |
 | Extensions | Developer mode, Load Unpacked... while it is on | toggle, add row | Chromium `extensions.ui.developer_mode` | off | **exists** (#600; engine side #964) | none |
-| Privacy | Block third-party cookies | toggle | Chromium cookie controls | on | engine, planned | none (Chromium) |
+| Privacy | Block third-party cookies | toggle | Chromium cookie controls (the engine keeps the value and the default), for every profile | on | built in the shell (#616), hidden until the engine offers it | none (Chromium) |
 | Privacy | Block cookie banners | toggle | not identified in Arc | off | planned | BH-212 |
-| Privacy | Safe Browsing | popup: Enhanced / Standard / No protection | Chromium `safebrowsing.*` | Standard protection | engine, planned | none (Chromium) |
-| Privacy | Site permissions (Location, Camera, Microphone, Notifications, Pop-ups and redirects) | popup Ask / Allow / Block, disclosure to the site list | Chromium content settings | Ask (Pop-ups: Block) | engine, planned | none (Chromium) |
-| Privacy | Clear browsing data | button "Clear..." (opens a sheet: time range + kinds) | Chromium browsing data remover | n/a | engine, planned | none |
+| Privacy | Safe Browsing | popup: Enhanced / Standard / No protection, only the levels that work in the build | Chromium `safebrowsing.*` (kept by the engine), for every profile | Standard protection | built in the shell (#616), hidden until the engine offers it; whether a public build may carry the key it needs is open (pages brief, section 4.2) | none (Chromium) |
+| Privacy | Clear browsing data | button "Clear..." (opens a sheet: time range + kinds) | Chromium browsing data remover | n/a | shell side built (#637), hidden until the engine can clear | none |
 | Privacy | Send crash reports | toggle (Crash reports section) | `crashReportsEnabled` | off | built (#129); engine crashes follow in #447 | section 5 of the design plan |
 | Privacy | Send a crash report | pill "Send Crash Report", enabled while the switch is on and a report is kept; opens a prefilled GitHub issue in the browser | local reports in `<data folder>/CrashReports` | n/a | built (#129) | section 5 of the design plan |
+| Sites | When a site has no setting of its own: Location, Camera, Microphone, Notifications, Pop-ups and redirects | popup Ask / Block, Pop-ups: Allow / Block; an Allow stored elsewhere is shown, but not offered | Chromium default content settings (kept by the engine), for every profile | Ask (Pop-ups: Block) | built in the shell (#629), hidden until the engine offers them | none (Chromium) |
+| Sites | Sites with their own settings: permission filter, search, a row per site that opens in place | popup Allow / Ask / Block per permission the site has a setting for, a switch for Auto Picture in Picture | Chromium content settings | n/a | built in the shell (#629), shown once the engine can change a site that is not open in a tab | none (Chromium) |
+| Sites | Reset Site..., in an open site | small neutral button, asks first | the site's permissions and its Auto Picture in Picture | n/a | as above | none |
 | Advanced | Save downloads to | popup with folder, Other... | `arc.folder` / Chromium `download.default_directory` | Downloads | engine, planned (#132) | BH-182 |
 | Advanced | Ask where to save each file | toggle | `arc.promptForDownload` / `download.prompt_for_download` | off | engine, planned (#132) | BH-182 |
 | Advanced | Open Picture in Picture when you leave a video tab | toggle | `autoPipGloballyDisabled` (inverted) | on | planned | BH-183, BH-185 |
 | Advanced | Drag the window from the top of web pages | toggle | `contentWindowDraggingEnabled` | on | planned | BH-168 |
 | Advanced | Import browser data | neutral pill "Import..." (same action as File > Import Browser Data...) | none | n/a | **exists** (E4c) | import |
 | Advanced | Arkt's data folder | button "Show in Finder" (same action as the recovery toast's Show Files) | none | n/a | **exists** (action) | decision 4 |
-| Advanced | Reset all settings | red text link "Reset...", confirmation sheet | all keys above (not window state or the one-time crash ask); engine-backed rows join through the bridge (#616) | n/a | **exists** (#617) | none |
+| Advanced | Reset all settings | red text link "Reset...", confirmation sheet | all keys above (not window state or the one-time crash ask); for the rows the engine keeps, the user's choice is forgotten (#616, #629). What one site may do stays | n/a | **exists** (#617) | none |
 
 Not shown as settings (state, not preference, as section 4 of the spec says): `hasHiddenSidebarWithGesture`, upsell
 counters, `LastPiPPosition`, window sizes, collapsed sections, per-host Developer Mode (Ctrl-D, BH-208), per-host PiP
@@ -99,7 +101,8 @@ and translate exceptions (they live in the page's site controls).
 - **Open**: Arkt > Settings... (Cmd-,, KB-066) opens the window, or brings it forward when it is open. The menu item
   is enabled once the window exists in code; it stays Arkt's (decision 9 keeps Chromium's settings page off Cmd-,).
 - **One window**, not a sheet, not per browser window. Title is the pane name ("General", "Spaces and Profiles",
-  "Appearance", "Shortcuts", "Extensions", "Privacy and Security", "Advanced"); the tab labels are the short names.
+  "Appearance", "Shortcuts", "Extensions", "Privacy and Security", "Sites", "Advanced"); the tab labels are the
+  short names.
 - **Remembers** the last pane (`settingsLastPane`) and its frame origin (`NSWindow.setFrameAutosaveName("Settings")`).
   First open: General, centered on the screen of the key browser window.
 - **Close**: the close button and Cmd-W close it. Arkt's File menu maps Cmd-W to Archive Tab; while Settings is
@@ -109,8 +112,30 @@ and translate exceptions (they live in the page's site controls).
   the field is empty; inside a shortcut recorder
   Escape cancels the recording and leaves the window open. PARITY(NEEDS-RUNTIME-CHECK): Arc has
   `escKeyClosesSettingsEnabled` as a feature flag, its default is unknown.
-- **Pane keys**: Cmd-1 to Cmd-7 select panes. KB-020 gives Cmd-1 to Cmd-8 to Go to Sidebar Item; those menu items
-  must validate false while Settings is key (the Cmd-W pattern), so the keys reach the Settings window (decision 1).
+- **Pane keys**: Cmd-1 to Cmd-7 select panes, and Cmd-8 once Sites shows: Sites is then Cmd-7 and Advanced Cmd-8.
+  KB-020 gives Cmd-1 to Cmd-8 to Go to Sidebar Item; those menu items must validate false while Settings is key (the
+  Cmd-W pattern), so the keys reach the Settings window (decision 1).
+- **Sites** (#133, #629): the place is a proposal (`design/site-settings`, direction A). It has two parts, and
+  each shows once the engine offers it: what a site gets when it has no setting of its own, and below it the list of
+  sites that have one, once the engine can change a site without a tab. The pane is left out while it has neither. The
+  list's filter by permission stands in for the arrows that #629 wanted on the default rows.
+  With it the bar has eight items, 78 wide instead of 84. A permission put back to its default stays in the open site
+  until the site closes, so the choice can be taken back. *Reset Site...* is the site panel's action (#651) with the
+  same name and the same question. It promises only what is shown: cookies, site data and settings for the whole
+  domain stay. Focus
+  starts on Cancel, and Return resets nothing. There is no button for all sites at once.
+  A site is a scheme, a host and a port. The port always shows, the scheme when it is not https or when two sites
+  share a host. A reset that leaves the site on the list, because a setting for the whole domain or a policy still
+  applies, says so beside the button instead of claiming a reset.
+  A name too long for its line follows the shell's rule for site names (`SiteText`), in the row and in the question: the
+  domain stays whole. Here the scheme stays too ("http://...tram.example:8443").
+  A permission that Chromium blocks for a week, because its question was left unanswered too often, is nobody's choice:
+  the pop-up says "Paused" with no choice marked, "Blocked for a week after several unanswered questions" stands below,
+  and any choice ends it, Block too. The site panel says the same.
+  What a site keeps without a permission of its own in the list (local network access, a chosen USB device) shows as
+  "Other permissions"; Reset Site removes it. The open site ends with "Open pages may need a reload."; there is no
+  reload bar in the tabs. Known gap: access to files and folders that a site keeps is not listed, and Reset Site does
+  not remove it.
 - **Changes apply at once**; there is no Save or Cancel. Every value is observed by every window (the
   `ToolbarSetting` pattern: one shared store, weak observers).
 - **Deep links**: other surfaces open a pane directly: the "Edit the shortcut" toast (BH-195) opens Shortcuts
@@ -138,8 +163,10 @@ Default browser: "Make Default" calls `NSWorkspace.setDefaultApplication(at:toOp
 then shows its own confirmation, which Arkt does not draw. The row updates when the app becomes active again
 (`NSApplication.didBecomeActiveNotification`), not on a timer.
 
-Clear browsing data and Reset all settings open a sheet on the Settings window, built from the shared dialog sheet
-in `docs/design/alerts-sheets-toasts.md` (destructive button: "Clear Data" / "Reset Settings").
+Reset all settings opens the shared dialog sheet of `docs/design/alerts-sheets-toasts.md` on the Settings window
+(destructive button: "Reset Settings"). Clear browsing data opens a sheet of its own
+(`design/clear-browsing-data/README.md`; destructive button: "Clear Data"). Its row, in the group "Data", shows only
+while the engine can clear (`EngineClient.dataClearing`); until then the pane's last line says it is coming.
 
 ## 4. Layout spec (pt)
 
@@ -159,7 +186,7 @@ in `docs/design/alerts-sheets-toasts.md` (destructive button: "Clear Data" / "Re
 | Section gap | 18 | |
 | Group | recessed field: radius 10, padding 4, `SettingsTokens.groupField`, no edge | ArchiveTokens.listField |
 | Row | min height 36, radius 9, padding 6 / 8 / 6 / 10, 2 between rows, gap 12; label 13 medium `primaryText`; caption 12 `secondaryText`, 1 below; hover `sidebarItemBackground`; no separators | SidebarMetrics, adapted |
-| Leading glyph | 20 x 20: Space theme swatch (radius 6, the theme's gradient), profile monogram (radius 5), extension icon; the app icon 32 on the default-browser row; 12 to the label | |
+| Leading glyph | 20 x 20: Space theme swatch (radius 6, the theme's gradient), extension icon; 24 x 24 once the engine offers profiles: swatch and profile monogram (radius 6); the app icon 32 on the default-browser row; 12 to the label | |
 | Add row | 34 high, 14 leading, plus glyph 12 pt and label 13 in `sidebarForeground`, hover `primaryText` | the sidebar's New Tab row |
 | Note under a group | 12 `secondaryText`, 8 below, 10 leading, max 560 wide | |
 | Switch | 32 x 20, knob 16; off: fill `sidebarItemHovered`, white knob; on: fill `SettingsTokens.switchOn`, white knob (dark: porcelain fill, graphite knob) | new SettingsTokens.switchOn |
@@ -270,8 +297,10 @@ shadow becomes that edge in dark.
 - A `Settings` store in the app target generalizes `ToolbarSetting`: typed keys, `UserDefaults` (the
   `ARKT_DEFAULTS_SUITE` override keeps working), weak observers. `ToolbarSetting` becomes two keys of it without
   changing its defaults keys, so existing users keep their values.
-- Engine-backed rows go through a preferences bridge (plain values, like the extension list in Decision 10). Until it
-  exists those rows are shown disabled.
+- Engine-backed rows go through `EngineClient.preferences` (`EnginePreferences`, plain values). Each row shows only while
+  the engine offers its value; until then the pane's last line says it is coming. A row writes only when the user
+  changes it, so the engine's default is never stored as a choice, and then shows what the engine reads back. A value a
+  policy or an extension sets is dimmed, with the caption "Set by a policy or an extension".
 - Planned rows are shown disabled until their feature works (decision 4): label in `secondaryText`, control at 42 %
   opacity with `isEnabled = false`, caption ending "Not available yet.", VoiceOver reads the control as dimmed. The
   first build enables General (default browser, startup if

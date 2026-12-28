@@ -37,7 +37,9 @@ extension ShellWindowController {
   /// The highest a sheet's top may sit, in `window`'s coordinates; nil while neither a page nor the card is on screen.
   private func sheetTop(in window: NSWindow) -> CGFloat? {
     let pages: [(tab: TabID, top: CGFloat)] = isTopPaneEmpty ? [] : shownPages.compactMap { tab in
-      SheetPlacement.top(of: engine.contentView(for: tab), in: window).map { (tab, $0) }
+      // Beside docked tools (#996) the page starts below its strip: the whole page area counts instead.
+      SheetPlacement.top(of: card(showing: tab)?.pageAreaAnchor ?? engine.contentView(for: tab), in: window)
+        .map { (tab, $0) }
     }
     let highest = pages.map(\.top).max()
     let topPages = pages.filter { $0.top >= (highest ?? 0) - 0.5 }.map(\.tab)

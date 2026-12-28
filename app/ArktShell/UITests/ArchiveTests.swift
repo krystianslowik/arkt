@@ -81,6 +81,7 @@ final class ArchiveTests: ArktUITestCase {
     app.typeKey("w", modifierFlags: .command)
     let alpha = Shell.todayRow(app, label: FixtureServer.title(ofPage: "alpha"))
     XCTAssertTrue(waitForOutlineRows("alpha removed") { !alpha.exists })
+    Waits.stays("no empty state after the last tab") { !Shell.element(app, AXID.EmptyState.root).exists }
     XCTAssertTrue(shellWindow(of: app).exists)
     XCTAssertEqual(Shell.spaceDots(app).count, 1)
     XCTAssertFalse(Shell.element(app, AXID.EmptyState.root).exists)
@@ -141,7 +142,7 @@ final class ArchiveTests: ArktUITestCase {
     XCTAssertEqual(rowLabels(library), ["Manual tab"])
 
     search.typeText("zzz")
-    XCTAssertTrue(waitFor(emptyState(library, "No Results")))
+    XCTAssertTrue(waitFor(emptyState(library, "No results")))
     XCTAssertEqual(rowLabels(library), [])
 
     try foreground(app)
@@ -164,7 +165,8 @@ final class ArchiveTests: ArktUITestCase {
     try foreground(app)
     library.buttons[AXID.Dialog.cancel].click()
     XCTAssertTrue(waitUntilGone(confirm))
-    XCTAssertEqual(rowLabels(library).count, ArcFixture.expected.archive, "Cancel keeps every item")
+    Waits.stays("every archived item after Cancel") { self.rows(library).count == ArcFixture.expected.archive }
+    XCTAssertEqual(rows(library).count, ArcFixture.expected.archive, "Cancel keeps every item")
 
     try foreground(app)
     clear.click()
@@ -173,7 +175,7 @@ final class ArchiveTests: ArktUITestCase {
     confirm.click()
     let toast = library.descendants(matching: .any)[AXID.Toast.root]
     XCTAssertTrue(waitFor(toast, label: "The Archive has been cleared."))
-    XCTAssertTrue(waitFor(emptyState(library, "No Archived Tabs")))
+    XCTAssertTrue(waitFor(emptyState(library, "No archived tabs")))
     XCTAssertEqual(rowLabels(library), [])
   }
 
@@ -194,9 +196,13 @@ final class ArchiveTests: ArktUITestCase {
     XCTAssertTrue(waitFor(library.staticTexts[AXID.Archive.footer], value: text, line: line), line: line)
   }
 
-  private func rowLabels(_ library: XCUIElement) -> [String] {
+  private func rows(_ library: XCUIElement) -> XCUIElementQuery {
     library.tables[AXID.Archive.table].tableRows.matching(identifier: AXID.Archive.row)
-      .allElementsBoundByIndex.map(\.label)
+  }
+
+  /// One query for each row, so slow: `rows(_:).count` is enough for how many there are.
+  private func rowLabels(_ library: XCUIElement) -> [String] {
+    rows(library).allElementsBoundByIndex.map(\.label)
   }
 
   private func emptyState(_ library: XCUIElement, _ title: String) -> XCUIElement {

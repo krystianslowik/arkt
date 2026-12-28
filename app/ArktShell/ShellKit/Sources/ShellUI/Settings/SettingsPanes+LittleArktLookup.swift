@@ -13,23 +13,18 @@ extension SettingsWindowController {
     hotKey.setAccessibilityIdentifierWithCell(AXID.Settings.control("general", "littleArktHotKey"))
     littleArktHotKeySwitch = hotKey
     let row = SettingsRowView(label: LittleArktLookup.settingLabel,
-                              caption: Self.littleArktHotKeyCaption(taken: settings.littleArktHotKeyTaken),
+                              caption: settings.littleArktHotKeyNotice,
                               trailing: [hotKey])
     littleArktHotKeyRow = row
     return row
-  }
-
-  /// The caption under the switch, nil while the combination is free.
-  static func littleArktHotKeyCaption(taken: Bool) -> String? {
-    taken ? LittleArktLookup.conflictMessage : nil
   }
 
   /// Follows the store: the switch, then the conflict line. The pane's layout follows, so the row grows into place.
   func applyLittleArktHotKeyState() {
     littleArktHotKeySwitch?.setOn(settings.opensLittleArktWithHotKey, animated: true)
     guard let row = littleArktHotKeyRow,
-          row.captionText != (Self.littleArktHotKeyCaption(taken: settings.littleArktHotKeyTaken) ?? "") else { return }
-    row.setCaption(Self.littleArktHotKeyCaption(taken: settings.littleArktHotKeyTaken))
+          row.captionText != (settings.littleArktHotKeyNotice ?? "") else { return }
+    row.setCaption(settings.littleArktHotKeyNotice)
     layoutPane()
   }
 }
