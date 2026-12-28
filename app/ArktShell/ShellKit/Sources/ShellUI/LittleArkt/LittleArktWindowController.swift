@@ -670,6 +670,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     guard isOpen else { return }
     window.makeKeyAndOrderFront(nil)
     activateApp()
+    window.orderFrontRegardless()    // as in `ShellWindowSet.openNewWindow`
   }
 
   /// Close Little Arkt Windows: the same close as Cmd-W, so the page goes to the Archive and Cmd-Shift-T brings it
