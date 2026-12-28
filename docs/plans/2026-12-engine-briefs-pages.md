@@ -488,7 +488,8 @@ tab. The first share needs a person, because macOS asks for screen recording.
 ### 7.1a Player state and commands (BH-183, BH-184)
 
 The media tray and the Picture in Picture menu items need three things from each tab. `content::MediaSession` gives part of
-them. It does not know every player, so follow the players as well.
+them. It does not know every player, so follow the players as well. "Read in source" here means that nothing was tried on a
+running engine yet.
 
 - **Who has a session:** a player gets one only while it plays with sound in a page that is
   [not muted](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_controller.cc#273), or while the page has a video in Picture in
@@ -501,20 +502,25 @@ them. It does not know every player, so follow the players as well.
   paused for an inactive session. (read in source)
 - **Paused or gone:** `MediaStoppedPlaying` comes for a pause, at the end and when the player goes away. Its reason only
   tells the end of the stream from everything else. (read in source) For a muted page our code must find out which it was,
-  or a removed player leaves a "paused" row in the tray.
+  or a removed player leaves a "paused" row in the tray. After each stop, ask the page in an isolated world whether
+  something still plays or can go on.
 - **Which silent players count:** `MediaStartedPlaying` also comes for players without sound, so a looping background video
-  would give its page a row. Count a player that has sound (`has_audio`), or whose video is in Picture in Picture.
-  (suggestion) The comment on `MediaPlayerInfo` says `has_audio` can be false for a muted player. (read in source) Check it
-  first with a page that we muted ourselves.
+  would give its page a row. Count a player once it has had sound (`has_audio`). Muting the tab does not change that flag. It
+  [turns false](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/renderer/platform/media/web_media_player_impl.cc#1231) when the page mutes the player or
+  sets its volume to 0. (read in source) A silent video in Picture in Picture needs no rule of ours: the session keeps
+  its player, also in a muted tab. (read in source)
 - **Commands:** play and pause. `Resume` and [`Suspend`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#739) of the session
   with `SuspendType::kUI` go to the page's own play or pause handler if it has one, otherwise to the players. `Suspend` does
   nothing without an active session. (read in source) So a muted page needs another way to pause. Chromium's session pauses
-  a player through `RequestPause` of the player's own interface, inside `content/`. (read in source) Reaching it probably
-  needs a small patch. (assumption)
+  a player through `RequestPause` of the player's own interface, inside `content/`. (read in source) No patch is
+  needed for players in the document: the script in the isolated world can pause them. It does not reach
+  `new Audio()` outside the document or players in closed shadow roots. (read in source)
 - **Picture in Picture:** "active" is `picture_in_picture_state` of the session's info, which also counts a document in
   Picture in Picture. "Available" needs [exactly one normal player](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#2116) in
-  the session, so a page with two videos reports unavailable. (read in source) The command comes from a menu, and the page
-  must see a user action. (assumption)
+  the session, so a page with two videos reports unavailable. (read in source) In a muted tab it is
+  therefore unavailable, unless the video is out already; rule 45 allows that. The command is
+  [`EnterPictureInPicture`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#1326) of the session. A page with its own
+  handler gets it as a user action. (read in source)
 - **Short sounds:** a player of [5 seconds or less](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/media/base/media_content_type.cc#12) is transient. A session with only such players is not
   controllable. (read in source) Leave them out of the tray, and give the contract driver `playVideo` one video with
   sound that is longer than 5 seconds.
