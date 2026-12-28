@@ -178,16 +178,16 @@ extension ShellWindowController {
     case .privatePage(let closed):
       return reopen(closed)
     case .batch(let batch):
-      // Newest close first, as single undos would run: the first one back can be the row to show. Nothing is
-      // activated on the way: only the row that held the current tab (closed last, so first back) is shown again, and
-      // only when its page was parked, so undoing an auto-archive pass loads no page.
+      // Newest close first, as single undos would run. Nothing is activated on the way: only the row that held the
+      // current tab is shown again, and only when the batch closed it and its page was parked. A Clear and an
+      // auto-archive pass leave the current tab, so the user stays where they are and no page loads.
       var reopened = false
       var shown: (node: NodeID, peek: ClosedPeek?)?
       let rows = Array(batch.nodes.reversed())
       for (closed, node) in zip(rows, restoredNodes(for: rows)) {
         guard let node = mapPages(of: closed, to: node) else { continue }
         reopened = true
-        if shown == nil, closed.node == batch.nodes.last?.node, !closed.parked.isEmpty {
+        if shown == nil, closed.node == batch.current, !closed.parked.isEmpty {
           shown = (node, closed.peek)
         } else if let parked = closed.peek?.parked {
           closeParked([parked])                       // a Peek comes back only over the row that is shown

@@ -59,10 +59,14 @@ public struct ClosedBatch: Equatable, Sendable {
   public var id: UUID
   /// In closing order.
   public var nodes: [ClosedNode]
+  /// The closed row that held the current tab when the batch began; the undo shows it again. Nil when the current tab
+  /// stayed, and the undo then leaves the user where they are.
+  public var current: NodeID?
 
-  public init(id: UUID, nodes: [ClosedNode]) {
+  public init(id: UUID, nodes: [ClosedNode], current: NodeID? = nil) {
     self.id = id
     self.nodes = nodes
+    self.current = current
   }
 }
 
@@ -243,9 +247,9 @@ public struct ReopenStack: Sendable {
 
   /// Folds the row closes pushed since the stack held `mark` items into one batch named `id`, so one pop brings them
   /// all back. Peeks pushed meanwhile stay on their own, below the batch. False (and nothing changes) when no row
-  /// closed.
+  /// closed. `holding`: the current tab's row and the rows it sat in when the batch began.
   @discardableResult
-  public mutating func collapse(since mark: Int, into id: UUID) -> Bool {
+  public mutating func collapse(since mark: Int, into id: UUID, holding current: [NodeID] = []) -> Bool {
     guard mark >= 0, mark <= items.count else { return false }
     let recent = items[mark...]
     let nodes = recent.compactMap { if case .node(let closed) = $0 { closed } else { nil } }
@@ -253,7 +257,8 @@ public struct ReopenStack: Sendable {
     let others = recent.filter { if case .node = $0 { false } else { true } }
     items.removeSubrange(mark...)
     items.append(contentsOf: others)
-    items.append(.batch(ClosedBatch(id: id, nodes: nodes)))
+    let shown = current.first { row in nodes.contains { $0.node == row } }
+    items.append(.batch(ClosedBatch(id: id, nodes: nodes, current: shown)))
     return true
   }
 
