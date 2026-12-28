@@ -508,10 +508,12 @@ public final class ShellWindowSet {
 
   /// New Window, from the menu bar or the Dock menu. The Dock menu opens over any app, so Arkt comes forward with it.
   public func openNewWindow() {
+    let opensFullScreen = opensFullScreen(from: primary?.window)
     let controller = openWindow(opensFirstTab: false)
     NSApp.comeForward()
-    // macOS can leave the window behind the app that was active before, although Arkt is active by now.
-    controller.window?.orderFrontRegardless()
+    // macOS can leave the window behind the app that was active before; this orders it in front whether Arkt is
+    // active yet or not. A window on its way into full screen gets a desktop of its own.
+    if !opensFullScreen { controller.window?.orderFrontRegardless() }
   }
 
   /// Dock reopen without an engine that asks for windows (FakeEngine; #241): the primary window comes back, or a new
