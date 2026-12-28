@@ -1,4 +1,5 @@
 import AppKit
+import EngineAPI
 
 /// The Boosts section of the Library window (#645, design/boosts/README.md, "In the Library"): every Boost in one list,
 /// by site, to turn off, to open its site or to delete. A search by site or by what a Boost changes; the footer says
