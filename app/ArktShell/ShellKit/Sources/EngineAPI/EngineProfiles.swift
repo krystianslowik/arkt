@@ -31,6 +31,14 @@ extension EngineClient {
     profile == .default ? browsingHistory : nil
   }
 
+  public func extensions(of profile: EngineProfileID) -> (any EngineExtensions)? {
+    profile == .default ? self as? any EngineExtensions : nil
+  }
+
+  public func siteSettings(of profile: EngineProfileID) -> (any EngineSiteSettings)? {
+    profile == .default ? siteSettings : nil
+  }
+
   public func canMoveTab(_ id: TabID, to window: EngineWindowID) -> Bool { true }
 
   public func bringToFront(_ window: EngineWindowID) {}

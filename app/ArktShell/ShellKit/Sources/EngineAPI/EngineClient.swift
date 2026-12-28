@@ -423,6 +423,16 @@ public protocol EngineClient: AnyObject {
   /// answer: nil for every profile but Default.
   func browsingHistory(of profile: EngineProfileID) -> (any EngineBrowsingHistory)?
 
+  // MARK: Extensions and site settings of a profile (#610)
+
+  /// The extensions of `profile` (contract rule 42): for Default the engine itself, when it has extensions; for another
+  /// profile one object of its own, the same each time while it is open. The engine keeps it. Nil while the profile is
+  /// not open: this never opens one. Default answer: nil for every profile but Default.
+  func extensions(of profile: EngineProfileID) -> (any EngineExtensions)?
+  /// The same for its permissions per site: for Default the object of `siteSettings`. A call that names a tab acts in
+  /// the profile of that tab, on every object. Default answer: nil for every profile but Default.
+  func siteSettings(of profile: EngineProfileID) -> (any EngineSiteSettings)?
+
   // MARK: Clearing browsing data (#637, EngineDataClearing.swift)
 
   /// Counts and clears browsing data; nil for an engine that cannot, so the shell offers no Clear browsing data.

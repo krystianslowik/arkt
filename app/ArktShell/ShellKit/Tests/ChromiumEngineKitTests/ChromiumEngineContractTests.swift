@@ -94,7 +94,8 @@ struct ChromiumEngineContractTests {
       == [.dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 101 }.map(\.check)
       == [.profileIsDeletedOnceItsWindowsAreClosed, .downloadNamesTheProfileOfItsPage,
-          .historyOfAProfileIsThereWhileItIsOpen, .visitIsListedOnlyInItsProfile])
+          .historyOfAProfileIsThereWhileItIsOpen, .visitIsListedOnlyInItsProfile,
+          .extensionsAreThoseOfTheirProfile, .sitePermissionsAreThoseOfTheirProfile])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 637 }.map(\.check)
       == [.clearingRemovesOnlyTheKindsAsked])
   }

@@ -82,6 +82,12 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Told of each client call that makes, places, shows or closes a window or a tab, before the engine acts on it. The
   /// test drivers are not client calls.
   public var onClientCall: (@MainActor (ClientCall) -> Void)?
+  /// What each profile keeps for itself (#610), the profile the calls act in (`inProfile`), the objects handed out for
+  /// profiles other than Default, and the profiles of their closed windows.
+  var profileData: [EngineProfileID: ProfileData] = [:]
+  var actingProfile = EngineProfileID.default
+  var profileObjects: [EngineProfileID: InMemoryProfile] = [:]
+  var closedWindowProfiles: [EngineWindowID: EngineProfileID] = [:]
   var actions: [EngineWindowID: [ExtensionAction]] = [:]
   /// Find sessions, the page selection and the hovered link of the tabs that have them (rules 22, 23).
   var finds: [TabID: FindSession] = [:]
@@ -103,18 +109,33 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public let crashedSession = InMemorySessionRecovery()
   /// Page info (#582, InMemoryEngine+PageInfo.swift): each origin's permission exceptions, the connections and site
   /// data tests set, and each `openSiteSettings` call.
-  var siteExceptions: [String: [SitePermissionKind: PermissionSetting]] = [:]
+  var siteExceptions: [String: [SitePermissionKind: PermissionSetting]] {
+    get { data.siteExceptions }
+    set { data.siteExceptions = newValue }
+  }
   /// Settings a policy or an extension decides, per origin (#781). They win over `siteExceptions`.
-  var managedPermissions: [String: [SitePermissionKind: PermissionSetting]] = [:]
+  var managedPermissions: [String: [SitePermissionKind: PermissionSetting]] {
+    get { data.managedPermissions }
+    set { data.managedPermissions = newValue }
+  }
   /// Permissions the engine blocks for a week (`pausePermission(_:forOrigin:)`).
-  var pausedPermissions: [String: Set<SitePermissionKind>] = [:]
+  var pausedPermissions: [String: Set<SitePermissionKind>] {
+    get { data.pausedPermissions }
+    set { data.pausedPermissions = newValue }
+  }
   /// Test hook: the browser's default for Auto Picture in Picture (#651); nil for an engine without that setting.
   public var defaultAutoPictureInPicture: Bool?
   /// Whether `media` is there (#117); false stands in for an engine without it.
   public var offersMedia = true
-  var autoPictureInPictureExceptions: [String: Bool] = [:]
+  var autoPictureInPictureExceptions: [String: Bool] {
+    get { data.autoPictureInPictureExceptions }
+    set { data.autoPictureInPictureExceptions = newValue }
+  }
   /// Sites with something that has no `SitePermissionKind` (`setOtherPermissions(forOrigin:)`).
-  var otherPermissionOrigins: Set<String> = []
+  var otherPermissionOrigins: Set<String> {
+    get { data.otherPermissionOrigins }
+    set { data.otherPermissionOrigins = newValue }
+  }
   var connectionOverrides: [TabID: (connection: PageConnection, certificate: CertificateSummary?)] = [:]
   var siteDataByOrigin: [String: SiteData?] = [:]
   /// Tabs whose page info changed a setting since their panel last closed: each gets the reload infobar on close.
@@ -199,39 +220,75 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public private(set) var ranExtensionActions: [(id: String, window: EngineWindowID, anchor: NSView)] = []
   /// Extension pins, commands and context commands (#591; `InMemoryEngine+Extensions.swift`). Pins are profile-wide:
   /// one order for every window, kept when windows close.
-  public internal(set) var pinnedExtensionIDs: [String] = []
+  public internal(set) var pinnedExtensionIDs: [String] {
+    get { data.pinnedExtensionIDs }
+    set { data.pinnedExtensionIDs = newValue }
+  }
   /// Extensions the engine has seen, through `setExtensionActions` or `installExtension`. Only these can be pinned; a
   /// driver action's `isPinned` seeds the pin the first time its extension is seen.
-  var knownExtensionIDs: Set<String> = []
-  public internal(set) var extensionCommands: [ExtensionCommand] = []
+  var knownExtensionIDs: Set<String> {
+    get { data.knownExtensionIDs }
+    set { data.knownExtensionIDs = newValue }
+  }
+  public internal(set) var extensionCommands: [ExtensionCommand] {
+    get { data.extensionCommands }
+    set { data.extensionCommands = newValue }
+  }
   /// Whether extension shortcuts are suspended (`setExtensionShortcutHandlingSuspended`, #597): the last value set.
   public internal(set) var isExtensionShortcutHandlingSuspended = false
   /// Global shortcuts another application or the system holds: `.global` with one of these is rejected.
   public var heldGlobalShortcuts: Set<ExtensionShortcut> = []
   /// Calls to `uninstallExtension`, in order, known ids or not (#720).
-  public internal(set) var uninstalledExtensions: [ExtensionUninstall] = []
+  public internal(set) var uninstalledExtensions: [ExtensionUninstall] {
+    get { data.uninstalledExtensions }
+    set { data.uninstalledExtensions = newValue }
+  }
   /// The installed list (#600; `InMemoryEngine+InstalledExtensions.swift`), in install order. `setInstalledExtensions`
   /// sets it; `installExtension`, `uninstallExtension`, `setExtensionEnabled` and `loadUnpackedExtension` change it.
-  public internal(set) var installedExtensions: [InstalledExtensionInfo] = []
-  public internal(set) var isExtensionDeveloperModeEnabled = false
+  public internal(set) var installedExtensions: [InstalledExtensionInfo] {
+    get { data.installedExtensions }
+    set { data.installedExtensions = newValue }
+  }
+  public internal(set) var isExtensionDeveloperModeEnabled: Bool {
+    get { data.isExtensionDeveloperModeEnabled }
+    set { data.isExtensionDeveloperModeEnabled = newValue }
+  }
   /// Extensions whose uninstall fails in the engine: the call is recorded, nothing changes (#600).
   public var failingUninstallIDs: Set<String> = []
   /// Unpacked extensions developer mode locked (`canDisable` false until it is on again), and the ones of those it
   /// turned off, which it turns back on (#600).
-  public internal(set) var developerModeLockedIDs: Set<String> = []
-  public internal(set) var developerModeDisabledIDs: Set<String> = []
+  public internal(set) var developerModeLockedIDs: Set<String> {
+    get { data.developerModeLockedIDs }
+    set { data.developerModeLockedIDs = newValue }
+  }
+  public internal(set) var developerModeDisabledIDs: Set<String> {
+    get { data.developerModeDisabledIDs }
+    set { data.developerModeDisabledIDs = newValue }
+  }
   /// The actions of turned-off extensions, by extension and window, restored when they are turned on again.
-  var turnedOffActions: [String: [EngineWindowID: [ExtensionAction]]] = [:]
+  var turnedOffActions: [String: [EngineWindowID: [ExtensionAction]]] {
+    get { data.turnedOffActions }
+    set { data.turnedOffActions = newValue }
+  }
   /// Their commands with the saved shortcuts, which the engine lists only for enabled extensions (#1033).
-  var turnedOffCommands: [String: [ExtensionCommand]] = [:]
+  var turnedOffCommands: [String: [ExtensionCommand]] {
+    get { data.turnedOffCommands }
+    set { data.turnedOffCommands = newValue }
+  }
   /// Extensions Chromium turned off for new permissions: turning one on answers `.needsPermissionApproval`.
   public var permissionApprovalIDs: Set<String> = []
   /// The reason the next unpacked loads fail with; nil: they load.
   public var unpackedLoadFailure: String?
   /// Folders passed to `loadUnpackedExtension(at:)` while developer mode was on, in order.
-  public internal(set) var loadedUnpackedFolders: [URL] = []
+  public internal(set) var loadedUnpackedFolders: [URL] {
+    get { data.loadedUnpackedFolders }
+    set { data.loadedUnpackedFolders = newValue }
+  }
   /// Extensions whose options page `openExtensionOptionsPage` opened, in order.
-  public internal(set) var openedOptionsPages: [String] = []
+  public internal(set) var openedOptionsPages: [String] {
+    get { data.openedOptionsPages }
+    set { data.openedOptionsPages = newValue }
+  }
   /// The extension's own action context items, by extension id (`setExtensionContextItems`, #915).
   var extensionContextItems: [String: [EngineMenuItem]] = [:]
   /// Context menu commands run through `performExtensionContextCommand`, in order.
@@ -753,7 +810,9 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
 
   // MARK: - Extensions
 
-  public func extensionActions(in window: EngineWindowID) -> [ExtensionAction] { inPinOrder(actions[window] ?? []) }
+  public func extensionActions(in window: EngineWindowID) -> [ExtensionAction] {
+    inProfile(profile(of: window)) { inPinOrder(actions[window] ?? []) }
+  }
 
   public func runExtensionAction(_ id: String, in window: EngineWindowID, anchor: NSView) {
     guard actions[window]?.contains(where: { $0.id == id }) == true else { return }
@@ -983,7 +1042,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Test driver: the window's extension actions changed.
   public func setExtensionActions(_ list: [ExtensionAction], in window: EngineWindowID) {
     guard windowIDs.contains(window) else { return }
-    seedPins(from: list)
+    inProfile(profile(of: window)) { seedPins(from: list) }
     actions[window] = list
     hub.emit(.extensionActionsChanged(window))
   }
@@ -1143,7 +1202,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     windowIDs.removeAll { $0 == id }
     activeTabs[id] = nil
     actions[id] = nil
-    windowProfiles[id] = nil
+    closedWindowProfiles[id] = windowProfiles.removeValue(forKey: id) ?? .default
     backWindows.remove(id)
     dataOwners[id] = nil
     if let host = hosts.removeValue(forKey: id) {

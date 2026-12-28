@@ -18,7 +18,7 @@ extension InMemoryEngine {
     installedExtensions[index].isEnabled = enabled
     moveActions(of: [extensionID], enabled: enabled)
     moveCommands(of: [extensionID], enabled: enabled)
-    hub.emit(EngineExtensionEvent.installedExtensionsChanged)
+    announce(.installedExtensionsChanged)
     return .applied
   }
 
@@ -57,7 +57,7 @@ extension InMemoryEngine {
     guard changed else { return }
     moveActions(of: turned, enabled: enabled)
     moveCommands(of: turned, enabled: enabled)
-    hub.emit(EngineExtensionEvent.installedExtensionsChanged)
+    announce(.installedExtensionsChanged)
   }
 
   /// Takes the extensions' actions out of every window (off) or puts the kept ones back (on), reporting
@@ -71,7 +71,7 @@ extension InMemoryEngine {
           if !touched.contains(window) { touched.append(window) }
         }
       } else {
-        for window in windowIDs {
+        for window in windowsOfActingProfile {
           let kept = actions[window]?.filter { $0.extensionID == id } ?? []
           guard !kept.isEmpty else { continue }
           actions[window]?.removeAll { $0.extensionID == id }
@@ -80,7 +80,7 @@ extension InMemoryEngine {
         }
       }
     }
-    for window in windowIDs where touched.contains(window) { hub.emit(.extensionActionsChanged(window)) }
+    for window in windowsOfActingProfile where touched.contains(window) { announceActions(in: window) }
   }
 
   /// Takes the extensions' commands out of the list (off) or puts them back as they were (on), as the engine lists only
@@ -97,14 +97,16 @@ extension InMemoryEngine {
         extensionCommands.removeAll { $0.id.extensionID == id }
       }
     }
-    if extensionCommands != before { hub.emit(EngineExtensionEvent.commandsChanged) }
+    if extensionCommands != before { announce(.commandsChanged) }
   }
 
   /// Answers at once, without a sleep: `.developerModeOff` while developer mode is off; `.failed` with
   /// `unpackedLoadFailure` when it is set; otherwise the folder is listed as an unpacked extension named after the
   /// folder (one entry per folder: loading it again reloads it), `.installedExtensionsChanged` is reported, then
   /// `.loaded`.
-  public func loadUnpackedExtension(at folder: URL) async -> UnpackedExtensionResult {
+  public func loadUnpackedExtension(at folder: URL) async -> UnpackedExtensionResult { loadUnpacked(at: folder) }
+
+  func loadUnpacked(at folder: URL) -> UnpackedExtensionResult {
     guard folder.isFileURL, folder.path.hasPrefix("/") else { return .failed(reason: Self.notAFolderReason) }
     guard isExtensionDeveloperModeEnabled else { return .developerModeOff }
     loadedUnpackedFolders.append(folder)
@@ -117,7 +119,7 @@ extension InMemoryEngine {
       installedExtensions.append(entry)
       knownExtensionIDs.insert(id)
     }
-    hub.emit(EngineExtensionEvent.installedExtensionsChanged)
+    announce(.installedExtensionsChanged)
     return .loaded(extensionID: id)
   }
 
@@ -136,7 +138,7 @@ extension InMemoryEngine {
   public func setInstalledExtensions(_ list: [InstalledExtensionInfo]) {
     installedExtensions = list
     knownExtensionIDs.formUnion(list.map(\.id))
-    hub.emit(EngineExtensionEvent.installedExtensionsChanged)
+    announce(.installedExtensionsChanged)
   }
 
   /// Lists an extension `installExtension` installed, unless it is listed already. Returns whether the list changed.
