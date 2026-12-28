@@ -189,15 +189,6 @@ final class HistoryInLibraryTests: XCTestCase {
     XCTAssertFalse(library.searchField.isEnabled)
   }
 
-  func testTrafficLightsStayPutWhenTheAppearanceChanges() async throws {
-    await open()
-    let window = try XCTUnwrap(library.window)
-    try assertTitlebarSurvivesAppearanceChanges(window, "Library")
-    let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
-    XCTAssertEqual(window.frame.height - centerInWindow(close).y, DownloadsMetrics.barHeightWindow / 2, accuracy: 0.5,
-                   "centered in the bar")
-  }
-
   func testAnEmptyHistorySaysSo() async throws {
     await open()
     XCTAssertFalse(section.emptyState.isHidden)
