@@ -189,11 +189,19 @@ Proposed; nothing of it shows with one profile, or while the engine offers only 
 
 ## Words
 
+The notes below say what Spaces and profiles are (picked 2026-12-28, with the onboarding step in
+[`docs/design/onboarding.md`](../../docs/design/onboarding.md) 6.3b). The app as drawn:
+[one profile](screens/notes-one-light.png) ([dark](screens/notes-one-dark.png)) and
+[New Profile](screens/notes-new-light.png) ([dark](screens/notes-new-dark.png)). The older screens beside them show
+the earlier sentences.
+
 | Place | Text |
 |---|---|
-| Note under Spaces | Pick the profile each Space uses. Its name, icon and theme are in its header in the sidebar. |
-| Same, one profile | Change a Space's name, icon and theme from its header in the sidebar. |
-| Note under Profiles | Each profile keeps its own Favorites, history, cookies, passwords and extensions. |
+| Note under Spaces | Spaces with the same profile share sign-ins. Change a Space's name, icon and theme from its header in the sidebar. |
+| Same, one profile | A Space is a set of tabs. Yours all use one profile. Change a Space's name, icon and theme from its header in the sidebar. |
+| Note under Profiles | A profile is who you are to websites: sign-ins, history, extensions and Favorites. |
+| Same, one profile | The same, then: One is enough, unless you have a second account. |
+| Under the name of a new profile | For a second account, such as work mail. It starts empty: no sign-ins, extensions or Favorites. |
 | Name taken | Another profile is called “Work”. |
 | Name empty | A profile needs a name. |
 | Move, one tab | **Move this tab to Personal?** Personal uses the Default profile. The page reloads there, with the Default profile's sign-ins and cookies. Text you typed in it is lost. Back and forward start again. Cancel, **Move** |

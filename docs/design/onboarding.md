@@ -99,7 +99,10 @@ flowchart TD
   E -->|Start fresh| T
   I -->|Start fresh / Escape| T
   D1 -->|Continue| T
-  T -->|Continue / Skip / Escape| B{Arkt already default?}
+  T -->|Continue / Skip / Escape| O{Engine offers profiles?}
+  O -->|yes| PR[Spaces and profiles]
+  O -->|no| B{Arkt already default?}
+  PR -->|Continue| B
   B -->|no| DB[Default browser]
   B -->|yes| X[Extensions]
   DB -->|Make default / Not now / Escape| X
@@ -118,11 +121,13 @@ flowchart TD
 | Import that adds no Space | Spaces of this import that are already in Arkt (a run that was quit after the import) count as imported. With none of those, Make it yours shows the version without an import: it makes a new Space, or edits the one this run already made. Any other Space that was already there keeps its name and theme |
 | Start fresh, or failed then Start fresh | Make it yours starts on Dune |
 | Arkt is already the default browser | Default browser is left out |
+| The engine does not offer profiles | Spaces and profiles is left out, and nothing about profiles shows |
 | Skip setup (footer, any step) or Escape on Welcome | Asks first (section 6.9). Confirm drops a theme preview. With no import: a fresh "Space 1" in Dune. After an import: no Space is added, except a fresh "Space 1" when there is none at all. During an import: no Space is added; the import finishes, then the browser opens on the first imported Space (or a fresh "Space 1" if it fails) |
 
-Every step has a secondary action (Start fresh, Skip, Not now, Skip tour); Escape runs it. An import in progress is
+Every step but Spaces and profiles has a secondary action (Start fresh, Skip, Not now, Skip tour); Escape runs it. An import in progress is
 the only thing Escape does not interrupt. Progress counts the steps after Welcome on the current branch: 6 with Arc
-on either path, 5 without, one fewer when Arkt is already the default browser. The tour is one step.
+on either path, 5 without, one fewer when Arkt is already the default browser, one more when the engine offers
+profiles. The tour is one step.
 
 ## 3. Type
 
@@ -291,6 +296,22 @@ Choosing a swatch or appearance repaints the preview at once, re-tints the field
 confirmed Skip setup also drops it. The Space is created (fresh) or updated (import) when the step is left.
 
 ![After an import](../../design/onboarding/screens/08-theme-after-import-light.png)
+
+### 6.3b Spaces and profiles
+
+Only when the engine offers profiles, right after Make it yours, in Help > Welcome to Arkt too.
+
+![Spaces and profiles](../../design/onboarding/screens/33-profiles-light.png)
+
+| | |
+|---|---|
+| Eyebrow | Spaces and profiles |
+| Picture | Three Space sidebars with example names, a bracket under Personal and Reading ("One profile: Default", "Same accounts, same Favorites") and one under Work ("Second profile: Work", "Only for a second account"). 760 x 332, scaled down as a whole when the window is short. A still drawing, above the title |
+| Title | Spaces hold tabs. / Profiles hold accounts. (two lines, one sentence each, no halo) |
+| Lede | Several Spaces can share one profile. Most people need only one. |
+| Buttons | **Continue** only; Escape does nothing |
+| Field | No shape: the background field only |
+| Motion | The step's ordinary reveal (M1, M2); a crossfade under Reduce Motion |
 
 ### 6.4 Default browser
 
@@ -535,6 +556,7 @@ Reading order: eyebrow, title, lede, controls, secondary, primary, then Back, pr
 | Element | Role | Label / value |
 |---|---|---|
 | Welcome and Done stage | image | "Arkt" |
+| Spaces and profiles picture | image | One sentence: "The Spaces Personal and Reading share one profile, Default, with the same accounts and Favorites, while the Space Work has a second profile, Work, only for a second account." Its words are not read one by one |
 | Count | static text | "37 pinned tabs"; while counting "Pinned tabs, counting"; after import "37 pinned tabs, imported" |
 | Space name | text field | "Name", placeholder read as "Space 1" |
 | Swatch | radio button | "Dune", "Mist"... "Imported" |
@@ -657,6 +679,7 @@ Rendered from the prototype with the project's Chromium build, headless, 1120 x 
 | 30 | Increase Contrast: Tip 1 | [light](../../design/onboarding/screens/30-increase-contrast-tour-1-light.png) | [dark](../../design/onboarding/screens/30-increase-contrast-tour-1-dark.png) |
 | 31 | Compact (1000 x 680): Make it yours | [light](../../design/onboarding/screens/31-compact-theme-light.png) | |
 | 32 | Compact (1000 x 680): Import | [light](../../design/onboarding/screens/32-compact-import-light.png) | |
+| 33 | Spaces and profiles (the app as drawn, not the prototype) | [light](../../design/onboarding/screens/33-profiles-light.png) | [dark](../../design/onboarding/screens/33-profiles-dark.png) |
 
 ## 17. Prototype
 

@@ -15,6 +15,12 @@ centred message over one particle field, Avenir Next at the website's scale and 
 
 ![Import, light](screens/03-import-light.png)
 
+> **Added on 2026-12-28:** a "Spaces and profiles" step after Make it yours, only when the engine offers profiles
+> (spec 6.3b). Of three directions (a picture, a picture to click, one sentence) the maintainer picked the picture, with
+> the third's sentences in Settings.
+
+![Spaces and profiles](screens/33-profiles-light.png)
+
 ## How it got here
 
 1. **Card wizard (rejected twice).** A centred card inside the browser window, system type at system sizes, small
