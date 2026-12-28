@@ -29,8 +29,9 @@ extension ShellWindowController {
     let copies = parkedTabs.filter { engineProfile(ofTab: $0) == profile }
     copies.forEach { reopenStack.forget(parked: $0) }
     closeParked(Array(copies))
-    if !isPrivateWindow, let window = slots[profile]?.window,
+    if !isPrivateWindow, let slot = slots[profile], let window = slot.window,
        !engine.tabIDs.contains(where: { engine.snapshot(of: $0)?.window == window }) {
+      slot.isClosingEmpty = true
       engine.closeWindow(window)
     }
   }

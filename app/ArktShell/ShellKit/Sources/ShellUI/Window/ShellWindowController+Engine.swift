@@ -80,13 +80,15 @@ extension ShellWindowController {
     case .exclusiveAccessChanged(_, let access):
       slot.exclusiveAccess = access                                 // #613, #626
       if slot === frontSlot { fullScreen.accessChanged(access) }
-    case .windowClosed(_, let reason):
+    case .windowClosed(_, let given):
       // Its tabs reported `.tabClosed` already (contract rule 11). A window whose last page moved to another window
       // (#300) or closed (#386) stays open without an engine window when the engine closed the emptied window
       // (`.lastTabClosed`); the next page it shows makes a new one. Every other close takes the window with it: the
       // user's (close button, Close Window), an extension's (`chrome.windows.remove`, #401) and quitting.
       // With an engine window of another profile left, only this one's pages are gone (#101).
-      let isLast = engineWindows.count <= 1
+      // One that this window closed because it was empty (#610) counts as emptied, not as the user's close.
+      let isLast = engineWindows.count <= 1, reason = slot.isClosingEmpty ? .lastTabClosed : given
+      if slot.isClosingEmpty { lifecycle.send(.lastPageLeft, in: slot.profile) }
       let effect = lifecycle.send(isLast ? .engineWindowClosed(reason) : .oneEngineWindowClosed(reason),
                                   in: slot.profile)
       slot.engineWindowClosed()

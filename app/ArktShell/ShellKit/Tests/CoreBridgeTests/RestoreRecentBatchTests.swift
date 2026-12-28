@@ -213,4 +213,41 @@ struct RestoreRecentBatchTests {
     #expect(world.coordinator.restoreRecent([ReturningRow(node: tab)], fallbackSpace: front).isEmpty)
     #expect(try world.coordinator.restore(entry, fallbackSpace: front)?.space == world.space)
   }
+
+  /// Another coordinator on the same store, as after a restart: it saw no Space go.
+  @Test func afterARestartTheRowsOfADeletedSpaceStillFindTheirProfile() async throws {
+    for engineHasProfiles in [true, false] {
+      let world = try World()
+      let profile = try world.source.mutate { try $0.addProfile(name: "Client") }
+      let old = world.source.mutate { $0.addSpace(title: "Old", profile: profile) }
+      let late = world.source.mutate { $0.addSpace(title: "Late", profile: profile) }
+      let before = try world.source.addTab(url: World.url, title: "Before", in: .today(old), at: nil)
+      let with = try world.source.addTab(url: World.url, title: "With", in: .today(old), at: nil)
+      world.coordinator.archive([before], reason: .manual)
+      world.coordinator.removeSpace(old)
+      await world.drain()
+      let next = ArchiveCoordinator(source: world.source, store: world.store, now: { Self.now })
+      next.keepsProfilesApart = { engineHasProfiles }
+      let expected = engineHasProfiles ? late : world.space
+      let first = try #require(await world.store.stored[before]), second = try #require(await world.store.stored[with])
+      #expect(try next.restore(first, fallbackSpace: world.space)?.space == expected)
+      #expect(next.restore([second], fallbackSpace: world.space).restored.map(\.space) == [expected])
+    }
+  }
+
+  /// A row from before profiles: the Space's as long as it was deleted in this run.
+  @Test func aRowWithoutAProfileHasTheOneOfItsSpaceUntilTheRestart() throws {
+    for restarts in [false, true] {
+      let world = try World()
+      let profile = try world.source.mutate { try $0.addProfile(name: "Client") }
+      let old = world.source.mutate { $0.addSpace(title: "Old", profile: profile) }
+      let late = world.source.mutate { $0.addSpace(title: "Late", profile: profile) }
+      let row = ArchivedItem(reason: .manual, archivedAt: Self.now, source: .space(old), section: .today,
+                             snapshot: NodeSnapshot(kind: .tab(TabItem(url: World.url, title: "A")), createdAt: Self.now))
+      world.coordinator.removeSpace(old)
+      let next = restarts ? ArchiveCoordinator(source: world.source, store: world.store) : world.coordinator
+      next.keepsProfilesApart = { true }
+      #expect(try next.restore(row, fallbackSpace: world.space)?.space == (restarts ? world.space : late))
+    }
+  }
 }

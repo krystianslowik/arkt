@@ -32,8 +32,9 @@ public struct ArchivedItem: Identifiable, Hashable, Sendable {
   public var source: ArchiveSource
   /// Nil when unknown (for example an entry imported from Arc); restore then uses its default rules.
   public var section: ArchivedSection?
-  /// The profile a Little Arkt page belonged to (#610). Nil for every other entry, and for a page that was archived
-  /// while Arkt had one profile: it is Default's. An entry of a deleted profile keeps the id; restored, it is Default's.
+  /// The profile a Little Arkt page belonged to, or the Space of a row had (#610): a restore needs it once that Space
+  /// is gone. Nil for every other entry, and for one from before profiles; such a Little Arkt page is Default's. An
+  /// entry of a deleted profile keeps the id; restored, it is Default's.
   public var profile: ProfileID?
   public var snapshot: NodeSnapshot
 

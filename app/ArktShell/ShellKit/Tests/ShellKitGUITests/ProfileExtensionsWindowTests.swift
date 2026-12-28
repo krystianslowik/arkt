@@ -272,7 +272,92 @@ final class ProfileExtensionsWindowTests: XCTestCase {
     XCTAssertEqual(f.engine.profileRequests, [])
   }
 
+  // MARK: Questions in several windows
+
+  func testTwoWindowsEachHaveTheirQuestion() throws {
+    let f = try make()
+    let old = try f.source.mutate { try $0.addProfile(name: "Old") }
+    f.engine.openProfiles.insert(EngineProfileID(old))
+    let mover = f.set.profileMover
+    let one = f.set.openWindow(opensFirstTab: false), two = f.set.openWindow(opensFirstTab: false)
+    var ends: [String] = []
+    func ask(_ space: SpaceID, _ profile: String, _ window: ShellWindowController, _ name: String) {
+      f.set.changeProfile(of: space, to: profile, on: window.window) { ends.append("\(name): \($0 ?? "ended")") }
+    }
+    ask(f.home, f.work.rawValue, one, "one")
+    ask(f.office, old, two, "two")
+    let first = try XCTUnwrap(mover.sheet(on: one.window)), second = try XCTUnwrap(mover.sheet(on: two.window))
+    second.view.primaryButton.performClick(nil)
+    waitUntil("Office changes") { f.source.space(f.office)?.profile == old }
+    XCTAssertTrue(one.window?.attachedSheet === first.window)
+    first.view.primaryButton.performClick(nil)
+    waitUntil("Home changes") { f.source.space(f.home)?.profile == f.work.rawValue }
+    XCTAssertEqual(ends, ["two: ended", "one: ended"])
+
+    // The same Space: the first answer counts.
+    ends = []
+    ask(f.home, "default", one, "one")
+    ask(f.home, old, two, "two")
+    try XCTUnwrap(mover.sheet(on: one.window)).view.primaryButton.performClick(nil)
+    waitUntil("Home changes back") { f.source.space(f.home)?.profile == "default" }
+    XCTAssertNil(two.window?.attachedSheet)
+    XCTAssertEqual(ends, ["two: ended", "one: ended"])
+
+    // A window that closes takes its question with it.
+    ends = []
+    ask(f.home, old, one, "one")
+    ask(f.office, "default", two, "two")
+    two.window?.close()
+    XCTAssertEqual(ends, ["two: ended"])
+    XCTAssertNotNil(one.window?.attachedSheet)
+
+    // The profile it asks about is being deleted.
+    XCTAssertTrue(f.set.beginDeleting(old))
+    XCTAssertNil(one.window?.attachedSheet)
+    XCTAssertEqual(ends, ["two: ended", "one: The Old profile didn't open, so Home keeps its profile."])
+    f.set.endDeleting(old)
+  }
+
+  /// Home was not Default's last Space when the other window asked; now its Favorites would close too.
+  func testAQuestionWhoseTextNoLongerHoldsIsTakenBackAndTold() throws {
+    let f = try make()
+    let trips = try f.source.addSpace(title: "Trips")
+    _ = try f.source.addTab(url: EngineWorld.url("t"), title: "T", in: .today(trips), at: nil)
+    let favorite = try f.source.addTab(url: EngineWorld.url("f"), title: "F", in: .favorites(profile: "default"), at: 0)
+    let one = f.set.openWindow(opensFirstTab: false), two = f.set.openWindow(opensFirstTab: false)
+    one.activate(node: favorite)
+    one.perform(.setProfile(f.work.rawValue), on: trips)
+    two.perform(.setProfile(f.work.rawValue), on: f.home)
+    let asked = try XCTUnwrap(f.set.profileMover.sheet(on: two.window))
+    try XCTUnwrap(f.set.profileMover.sheet(on: one.window)).view.primaryButton.performClick(nil)
+    waitUntil("Trips changes") { f.source.space(trips)?.profile == f.work.rawValue }
+    let told = try XCTUnwrap(f.set.profileMover.sheet(on: two.window))
+    XCTAssertFalse(told === asked)
+    XCTAssertEqual(told.content.title, "The sidebar changed meanwhile, so Home keeps its profile.")
+    XCTAssertEqual(f.source.space(f.home)?.profile, "default")
+    told.view.primaryButton.performClick(nil)
+    XCTAssertNil(two.window?.attachedSheet)
+  }
+
   // MARK: Deleting
+
+  /// The only engine window is the empty one made for Options: it closes, and the browser window stays.
+  func testAWindowStaysWhenItsOnlyEngineWindowWasOfADeletedProfile() throws {
+    let f = try make()
+    let window = f.set.openWindow(opensFirstTab: false)
+    f.source.removeNode(f.officeTab)
+    let shown = try XCTUnwrap(f.set.showSpace(of: f.work))
+    XCTAssertEqual(f.engine.windowIDs, [shown], "no page is open in Default")
+    f.set.changeProfile(of: f.office, to: "default", on: window.window) { XCTAssertNil($0) }
+    XCTAssertTrue(f.set.beginDeleting(f.work.rawValue))
+    waitUntil("the engine window goes") { window.slots[f.work]?.window == nil }
+    XCTAssertTrue(f.engine.windowIDs.isEmpty)
+    XCTAssertFalse(window.isClosed)
+    XCTAssertEqual(f.set.controllers.count, 1)
+    f.set.endDeleting(f.work.rawValue)
+    window.activate(node: f.homeTab)
+    XCTAssertNotNil(window.engineTab(of: f.homeTab), "and opens pages as before")
+  }
 
   func testTheCopiesForReopenClosedTabOfADeletedProfileClose() throws {
     let f = try make()

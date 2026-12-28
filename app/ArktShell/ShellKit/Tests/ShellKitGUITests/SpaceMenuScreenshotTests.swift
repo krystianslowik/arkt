@@ -115,6 +115,7 @@ final class SpaceMenuScreenshotTests: XCTestCase {
       let window = try XCTUnwrap(controller.window)
       window.setFrame(NSRect(x: 80, y: 80, width: 900, height: 620), display: true)
       window.appearance = appearance
+      controller.onRemoveSpace = { _ in }
       controller.sidebarController.showSpace(work)
       settle(0.8)
       let page = try XCTUnwrap(controller.page(of: work))

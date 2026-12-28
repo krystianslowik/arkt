@@ -38,8 +38,10 @@ public enum Archiver {
     case .favorites(let profile)?: (.unknown, .favorites(profile: profile))
     default: (.unknown, nil)
     }
+    let profile: ProfileID? = if case .space(let space) = source { sidebar.spaces[space]?.profile } else { nil }
     sidebar.removePane(id)
-    return ArchivedItem(reason: reason, archivedAt: date, source: source, section: section, snapshot: snapshot)
+    return ArchivedItem(reason: reason, archivedAt: date, source: source, section: section, profile: profile,
+                        snapshot: snapshot)
   }
 
   /// Removes Space `id` (decision on #86: its Pinned items, then its Today items, go to the archive with reason

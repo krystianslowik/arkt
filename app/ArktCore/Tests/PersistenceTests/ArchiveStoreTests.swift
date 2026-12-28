@@ -46,8 +46,36 @@ struct ArchiveStoreTests {
             == item.snapshot)
   }
 
+  /// #610: a tab archived before its Space was deleted, and the Space's own tabs, still know the profile after a restart.
+  @Test func theRowsOfADeletedSpaceKnowItsProfileAfterARestart() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("arkt.sqlite")
+    var sidebar = Sidebar()
+    let work = try sidebar.addProfile(name: "Work")
+    let home = sidebar.addSpace(title: "Home"), old = sidebar.addSpace(title: "Old", profile: work)
+    let office = sidebar.addSpace(title: "Office", profile: work)
+    let url = try #require(URL(string: "https://example.com/a"))
+    let before = try sidebar.addTab(url: url, title: "Before", in: .today(old))
+    _ = try sidebar.addTab(url: url, title: "With it", in: .pinned(old))
+    var items = [try Archiver.archive(before, from: &sidebar, reason: .auto, at: Self.at(1))]
+    items += Archiver.removeSpace(old, from: &sidebar, at: Self.at(2))
+    do {
+      let database = try ArktDatabase.open(at: file)
+      _ = try await ArchiveStore(database: database).add(items, onConflict: .replace)
+      try database.close()
+    }
+    let read = try await ArchiveStore(database: try ArktDatabase.open(at: file)).items().items
+    #expect(read.count == 2)
+    for item in read {
+      #expect(item.profile == work)
+      #expect(Archiver.destination(of: item, in: sidebar, fallbackSpace: home).location == .today(office))
+    }
+  }
+
   /// A row from before, and one whose profile cannot be read: Default's page, and never a lost one.
-  @Test(arguments: ["", ",\"littleArktProfile\":7"])
+  @Test(arguments: ["", ",\"profile\":7"])
   func aLittleArktRowWithoutAProfileIsRead(_ added: String) async throws {
     let database = try ArktDatabase.inMemory()
     let store = ArchiveStore(database: database)

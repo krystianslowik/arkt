@@ -436,7 +436,7 @@ final class SpacesBoardMenuTests: XCTestCase {
       XCTAssertNotNil(host.attachedSheet)
       XCTAssertTrue(set.controllers.allSatisfy { $0.window?.attachedSheet == nil })
       XCTAssertTrue(try disabled(space).contains("Profile"), "one question at a time")
-      let sheet = try XCTUnwrap(set.profileMover.sheet)
+      let sheet = try XCTUnwrap(set.profileMover.sheet(on: host))
       XCTAssertEqual(sheet.view.content, question.content)
       sheet.view.primaryButton.performClick(nil)
       waitUntil("the change") { self.source.space(space)?.profile == idle }
@@ -444,6 +444,27 @@ final class SpacesBoardMenuTests: XCTestCase {
       XCTAssertEqual(try profiles(of: space).map(\.state), [.off, .on])
       _ = set.openWindow(opensFirstTab: false)
     }
+  }
+
+  /// The board and a browser window ask about the same Space: the first answer counts, and the other question goes.
+  func testTheBoardAndAWindowEachHaveTheirQuestion() throws {
+    engine.offersProfiles = true
+    let idle = try source.mutate { try $0.addProfile(name: "Idle") }
+    let late = try source.mutate { try $0.addProfile(name: "Late") }
+    let window = set.openWindow(opensFirstTab: false)
+    section.perform(.setProfile(idle), on: home)
+    window.perform(.setProfile(late), on: work)
+    let onBoard = try XCTUnwrap(set.profileMover.sheet(on: host))
+    try XCTUnwrap(set.profileMover.sheet(on: window.window)).view.cancelButton?.performClick(nil)
+    XCTAssertNil(window.window?.attachedSheet)
+    XCTAssertTrue(host.attachedSheet === onBoard.window, "it waits for its own answer")
+
+    window.perform(.setProfile(late), on: home)
+    onBoard.view.primaryButton.performClick(nil)
+    waitUntil("the change") { self.source.space(self.home)?.profile == idle }
+    XCTAssertNil(host.attachedSheet)
+    XCTAssertNil(window.window?.attachedSheet, "asked about a profile Home no longer has")
+    XCTAssertEqual(source.space(work)?.profile, "default")
   }
 
   /// In a browser window its own window asks and says what failed; the Space's own profile asks nothing.

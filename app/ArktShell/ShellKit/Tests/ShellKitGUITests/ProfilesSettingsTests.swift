@@ -41,6 +41,8 @@ final class ProfilesSettingsTests: XCTestCase {
     /// What the question before a Space's change is answered with; nil: it stays open.
     var agrees: Bool? = true
     var openQuestion: (@MainActor (Bool) -> Void)?
+    /// Puts the sheets back in place of the answers above.
+    private(set) var showsSheets: @MainActor () -> Void = {}
     private let suite = "dev.arkt.tests.profiles.\(UUID().uuidString)"
 
     init(offers: Bool = true, onlyDefault: Bool = false) throws {
@@ -71,7 +73,9 @@ final class ProfilesSettingsTests: XCTestCase {
       services.dataProfiles = model.forSettings()
       let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
       settings = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
-      set.profileMover.askForSpace = { [unowned self] question, _, answer in
+      let mover = set.profileMover, sheets = mover.askForSpace
+      showsSheets = { mover.askForSpace = sheets }
+      mover.askForSpace = { [unowned self] question, _, answer in
         questions.append(question)
         if let agrees { answer(agrees) } else { openQuestion = answer }
       }
@@ -384,6 +388,29 @@ final class ProfilesSettingsTests: XCTestCase {
     XCTAssertEqual(f.source.space(f.home)?.profile, "default")
     try XCTUnwrap(f.openQuestion)(false)
     XCTAssertEqual(try f.picker(f.home).selectedTitle, "Default")
+  }
+
+  /// Settings and a browser window ask at the same time: about two Spaces, then about one.
+  func testSettingsAndAWindowEachHaveTheirQuestion() throws {
+    let f = try make()
+    f.showsSheets()
+    let mover = f.set.profileMover, window = f.set.openWindow(opensFirstTab: false)
+    try f.picker(f.home).select("Work")
+    window.perform(.setProfile(f.old), on: f.office)
+    let inSettings = try XCTUnwrap(mover.sheet(on: f.settings.window))
+    try XCTUnwrap(mover.sheet(on: window.window)).view.primaryButton.performClick(nil)
+    waitUntil("Office changes") { f.source.space(f.office)?.profile == f.old }
+    XCTAssertTrue(f.settings.window?.attachedSheet === inSettings.window)
+    XCTAssertEqual(try f.picker(f.home).selectedTitle, "Work", "its question is still open")
+    inSettings.view.cancelButton?.performClick(nil)
+    XCTAssertEqual(try f.picker(f.home).selectedTitle, "Default")
+
+    try f.picker(f.home).select("Work")
+    window.perform(.setProfile(f.old), on: f.home)
+    try XCTUnwrap(mover.sheet(on: window.window)).view.primaryButton.performClick(nil)
+    waitUntil("Home changes") { f.source.space(f.home)?.profile == f.old }
+    XCTAssertNil(f.settings.window?.attachedSheet)
+    XCTAssertEqual(try f.picker(f.home).selectedTitle, "Old", "the picker shows what the window chose")
   }
 
   func testAProfileThatDoesNotOpenChangesNothingAndSaysSo() throws {

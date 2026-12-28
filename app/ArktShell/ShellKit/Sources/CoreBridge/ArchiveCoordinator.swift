@@ -119,7 +119,7 @@ public final class ArchiveCoordinator {
   private var outbox: [Operation] = []
   /// Ids restored and not archived again since; restoring one of them again is a no-op.
   private var restoredIDs: Set<NodeID> = []
-  /// The profiles of the Spaces deleted in this run, for a reopen of their rows.
+  /// The profiles of the Spaces deleted in this run, for their rows that were archived without one.
   private var removedSpaceProfiles: [UUID: String] = [:]
   /// Restored entries still in the store until a sidebar save that has the item is on disk (#1071), each with the
   /// number of the first save that started after the restore.
@@ -280,22 +280,23 @@ public final class ArchiveCoordinator {
     for item in order where back[item.id] == nil { back[item.id] = try? source.restore(item, fallbackSpace: fallback) }
     let restored = wanted.filter { back[$0.id] != nil }
     guard !restored.isEmpty else { return (gone, []) }
-    withdraw(restored.map(\.id), restored: byID)
+    withdraw(restored.map(\.id), restored: Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }))
     gone.formUnion(restored.map(\.id))
     return (gone, restored.compactMap { back[$0.id] })
   }
 
-  /// `item` with the profile its page belongs to, when it does not say so itself. A Little Arkt entry without one is
-  /// Default's: it is from before profiles, or was archived as such. A row of a Space deleted in this run has that
-  /// Space's. While the engine keeps no profiles apart only an undo asks (`isUndo`), and only for such a row.
+  /// `item` with the profile its page goes back to, nil where that does not count: its Space is still there, or the
+  /// engine keeps no profiles apart, when only an undo of a deleted Space's row looks at it (`isUndo`). A Little Arkt
+  /// entry without one is Default's: it is from before profiles. A row of a Space without one is from before profiles
+  /// too, and has the Space's as long as that was deleted in this run.
   private func withProfile(_ item: ArchivedItem, isUndo: Bool = false) -> ArchivedItem {
-    guard item.profile == nil else { return item }
     var item = item
     switch item.source {
-    case .littleArc where keepsProfilesApart(): item.profile = Profile.defaultID
-    case .space(let old) where source.sidebar.spaces[old] == nil && (isUndo || keepsProfilesApart()):
-      item.profile = removedSpaceProfiles[old]
-    default: break
+    case .littleArc: item.profile = keepsProfilesApart() ? item.profile ?? Profile.defaultID : nil
+    case .space(let old):
+      let counts = source.sidebar.spaces[old] == nil && (isUndo || keepsProfilesApart())
+      item.profile = counts ? item.profile ?? removedSpaceProfiles[old] : nil
+    case .unknown: break
     }
     return item
   }
