@@ -178,7 +178,7 @@ final class FullScreenPresenter {
     focused is NSText || (focused as? any NSTextInputClient)?.hasMarkedText() == true
   }
 
-  private var isPageFocused: Bool {
+  var isPageFocused: Bool {
     guard let window, let focused = window.firstResponder as? NSView, let id = engineWindow() else { return false }
     return engine.tabIDs.contains { tab in
       engine.snapshot(of: tab)?.window == id && page(tab).map(focused.isDescendant(of:)) == true

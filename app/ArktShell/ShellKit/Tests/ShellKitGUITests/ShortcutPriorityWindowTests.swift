@@ -2,6 +2,8 @@ import AppKit
 import EngineAPI
 import EngineAPITestSupport
 import XCTest
+import CoreBridge
+import SidebarModel
 @testable import ShellUI
 
 /// Who gets a shortcut first (#441) in Settings and in a window whose page reports its keys.
@@ -153,10 +155,10 @@ final class ShortcutPriorityWindowTests: XCTestCase {
   // MARK: A page's keys
 
   private func key(_ text: String, _ flags: NSEvent.ModifierFlags, code: UInt16, at time: TimeInterval = 0,
-                   in window: NSWindow) throws -> NSEvent {
+                   isRepeat: Bool = false, in window: NSWindow) throws -> NSEvent {
     try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: time,
                                    windowNumber: window.windowNumber, context: nil, characters: text,
-                                   charactersIgnoringModifiers: text, isARepeat: false, keyCode: code))
+                                   charactersIgnoringModifiers: text, isARepeat: isRepeat, keyCode: code))
   }
 
   /// A window, its page, and a main menu with Reload on `flags`-J.
@@ -186,6 +188,8 @@ final class ShortcutPriorityWindowTests: XCTestCase {
     }
     NSApp.mainMenu = menu
     let window = try XCTUnwrap(harness.controller.window)
+    let view = try XCTUnwrap(engine.contentView(for: try XCTUnwrap(harness.controller.currentTab)))
+    XCTAssertTrue(window.makeFirstResponder(view))                // "press twice" counts for a page only
     return (harness, try XCTUnwrap(harness.controller.currentTab), model, runs,
             try key("j", flags, code: 38, in: window))
   }
@@ -195,6 +199,7 @@ final class ShortcutPriorityWindowTests: XCTestCase {
     let page = try page(.command)
     let little = LittleArktWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400))
     close.append { little.close() }
+    little.pageHasKeyboard = { true }                           // a bare window has no page
     // Both windows share what ran when, so the second one's presses come later, as they do for a user.
     for (start, window) in [(0, try XCTUnwrap(page.harness.controller.window)), (10, little)] as [(Double, NSWindow)] {
       page.runs.count = 0
@@ -288,6 +293,63 @@ final class ShortcutPriorityWindowTests: XCTestCase {
     XCTAssertEqual(edited, [reload])
     page.harness.engine.pressPageKey(page.event, in: page.tab, used: true)
     XCTAssertNil(page.harness.controller.toasts.current, "once per command")
+  }
+
+  /// Outside a page there is nobody to leave the first press to.
+  func testPressTwiceIsOnePressWithoutAPageEvenHeld() throws {
+    let page = try page(.command), window = try XCTUnwrap(page.harness.controller.window)
+    page.model.setPriority(.pressTwice, for: reload)
+    XCTAssertTrue(window.makeFirstResponder(nil))
+    XCTAssertTrue(window.performKeyEquivalent(with: try key("j", .command, code: 38, at: 1, in: window)))
+    XCTAssertEqual(page.runs.count, 1)
+    let held = try key("j", .command, code: 38, at: 1.2, isRepeat: true, in: window)
+    XCTAssertTrue(window.performKeyEquivalent(with: held))
+    XCTAssertEqual(page.runs.count, 2, "a held key repeats as any menu key")
+  }
+
+  func testALittleArktWindowKnowsWhetherItsPageHasTheKeyboard() throws {
+    let engine = InMemoryEngine(), world = try EngineWorld.make()
+    let set = ShellWindowSet(engine: engine,
+                             sidebar: ModelSidebarSource(sidebar: world.sidebar, now: { EngineWorld.now }),
+                             hostLookup: { [engine] in engine.host(of: $0) })
+    set.littleArktReduceMotion = { true }
+    let little = set.openLittleArkt(url: try XCTUnwrap(URL(string: "https://fieldguide.example/")))
+    let window = try XCTUnwrap(little.window as? LittleArktWindow)
+    close.append { window.close() }
+    window.makeFirstResponder(nil)
+    XCTAssertFalse(window.pageHasKeyboard())
+    let view = try XCTUnwrap(engine.contentView(for: try XCTUnwrap(little.shownTab)))
+    XCTAssertTrue(window.makeFirstResponder(view))
+    XCTAssertTrue(window.pageHasKeyboard())
+  }
+
+  // MARK: Hidden second keys
+
+  func testAChoiceCoversTheHiddenSecondKey() throws {
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    let model = try model(of: menu)
+    let f12 = String(UnicodeScalar(UInt32(NSF12FunctionKey))!)
+    let cases: [(String, String, NSEvent.ModifierFlags, UInt16)] = [
+      ("page.zoomIn", "=", .command, 24), ("nextSidebarTab", "}", [.command, .shift], 30),
+      ("previousSidebarTab", "{", [.command, .shift], 33), ("page.devTools", f12, [], 111),
+    ]
+    let window = NSWindow()
+    window.isReleasedWhenClosed = false
+    for (name, text, flags, code) in cases {
+      let id = ShortcutActionID(name), event = try key(text, flags, code: code, in: window)
+      XCTAssertNil(ShortcutCatalog.chosenPriority(for: event, in: menu), name)
+      model.setPriority(.pressTwice, for: id)
+      let chosen = ShortcutCatalog.chosenPriority(for: event, in: menu)
+      XCTAssertEqual(chosen?.id, id, name)
+      XCTAssertEqual(chosen?.priority, .pressTwice, name)
+    }
+    // F12 has no Command: an engine that does not report such keys could not give it back.
+    let devTools = ShortcutActionID("page.devTools"), event = try key(f12, [], code: 111, in: window)
+    model.setBinding(ShortcutBinding(key: "j", modifiers: .command), for: devTools)    // Website first is a choice now
+    model.setPriority(.website, for: devTools)
+    XCTAssertEqual(ShortcutCatalog.chosenPriority(for: event, in: menu)?.priority, .arkt)
+    model.pagesReturnAllKeys = true
+    XCTAssertEqual(ShortcutCatalog.chosenPriority(for: event, in: menu)?.priority, .website)
   }
 
   // MARK: Pictures

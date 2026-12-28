@@ -52,9 +52,11 @@ struct ShortcutRouter {
   private var held: (id: ShortcutActionID, turn: Turn)?
 
   /// Without a choice of the user: the reserved keys and the recorded ones go to the menu. Times are the events' own,
-  /// so a busy main thread does not turn two presses into one.
+  /// so a busy main thread does not turn two presses into one. "Press twice" counts only while a page has the
+  /// keyboard: there is nobody else to leave the first press to.
   @MainActor
-  mutating func turn(for event: NSEvent, in menu: NSMenu?, reserved: ReservedKeys) -> Turn {
+  mutating func turn(for event: NSEvent, in menu: NSMenu?, reserved: ReservedKeys,
+                     pageHasKeyboard: @MainActor () -> Bool = { true }) -> Turn {
     guard let (id, priority) = ShortcutCatalog.chosenPriority(for: event, in: menu) else {
       firstPress = nil
       return reserved.matches(event) || ShortcutCatalog.reserves(event, in: menu) ? .menu : .page
@@ -62,6 +64,11 @@ struct ShortcutRouter {
     guard priority == .pressTwice else {
       firstPress = nil
       return priority == .arkt ? .menu : .page
+    }
+    guard pageHasKeyboard() else {
+      firstPress = nil
+      held = nil
+      return .menu
     }
     if event.isARepeat {                    // a held key is one press
       return held?.id == id && held?.turn != .page ? .nobody : .page
@@ -107,6 +114,12 @@ struct ShortcutPresses {
   func isLate(_ id: ShortcutActionID, at time: TimeInterval) -> Bool { taken[id].map { time < $0 } ?? false }
 }
 
+/// A window that can tell whether a page has its keyboard.
+@MainActor
+protocol PageKeyboardWindow: NSWindow {
+  var pageHasKeyboard: @MainActor () -> Bool { get }
+}
+
 /// What a key down is compared by.
 struct ShortcutPress: Sendable {
   /// What it types without modifiers.
@@ -133,12 +146,14 @@ public final class ShortcutMenu: NSMenu {
   public override func performKeyEquivalent(with event: NSEvent) -> Bool {
     guard let press = ShortcutPress(event) else { return super.performKeyEquivalent(with: event) }
     // AppKit declares this for any thread and calls it on the main one.
+    let window = event.window
     let chosen = MainActor.assumeIsolated { () -> (id: ShortcutActionID, isDone: Bool)? in
       guard let menu = NSApp?.mainMenu, let model = ShortcutCatalog.boundModel(of: menu),
             let (id, priority) = ShortcutCatalog.chosenPriority(for: press, in: menu), priority == .pressTwice else {
         return nil
       }
-      return (id, press.isRepeat || model.presses.isLate(id, at: press.time))
+      let isHeldOnPage = press.isRepeat && (window as? any PageKeyboardWindow)?.pageHasKeyboard() == true
+      return (id, isHeldOnPage || model.presses.isLate(id, at: press.time))
     }
     if chosen?.isDone == true { return true }
     guard super.performKeyEquivalent(with: event) else { return false }
