@@ -104,6 +104,23 @@ final class ProfileExtensionsWindowTests: XCTestCase {
     sheet.dismiss()
   }
 
+  func testAChangeOfProfileClosesTheQuestionAndRemovesNothing() throws {
+    let f = try make()
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.activate(node: f.homeTab)
+    window.activate(node: f.officeTab)
+    f.install("a", "Notes", in: .default)
+    f.install("a", "Notes", in: f.work)
+    let shown = try XCTUnwrap(window.engineWindow)
+    let action = try XCTUnwrap(window.shownExtensions?.extensionActions(in: shown).first)
+    window.extensionsPanel?.presentRemoveSheet(for: action)
+    XCTAssertNotNil(window.extensionsPanel?.removeSheet)
+    window.activate(node: f.homeTab)
+    XCTAssertNil(window.extensionsPanel?.removeSheet)
+    XCTAssertEqual(f.engine.installedExtensions.map(\.id), ["a"])
+    XCTAssertEqual(f.engine.extensions(of: f.work)?.installedExtensions.map(\.id), ["a"])
+  }
+
   // MARK: Install messages
 
   func testAnInstallIsToldInAWindowOfItsProfile() throws {
@@ -207,5 +224,17 @@ final class ProfileExtensionsWindowTests: XCTestCase {
     XCTAssertEqual(PageNoticeView.sentence(of: .privateWindow(.incognito, profile: "Default")),
                    "Open a page and it shows up here. Incognito windows use the Default profile.")
     XCTAssertEqual(PageNoticeView.sentence(of: .privateWindow(.incognito)), "Open a page and it shows up here.")
+  }
+
+  func testOnlyIncognitoWindowsNameDefaultAndOnlyWithProfiles() throws {
+    let plain = "Open a page and it shows up here."
+    for (offers, incognito, sentence) in [(true, true, plain + " Incognito windows use the Default profile."),
+                                          (true, false, plain), (false, true, plain)] {
+      let f = try make(offers: offers)
+      let window = f.set.openWindow(opensFirstTab: false)
+      if incognito { window.makeIncognito() } else { window.makeBlank() }
+      let notice = try XCTUnwrap(window.rootView.card.pageOverlayView as? PageNoticeView)
+      XCTAssertEqual(notice.sentenceLabel.stringValue, sentence)
+    }
   }
 }

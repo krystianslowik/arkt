@@ -242,7 +242,7 @@ public final class ExtensionsPanelController: NSObject {
     hide(keyboard: false)
     let sheet = ExtensionRemoveSheet(action: action)
     let extensionID = sheet.extensionID              // not the sheet: it owns this closure
-    let window = engineWindow()                       // of the profile it asks about: another can be in front by then
+    let window = engineWindow()                       // both of the profile it asks about; a change of profile closes it
     sheet.onFinish = { [weak self, weak extensions = self.extensions] reportAbuse in
       guard let self else { return }
       self.removeSheet = nil

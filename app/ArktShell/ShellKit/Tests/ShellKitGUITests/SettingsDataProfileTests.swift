@@ -67,7 +67,7 @@ final class SettingsDataProfileTests: XCTestCase {
     services.openInBrowser = { [weak self] _ in self?.opened.append("browser") }
     services.openWebStore = { [weak self] in self?.opened.append("front") }
     services.dataProfiles = SettingsDataProfiles(
-      all: { [unowned self] in offers ? all : [] }, front: { [unowned self] in front },
+      all: { [unowned self] in offers ? all : [all[0]] }, front: { [unowned self] in front },
       isOpen: { [engine] in engine.isProfileOpen($0) }, open: { [engine] in await engine.openProfile($0) },
       extensions: { [engine] in engine.extensions(of: $0) }, siteSettings: { [engine] in engine.siteSettings(of: $0) },
       hasSpace: { [unowned self] in !withoutSpace.contains($0) },
