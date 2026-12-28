@@ -27,6 +27,12 @@ extension ShellWindowController {
       if let url, self.engine.snapshot(of: tab)?.url != url { self.engine.navigate(tab, to: url) }
       self.engine.focusPage(of: tab)
     }
+    // Cmd-S, the edge drag or a toast: the card does not stay beside a sidebar that went.
+    let previous = rootView.onSidebarVisibilityChange
+    rootView.onSidebarVisibilityChange = { [weak preview] visible in
+      previous?(visible)
+      preview?.hide(animated: false)
+    }
     // A hover-revealed sidebar stays out while the card points into it, as for Edit Pin (#363).
     preview.onChange = { [weak self] shown in self?.rootView.sidebarOverlay.isHeldOpen = shown }
   }

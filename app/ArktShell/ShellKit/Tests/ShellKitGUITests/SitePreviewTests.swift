@@ -208,6 +208,15 @@ final class SitePreviewTests: XCTestCase {
     XCTAssertNil(h.preview.shownNode)
   }
 
+  func testHidingTheSidebarTakesTheCardWithIt() async throws {
+    let h = try make()
+    XCTAssertTrue(h.preview.showWithKeyboard(h.mail))
+    await h.loaded()
+    XCTAssertEqual(h.preview.shownNode, h.mail)
+    h.window.toggleSidebarVisibility(nil)
+    XCTAssertNil(h.preview.shownNode)
+  }
+
   func testWithoutAPictureEitherThereIsNoCard() async throws {
     let h = try make(readers: false)
     h.preview.picture = { _ in nil }
