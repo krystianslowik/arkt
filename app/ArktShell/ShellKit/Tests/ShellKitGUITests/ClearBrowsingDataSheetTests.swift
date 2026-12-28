@@ -333,7 +333,12 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
     let (sheet, _) = open(Self.sample())
     let views = sheet.content.keyViews
     XCTAssertEqual(views.count, 7)
-    for (index, view) in views.enumerated() { XCTAssertTrue(view.nextKeyView === views[(index + 1) % views.count]) }
+    // Beginning a borderless sheet links the views around the controls in too; Tab passes over those.
+    for (index, view) in views.enumerated() {
+      var next = view.nextKeyView, steps = 0
+      while let other = next, !views.contains(other), steps < 100 { (next, steps) = (other.nextKeyView, steps + 1) }
+      XCTAssertTrue(next === views[(index + 1) % views.count], "after \(index)")
+    }
   }
 
   // MARK: - Settings
