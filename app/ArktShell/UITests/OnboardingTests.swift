@@ -63,7 +63,7 @@ final class OnboardingTests: ArktUITestCase {
     return strings.filter { !$0.isEmpty }
   }
 
-  /// The import's From list may show the name of the browser chosen in it, and nothing else may.
+  /// Only the import's From list may name the browser chosen in it: the owner agreed to that on 28 December 2026.
   private func assertNoArc(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) throws {
     let word = try Regex("\\bArc\\b")
     var strings = visibleStrings(app)

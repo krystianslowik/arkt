@@ -97,11 +97,14 @@ public protocol EngineWindowHosting: AnyObject {
   /// engine's navigation start: it must not call the engine. To open the link elsewhere, answer `.cancel` and act
   /// after the call returns. Default (`EngineLinks.swift`): `.navigate`.
   func decideLinkActivation(_ activation: EngineLinkActivation) -> EngineLinkDecision
-  /// A key down that a page of this window did not handle (an Esc, or an F6 without modifiers, the page did not use),
-  /// with the tab it was sent to.
-  /// True when the host took it. Called after the engine finished with the event, never from inside the page's own
-  /// handling. Default: false.
+  /// A key down that a page of this window did not handle, with the tab it was sent to: an Esc, or an F6 without
+  /// modifiers; with `EngineClient.reportsPageKeys` every shortcut without Command. True when the host took it.
+  /// Called after the engine finished with the event, never from inside the page's own handling. Default: false.
   func handleUnhandledKeyDown(_ event: NSEvent, in tab: TabID?) -> Bool
+  /// A shortcut that a page of this window used (`EngineClient.reportsPageKeys`, #441). Called as the one above.
+  /// Default: nothing.
+  func keyDownUsedByPage(_ event: NSEvent, in tab: TabID?)
+
   /// A blank or incognito window: its pages never reach the browsing history (#631, contract rule 28). Read whenever a
   /// page would be written. No default, and true when the host cannot tell: a page written by mistake is a leak.
   var isPrivate: Bool { get }

@@ -49,9 +49,9 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 105)
+    #expect(names.count == 106)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...39).union(41...45))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...45))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
     // Rule 28: Chromium's browsing history is not in the engine yet (#631).
     // Rule 29: full page captures join with #646.
@@ -65,16 +65,18 @@ struct ChromiumEngineContractTests {
     // Rule 37: it cannot open a tab with a saved list (#612).
     // Rule 38: web notifications join with #627.
     // Rule 39: docked Developer Tools join with #996.
+    // Rule 40: what became of a page's shortcuts joins with #441.
     // Rules 41 and 42: other profiles join with #101.
     // Rule 43: a site's permissions without a tab join with the engine half of #629.
     // Rule 44: the developer commands on a site join with #630.
     // Rule 45: what a page uses and plays joins with #117.
     #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule))
-      == [28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 41, 42, 43, 44, 45])
+      == [28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 557 }.map(\.check)
       == [.privatePagesNeverReachTheHistory, .clearKeepsPrivateAndNormalDataApart])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 122 }.allSatisfy { $0.check.rule == 31 })
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 568 }.map(\.check) == [.selectionIsReported])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 441 }.map(\.check) == [.pageShortcutIsReportedOnce])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 613 }.map(\.check)
       == [.fullScreenIsReportedAndLeftOnce])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 639 }.map(\.check)
