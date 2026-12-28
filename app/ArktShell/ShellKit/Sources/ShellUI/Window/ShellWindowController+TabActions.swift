@@ -135,9 +135,10 @@ extension ShellWindowController {
   /// `report` takes the place of the toast, with the batch's id.
   func archiveAsOneUndo(report: ((UUID) -> Void)? = nil, _ body: () -> Int) {
     let mark = reopenStack.beginBatch()
+    let current = currentRows()                       // read before any of them closes
     let archivedTabs = body()
     let id = UUID()
-    let batched = reopenStack.collapse(since: mark, into: id)
+    let batched = reopenStack.collapse(since: mark, into: id, holding: current)
     closeParked(reopenStack.endBatch())
     if let report {
       if batched { report(id) }
@@ -146,6 +147,18 @@ extension ShellWindowController {
     guard archivedTabs >= 2, batched else { return }
     showUndoToast(Toast(text: Self.archivedToastText(count: archivedTabs), kind: .undo, actionTitle: "Undo"),
                   batch: id)
+  }
+
+  /// The current tab's row, then the split and the folders it sits in.
+  private func currentRows() -> [NodeID] {
+    var rows = currentNode.map { [$0] } ?? []
+    while let row = rows.last {
+      switch sidebar.parent(of: row) {
+      case .split(let parent)?, .folder(let parent)?: rows.append(parent)
+      default: return rows
+      }
+    }
+    return rows
   }
 
   /// The several-tabs archive toast (alerts design 4.3).
