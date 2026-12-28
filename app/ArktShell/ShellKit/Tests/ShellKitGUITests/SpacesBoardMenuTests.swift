@@ -478,9 +478,9 @@ final class SpacesBoardMenuTests: XCTestCase {
       asked.append(window)
       answer(true)
     }
-    set.profileMover.tell = { text, on in
+    set.profileMover.tell = { [weak window] text, on in          // the window holds the mover
       told.append(text)
-      XCTAssertTrue(on === window.window)
+      XCTAssertTrue(on === window?.window)
     }
     window.perform(.setProfile("default"), on: work)
     XCTAssertTrue(asked.isEmpty)
