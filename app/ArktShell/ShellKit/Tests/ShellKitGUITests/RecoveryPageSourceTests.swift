@@ -319,6 +319,11 @@ final class RecoveryPageSourceTests: XCTestCase {
     world.host.peek.hideRecoveryTab(first)
     XCTAssertNil(world.host.peek.session)
     XCTAssertTrue(world.host.peek.hiddenPeeks.isEmpty)
+
+    // The pages of Work wait for an answer, and that wait would keep the windows after the test.
+    await suspendUntil("the question to the engine") { world.engine.waitingOpens(of: world.work) > 0 }
+    world.engine.finishOpening(world.work, succeeds: false)
+    await suspendUntil("the notice") { world.host.toasts.current?.text == "The Work profile didn't open" }
   }
 
   func testRecordsOpenNavigationTitleAndCloseButNotPrivatePages() throws {
