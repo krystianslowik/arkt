@@ -755,7 +755,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
       guard let self, self.history === history, self.deleteDaySheet == nil, self.isOnScreen,
             let window = self.window else { return }
       let sheet = HistoryDeleteDaySheet(content: HistoryDeleteDaySheet.content(
-        day: day.heading.title, date: HistoryText.fullDate(day, now: self.now(), calendar: self.calendar()),
+        day: day.heading.inSentence, date: HistoryText.fullDate(day, now: self.now(), calendar: self.calendar()),
         count: count, isFiltered: isFiltered))
       sheet.onFinish = { [weak self] confirmed in
         guard let self else { return }

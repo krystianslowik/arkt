@@ -77,7 +77,7 @@ tinted with a mustard fill at 35 % (`accent` 0.35, radius 3). It is a fill, neve
   say, is not counted and stays. One limit: on a day with a visit dated in the future, from a clock that was wrong,
   such a new visit goes too when it was made before Delete Day was confirmed.
 - **Delete Day...**: pointing at a day header shows "Delete Day..." at its trailing end (12 pt, `destructive`); the
-  header takes `fill`. It is also in the header's context menu. It opens a window sheet: "Delete Today's history?" /
+  header takes `fill`. It is also in the header's context menu. It opens a window sheet: "Delete today's history?" /
   "<n> pages visited on <date> are removed from History. Your Spaces, sidebar tabs and Archive stay as they are."
   Cancel (neutral) and **Delete Day** (neutral pill, red title, never the main button). Neither answers to Return.
 
