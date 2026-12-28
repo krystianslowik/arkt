@@ -78,11 +78,14 @@ public final class BoostsSectionController: NSObject, NSSearchFieldDelegate {
 
   // MARK: Rows
 
+  /// By site or by what a Boost changes, compared as every search does it (#1262): a host ignores case only, so a
+  /// look-alike is not found by its plain name (#732).
   var visible: [SiteBoost] {
     guard !query.isEmpty else { return center.boosts }
-    return center.boosts.filter {
-      $0.site.localizedCaseInsensitiveContains(query) || $0.shownSite.localizedCaseInsensitiveContains(query)
-        || $0.summary.localizedCaseInsensitiveContains(query)
+    let host = SearchText.shownHost(query), name = SearchText.fold(query)
+    return center.boosts.filter { boost in
+      [boost.site, boost.shownSite].contains { SearchText.shownHost($0).contains(host) }
+        || SearchText.fold(boost.summary).contains(name)
     }
   }
 
@@ -231,6 +234,9 @@ final class BoostRowView: NSView {
                             width: size.width, height: size.height)
     let x = tile.frame.maxX + 12, width = max(0, onSwitch.frame.minX - 12 - x)
     siteLabel.frame = NSRect(x: x, y: 11, width: width, height: 17)
+    siteLabel.stringValue = siteLabel.font.map {
+      SiteText(hostOrAddress: boost.shownSite).fitted(width: width, font: $0)
+    } ?? boost.shownSite
     summaryLabel.frame = NSRect(x: x, y: 29, width: width, height: 16)
   }
 

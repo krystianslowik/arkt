@@ -16,6 +16,7 @@ final class BoostPanelController {
   private var saidReload = false
   var reduceMotion: @MainActor () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
   var needsReload: @MainActor () -> Bool = { false }
+  var canHideElement: @MainActor () -> Bool = { true }
   /// Has VoiceOver say something; tests replace it.
   var announce: @MainActor (String) -> Void = { AXAnnouncement.post($0, priority: .medium) }
   var onReturnFocus: (@MainActor () -> Void)?
@@ -46,7 +47,7 @@ final class BoostPanelController {
     OpenPopover.willOpen(self, in: parent) { [weak self] in self?.hide(keyboard: false) }
     self.shell = shell
     place()
-    shell.follow(parent) { [weak self] in self?.place() }
+    shell.follow(parent) { [weak self] in self?.refresh() }       // a narrower window can take the page away
     shell.show(over: parent, takesKey: true, reduceMotion: reduceMotion())
     OpenPopover.didOpen(self, view: shell.body)
     if let first = view.firstControl { shell.panel.makeFirstResponder(first) }
@@ -84,7 +85,8 @@ final class BoostPanelController {
   }
 
   private func model(for site: String) -> BoostPanelModel {
-    BoostPanelModel(site: site, boost: center.boost(of: site), needsReload: needsReload())
+    BoostPanelModel(site: site, boost: center.boost(of: site), needsReload: needsReload(),
+                    canHideElement: canHideElement())
   }
 
   private func wire(_ view: BoostPanelView) {

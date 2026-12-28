@@ -132,6 +132,7 @@ extension ShellWindowController {
     card.needsLayout = true
     card.layoutSubtreeIfNeeded()
     if card.pagePlace != place { placeMessagesAgain() }
+    boosts?.panel.refresh()                                          // #645: whether there is a page to pick on
     if let tools = card.dockedTools, tools.isMainPart, before?.wasMainPart != true {
       if canMoveKeyboard(in: tab) { tools.tools.focus() }
     } else if let before {

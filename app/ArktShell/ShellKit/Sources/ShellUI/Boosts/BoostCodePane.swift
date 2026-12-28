@@ -224,6 +224,9 @@ final class BoostCodePane: NSView, NSTextViewDelegate {
     let titleX = tile.frame.maxX + 10, titleWidth = max(0, bounds.width - inset - titleX)
     titleLabel.frame = NSRect(x: titleX, y: 11, width: titleWidth, height: 17)
     siteLabel.frame = NSRect(x: titleX, y: 28, width: titleWidth, height: 16)
+    if let site = siteLabel.toolTip, let font = siteLabel.font {
+      siteLabel.stringValue = SiteText(hostOrAddress: site).fitted(width: titleWidth, font: font)
+    }
     var y = BoostMetrics.headerHeight + 4
     var statusX = inset
     if let languagePicker {

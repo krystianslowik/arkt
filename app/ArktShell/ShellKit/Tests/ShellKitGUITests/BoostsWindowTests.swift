@@ -623,6 +623,50 @@ final class BoostsWindowTests: XCTestCase {
     XCTAssertEqual(card.dockedTools?.holdsKeyboard, true)
   }
 
+  /// The code pane takes the room the page would have beside the tools: Hide an Element closes it first.
+  func testHideAnElementClosesTheCodePaneToMakeRoomForThePage() throws {
+    let card = controller.rootView.card
+    _ = try openCode()
+    engine.dockTools(of: tab, .right, length: 300)
+    var width = card.frame.width
+    while !card.toolsHidePage, width > 300 {
+      width -= 20
+      card.setFrameSize(NSSize(width: width, height: card.frame.height))
+      card.layoutSubtreeIfNeeded()
+    }
+    XCTAssertTrue(card.toolsHidePage, "fixture: no room for the page beside the code")
+    let panel = try openPanel()
+    XCTAssertTrue(panel.hideButton.isEnabled, "closing the code may make room")
+    panel.hideButton.performClick(nil)
+    XCTAssertNil(boosts.codePane)
+    XCTAssertNotNil(boosts.picker)
+    XCTAssertFalse(card.toolsHidePage)
+  }
+
+  func testHideAnElementIsOffWhileDockedToolsHideThePage() throws {
+    engine.dockTools(of: tab, .bottom, length: 200)
+    let panel = try openPanel()
+    XCTAssertTrue(panel.hideButton.isEnabled)
+    engine.setToolsHidePage(true, in: tab)
+    XCTAssertFalse(panel.hideButton.isEnabled, "there is no page to pick on")
+    engine.setToolsHidePage(false, in: tab)
+    XCTAssertTrue(panel.hideButton.isEnabled)
+  }
+
+  /// With the code pane open the button cannot tell: the press finds no page, keeps the panel and turns itself off.
+  func testHideAnElementWithNoPageEvenWithoutTheCodeKeepsThePanel() throws {
+    _ = try openCode()
+    engine.dockTools(of: tab, .bottom, length: 200)
+    engine.setToolsHidePage(true, in: tab)
+    let panel = try openPanel()
+    XCTAssertTrue(panel.hideButton.isEnabled)
+    panel.hideButton.performClick(nil)
+    XCTAssertNil(boosts.picker)
+    XCTAssertNil(boosts.codePane)
+    XCTAssertTrue(boosts.panel.isShown)
+    XCTAssertFalse(panel.hideButton.isEnabled)
+  }
+
   func testCSSAppliesWhileTyping() throws {
     let pane = try openCode()
     XCTAssertEqual(pane.status, "")
