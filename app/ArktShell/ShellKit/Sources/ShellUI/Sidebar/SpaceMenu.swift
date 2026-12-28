@@ -7,6 +7,8 @@ public enum SpaceMenuAction: Hashable, Sendable {
   /// A new Space right after this one.
   case newSpace
   case rename
+  /// Another profile for the Space, by id.
+  case setProfile(String)
   case setPinnedCollapsed(Bool)
   case resetPinnedTabs
   case clearToday
@@ -14,6 +16,14 @@ public enum SpaceMenuAction: Hashable, Sendable {
   case moveLeft
   case moveRight
   case delete
+}
+
+/// A profile in the menu.
+public struct SpaceMenuProfile: Equatable, Sendable {
+  public var id: String
+  public var name: String
+  /// The Space has it now.
+  public var isCurrent: Bool
 }
 
 /// What the menu needs to know about the clicked Space.
@@ -29,14 +39,16 @@ public struct SpaceMenuState: Equatable, Sendable {
   public var canMoveLeft = false
   public var canMoveRight = false
   public var canDelete = false
-  public var hasMoreProfiles = false
+  /// The profiles to choose from (`ProfileMover.choices`); empty leaves Profile out.
+  public var profiles: [SpaceMenuProfile] = []
+  public var canChangeProfile = true
 
   public init() {}
 }
 
 /// The commands of the menu of a Space, the same at its name, its dot and its column on the board. An item that makes
-/// no sense now is off, not hidden; Profile shows only with more than one profile, and is off until it can be chosen
-/// here (#101). The items name the command whose key they show, and only for the current Space, as the key acts on
+/// no sense now is off, not hidden; Profile shows only with more than one profile, with a mark at the Space's own
+/// (#610). The items name the command whose key they show, and only for the current Space, as the key acts on
 /// that one.
 @MainActor
 public enum SpaceMenu {
@@ -49,7 +61,14 @@ public enum SpaceMenu {
     var items = [item("New Tab", .newTab, key: ShortcutCommands.newTab),
                  item("New Folder", .newFolder),
                  item("New Space", .newSpace), .separator, item("Rename", .rename)]
-    if state.hasMoreProfiles { items.append(.unavailable("Profile")) }
+    if !state.profiles.isEmpty {
+      let choices = state.profiles.map { profile in
+        var choice = item(profile.name, .setProfile(profile.id))
+        choice.isSelected = profile.isCurrent
+        return choice
+      }
+      items.append(SidebarMenuEntry(title: "Profile", action: nil, isEnabled: state.canChangeProfile, submenu: choices))
+    }
     items.append(.separator)
     if let isCollapsed = state.isPinnedCollapsed {
       items.append(item(isCollapsed ? "Expand Pinned" : "Collapse Pinned", .setPinnedCollapsed(!isCollapsed),

@@ -285,7 +285,7 @@ final class SpacesBoardMenuTests: XCTestCase {
     XCTAssertEqual(window.sidebarController.spaces, [mine, client, late])
     window.linkPasteboard = pasteboard
 
-    XCTAssertEqual(try disabled(client), ["Profile", "Reset Pinned Tabs"])
+    XCTAssertEqual(try disabled(client), ["Reset Pinned Tabs"])
     try choose("Copy All Links", of: client)
     XCTAssertEqual(pasteboard.string(forType: .string), "https://example.com/client")
     try choose("Clear Today Tabs", of: client)
@@ -404,12 +404,69 @@ final class SpacesBoardMenuTests: XCTestCase {
     XCTAssertEqual(engine.snapshot(of: page)?.url, Self.url("pin"))
   }
 
-  /// Profile shows with more than one profile, also when every Space is in one.
-  func testProfileShowsForAProfileWithoutASpace() throws {
+  // MARK: Profile (#610)
+
+  private func profiles(of space: SpaceID) throws -> [NSMenuItem] {
+    try menu(of: space).item(withTitle: "Profile")?.submenu?.items ?? []
+  }
+
+  /// Profile shows with more than one profile, also when every Space is in one; never while the engine has only one.
+  func testProfileListsEveryProfileOnceTheEngineHasThem() throws {
+    engine.offersProfiles = true
     XCTAssertNil(try menu(of: work).item(withTitle: "Profile"))
-    _ = try source.mutate { try $0.addProfile(name: "Idle") }
-    XCTAssertNotNil(try menu(of: work).item(withTitle: "Profile"))
-    XCTAssertTrue(set.openWindow(opensFirstTab: false).spaceMenuState(of: work).hasMoreProfiles)
+    let idle = try source.mutate { try $0.addProfile(name: "Idle") }
+    XCTAssertEqual(try profiles(of: work).map(\.title), ["Default", "Idle"])
+    XCTAssertEqual(try profiles(of: work).map(\.state), [.on, .off])
+    let window = set.openWindow(opensFirstTab: false)
+    XCTAssertEqual(window.spaceMenuState(of: work).profiles.map(\.id), ["default", idle])
+    engine.offersProfiles = false
+    XCTAssertNil(try menu(of: work).item(withTitle: "Profile"))
+    XCTAssertTrue(window.spaceMenuState(of: work).profiles.isEmpty)
+  }
+
+  /// The question of Settings, on the window of the Library, with a browser window open and without one.
+  func testTheBoardAsksOnItsOwnWindowBeforeAnotherProfile() throws {
+    engine.offersProfiles = true
+    let idle = try source.mutate { try $0.addProfile(name: "Idle") }
+    for space in [work!, home!] {
+      let question = try XCTUnwrap(set.profileMover.question(for: space, to: idle))
+      let choice = try XCTUnwrap(try profiles(of: space).last)
+      _ = section.perform(try XCTUnwrap(choice.action), with: choice)
+      XCTAssertEqual(source.space(space)?.profile, "default", "not before the answer")
+      XCTAssertNotNil(host.attachedSheet)
+      XCTAssertTrue(set.controllers.allSatisfy { $0.window?.attachedSheet == nil })
+      XCTAssertTrue(try disabled(space).contains("Profile"), "one question at a time")
+      let sheet = try XCTUnwrap(set.profileMover.sheet)
+      XCTAssertEqual(sheet.view.content, question.content)
+      sheet.view.primaryButton.performClick(nil)
+      waitUntil("the change") { self.source.space(space)?.profile == idle }
+      waitUntil("the sheet gone") { self.host.attachedSheet == nil }
+      XCTAssertEqual(try profiles(of: space).map(\.state), [.off, .on])
+      _ = set.openWindow(opensFirstTab: false)
+    }
+  }
+
+  /// In a browser window its own window asks and says what failed; the Space's own profile asks nothing.
+  func testAWindowAsksAndTellsWhenTheProfileDoesNotOpen() throws {
+    engine.offersProfiles = true
+    let idle = try source.mutate { try $0.addProfile(name: "Idle") }
+    engine.failingProfiles = [EngineProfileID(idle)]
+    let window = set.openWindow(opensFirstTab: false)
+    var asked: [NSWindow?] = [], told: [String] = []
+    set.profileMover.askForSpace = { _, window, answer in
+      asked.append(window)
+      answer(true)
+    }
+    set.profileMover.tell = { text, on in
+      told.append(text)
+      XCTAssertTrue(on === window.window)
+    }
+    window.perform(.setProfile("default"), on: work)
+    XCTAssertTrue(asked.isEmpty)
+    window.perform(.setProfile(idle), on: work)
+    XCTAssertEqual(asked, [window.window])
+    waitUntil("the failure") { told == ["The Idle profile didn't open, so Work keeps its profile."] }
+    XCTAssertEqual(source.space(work)?.profile, "default")
   }
 
   func testResetPinnedTabsReachesTheWindowThatHasThePage() throws {

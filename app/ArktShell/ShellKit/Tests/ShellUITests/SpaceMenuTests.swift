@@ -38,10 +38,18 @@ struct SpaceMenuTests {
     #expect(disabled(full).isEmpty)
   }
 
-  @Test func profileShowsOnlyWithMoreThanOneAndIsOff() {
+  /// The profiles in a submenu, with a mark at the Space's own; without any to choose there is no item.
+  @Test func profileListsTheProfiles() throws {
     var state = full
-    state.hasMoreProfiles = true
+    state.profiles = [SpaceMenuProfile(id: "default", name: "Default", isCurrent: false),
+                      SpaceMenuProfile(id: "w", name: "Work", isCurrent: true)]
     #expect(Array(titles(state)[3...6]) == ["", "Rename", "Profile", ""])
+    #expect(disabled(state).isEmpty)
+    let choices = try #require(SpaceMenu.entries(for: space, state: state).first { $0.title == "Profile" }?.submenu)
+    #expect(choices.map(\.title) == ["Default", "Work"])
+    #expect(choices.map(\.isSelected) == [false, true])
+    #expect(choices.map(\.action) == [.space(.setProfile("default"), space), .space(.setProfile("w"), space)])
+    state.canChangeProfile = false
     #expect(disabled(state) == ["Profile"])
   }
 

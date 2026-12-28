@@ -24,7 +24,7 @@ public final class ProfileMover {
   }
   /// After a profile opened, whoever asked for it, and for one that was open already: the engine can open one itself.
   var didOpen: @MainActor (EngineProfileID) -> Void = { _ in }
-  private var sheet: DialogSheet?
+  private(set) var sheet: DialogSheet?
   /// Where moved pages were, until their rows are shown: a pinned row's own address may be another.
   private var addresses: [NodeID: URL] = [:]
   /// How many changes wait for a profile to open: it is not deleted meanwhile.
@@ -383,7 +383,7 @@ public final class ProfileMover {
   }
 
   /// What there is to ask before `space` gets `profile`; nil for nothing.
-  private func question(for space: SpaceID, to profile: String) -> SpaceProfileQuestion? {
+  func question(for space: SpaceID, to profile: String) -> SpaceProfileQuestion? {
     guard let info = source.space(space) else { return nil }
     let tabs = self.tabs(of: space)
     let closes = !hasSpace(info.profile, besides: space) && !openFavorites(of: info.profile).isEmpty
@@ -409,6 +409,22 @@ public final class ProfileMover {
     guard let profile = source.space(space)?.profile else { return nil }
     let others = source.spaceOrder.filter { $0 != space }
     return others.isEmpty || others.contains { source.space($0)?.profile == profile } ? nil : profile
+  }
+
+  /// The profiles for the menu of `space`; none while there is nothing to choose, or the engine has only Default.
+  func choices(for space: SpaceID) -> [SpaceMenuProfile] {
+    guard engine.offersProfiles, source.hasSeveralProfiles, let current = source.space(space)?.profile else { return [] }
+    return source.profileIDs.map {
+      SpaceMenuProfile(id: $0, name: source.shownProfileName($0), isCurrent: $0 == current)
+    }
+  }
+
+  /// A choice in that menu: `changeProfile`, with a failure told on `window`.
+  func chooseProfile(_ profile: String, for space: SpaceID, on window: NSWindow?) {
+    guard engine.offersProfiles else { return }
+    changeProfile(of: space, to: profile, on: window) { [weak self] change in
+      if case .failed(let text) = change { self?.tell(text, window) }
+    }
   }
 
   /// The open pages of `profile`'s Favorites, in every window.

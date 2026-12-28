@@ -15,7 +15,7 @@ extension ShellWindowController {
     state.canMoveLeft = neighbour(of: space, by: -1) != nil
     state.canMoveRight = neighbour(of: space, by: 1) != nil
     state.canDelete = canDeleteSpace
-    state.hasMoreProfiles = sidebar.profileIDs.count > 1
+    state.profiles = profileMover.choices(for: space)
     return state
   }
 
@@ -34,6 +34,7 @@ extension ShellWindowController {
     case .rename:
       showForMenu(space)
       page(of: space)?.beginRename()
+    case .setProfile(let profile): profileMover.chooseProfile(profile, for: space, on: window)
     case .setPinnedCollapsed(let collapsed): page(of: space)?.setPinnedCollapsed(collapsed)
     case .resetPinnedTabs: resetPinnedTabsInEveryWindow(in: space)
     case .clearToday: clearToday(space)

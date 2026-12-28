@@ -132,6 +132,10 @@ Asked when the Space has any tab, pinned or in Today, open or not, for the same 
 at once, except in the case below. The picker already shows the new profile; Cancel puts the old one back. Favorites do
 not move: the Space shows those of its new profile (BH-045).
 
+**From the menu of a Space** (its name, its dot, its column on the Spaces board): Profile, below Rename, opens a list of
+the profiles with a mark at the Space's own. It is there only with more than one profile. The question is the same one,
+on the window with the menu, for the board that of the Library. When the change fails, a message there says why.
+
 **The last Space of a profile.** Without a Space nothing shows the profile's Favorites, so their open pages close. When
 one is open, the question is asked even for an empty Space, and its text ends with "Open pages of the Default profile's
 Favorites close, and text you typed in them is lost." (the old profile's name). Deleting the last Space of a profile
@@ -166,11 +170,12 @@ Proposed; nothing of it shows with one profile, or while the engine offers only 
 - **Saved passwords** open in the profile of the Space in front of the window used last, and the row names it.
 - **Little Arkt in the Archive**: a page keeps its profile. Restored, it goes to the current Space when that has the
   profile, else to the first one that has. A page of a deleted profile, and one from before profiles, is Default's;
-  without a Space of its profile it goes to the current one.
+  without a Space of its profile it goes to the current one. A row of a Space deleted since the app started follows the
+  same rule, except that Undo leaves it in the Archive when no Space has its profile.
 - **A window the engine asks for** in a profile that is not open does not open, instead of opening in Default.
   The window used last says "The Work profile didn't open", once for several at once and never in a private window.
 - **An extension's own pages.** Options and the Web Store's report page open in a Space of the profile, which comes to
-  the front first. While no Space has the profile, both are off and say so.
+  the front first, also when it is empty. While no Space has the profile, both are off and say so.
 - The Web Store and the page to review permissions open in a Space of the chosen profile. Without such a Space the
   button is off, and its row says why.
 - **The sidebar's extensions menu and the command bar** show those of the Space in front.
