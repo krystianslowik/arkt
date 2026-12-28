@@ -70,7 +70,16 @@ enum ShortcutCommands {
 
   /// The item's command; nil for a hidden second key, a numbered family and an item macOS added.
   static func command(for item: NSMenuItem) -> Command? {
-    guard !item.isHidden, item.submenu == nil, let action = item.action else { return nil }
+    item.isHidden ? nil : commandOfAction(of: item)
+  }
+
+  /// The command a hidden second key runs (Command-= for Zoom In); nil for any other item.
+  static func command(forSecondKeyOf item: NSMenuItem) -> Command? {
+    item.isHidden && item.allowsKeyEquivalentWhenHidden ? commandOfAction(of: item) : nil
+  }
+
+  private static func commandOfAction(of item: NSMenuItem) -> Command? {
+    guard item.submenu == nil, let action = item.action else { return nil }
     if action == #selector(ShellWindow.commandDispatch(_:)) { return pageCommands[item.tag] }
     return commands[NSStringFromSelector(action)]
   }

@@ -274,6 +274,41 @@ final class DockedToolsSituationTests: DockedToolsTestCase {
     }
   }
 
+  /// A choice of who is first (#441) is about pages: docked tools still get a command on "Arkt first" before it, and
+  /// Command-W never reaches them.
+  func testAChosenPriorityDoesNotPutACommandAheadOfTheTools() throws {
+    final class Commands: NSObject {
+      var chosen: [String] = []
+      @objc func showSettings(_ sender: Any?) { chosen.append("j") }
+      @objc func closeTab(_ sender: Any?) { chosen.append("w") }
+    }
+    let controller = makeWindow()
+    let tab = try shown(controller, world.today[0])
+    let window = try XCTUnwrap(controller.window as? ShellWindow)
+    engine.dockTools(of: tab, .right)
+    let tools = try XCTUnwrap(engine.inMemoryTools(of: tab))
+    XCTAssertTrue(window.firstResponder === tools.view)
+    let commands = Commands(), suite = "dev.arkt.tests.toolsPriority.\(UUID().uuidString)"
+    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let items = [item(#selector(Commands.showSettings(_:)), "j", .command, target: commands),
+                 item(#selector(Commands.closeTab(_:)), "w", .command, target: commands)]
+    try withMainMenu(items) {
+      let menu = try XCTUnwrap(NSApp.mainMenu)
+      let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu),
+                                      defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+      ShortcutCatalog.bind(model: model, to: menu)
+      defer { ShortcutCatalog.unbind(from: menu) }
+      model.setPriority(.website, for: ShortcutActionID("showSettings"))
+      model.setPriority(.arkt, for: ShortcutActionID("showSettings"))
+      XCTAssertEqual(model.priority(for: ShortcutActionID("showSettings")), .arkt)
+      tools.placeholder.usedKeys = ["j", "w"]
+      XCTAssertTrue(window.performKeyEquivalent(with: try key(kVK_ANSI_J, "j", .command, in: window)))
+      XCTAssertEqual(commands.chosen, [], "the tools had it")
+      XCTAssertTrue(window.performKeyEquivalent(with: try key(kVK_ANSI_W, "w", .command, in: window)))
+      XCTAssertEqual(commands.chosen, ["w"])
+    }
+  }
+
   /// Control-Tab opens the tab switcher also from the tools.
   func testControlTabInTheToolsSwitchesTabs() throws {
     let controller = makeWindow()

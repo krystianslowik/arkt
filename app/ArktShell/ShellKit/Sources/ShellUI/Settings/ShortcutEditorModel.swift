@@ -471,6 +471,10 @@ public final class ShortcutEditorModel {
   }
 
   private func persist() {
+    // A key back at its default may make the saved choice what the command has anyway: nothing to keep then.
+    for (id, priority) in priorities where overrides[id] == nil && priority == ownPriority(of: id) {
+      priorities[id] = nil
+    }
     refreshBlockedOverrides()
     var stored = foreignOverrides
     for (id, value) in overrides {

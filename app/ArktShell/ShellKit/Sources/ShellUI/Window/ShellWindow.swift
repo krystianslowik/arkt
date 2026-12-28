@@ -5,7 +5,7 @@ import EngineAPI
 /// behavior and resizing, so this is a titled, full-size-content window with a hidden, transparent titlebar
 /// whose standard buttons are moved into the sidebar.
 @MainActor
-public final class ShellWindow: NSWindow {
+public final class ShellWindow: NSWindow, PageKeyboardWindow {
   public var metrics = ShellMetrics.standard
 
   public init(contentRect: NSRect) {
@@ -199,6 +199,8 @@ public final class ShellWindow: NSWindow {
   public var reservedKeys = ReservedKeys.arkt
   /// The user's choice per command comes before them (#441).
   private var shortcutRouter = ShortcutRouter()
+  /// Set by `ShellWindowController`.
+  var pageHasKeyboard: @MainActor () -> Bool = { false }
 
   /// Asked before the reserved keys and the focused view: true when the controller took the key. Keys reserved only in
   /// some states go here, because a main-menu item, even disabled, would swallow its key in the others: Cmd-E while
@@ -215,7 +217,8 @@ public final class ShellWindow: NSWindow {
       return super.performKeyEquivalent(with: event) || keyEquivalentHandler?(event) == true
     }
     if keyEquivalentHandler?(event) == true || takesFullScreenKey(event) { return true }
-    let turn = shortcutRouter.turn(for: event, in: NSApp.mainMenu, reserved: reservedKeys)
+    let turn = shortcutRouter.turn(for: event, in: NSApp.mainMenu, reserved: reservedKeys,
+                                   pageHasKeyboard: pageHasKeyboard)
     if turn.takes(event, in: NSApp.mainMenu) { return true }
     return super.performKeyEquivalent(with: event)
   }

@@ -115,6 +115,38 @@ final class HistoryArrowKeyTests: XCTestCase {
     XCTAssertEqual(executed, [])
   }
 
+  /// "Arkt first" (#441) puts Back and Forward before the page for their arrows too, but never before a text field
+  /// of the page.
+  func testArktFirstTakesTheArrowsFromAPageButNotFromItsFields() throws {
+    let (window, page) = makeShellWindow()
+    try installMenu(aimedAt: window)
+    let menu = try XCTUnwrap(NSApp.mainMenu), suite = "dev.arkt.tests.historyPriority.\(UUID().uuidString)"
+    let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu),
+                                    defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+    ShortcutCatalog.bind(model: model, to: menu)
+    defer {
+      ShortcutCatalog.unbind(from: menu)
+      UserDefaults().removePersistentDomain(forName: suite)
+    }
+    model.setPriority(.arkt, for: ShortcutActionID("page.back"))
+    model.setPriority(.arkt, for: ShortcutActionID("page.forward"))
+    XCTAssertEqual(model.priorities.count, 2)
+    XCTAssertTrue(window.makeFirstResponder(page))
+    page.usesKeys = true
+
+    page.textInputType = 1
+    try press(kVK_LeftArrow, in: window)
+    try press(kVK_RightArrow, in: window)
+    XCTAssertEqual(page.keyEquivalents, 2, "the field keeps them")
+    XCTAssertEqual(executed, [])
+
+    page.textInputType = 0
+    try press(kVK_LeftArrow, in: window)
+    try press(kVK_RightArrow, in: window)
+    XCTAssertEqual(page.keyEquivalents, 2)
+    XCTAssertEqual(executed, [.back, .forward])
+  }
+
   /// The address bar, a rename field: the field editor moves the caret, and nothing goes back.
   func testAShellTextFieldKeepsTheKeysForTheCaret() throws {
     let (window, _) = makeShellWindow()
@@ -208,6 +240,8 @@ final class HistoryArrowKeyTests: XCTestCase {
 private final class PageView: NSView {
   var keyEquivalents = 0
   var usesKeys = false
+  /// As `RenderWidgetHostViewCocoa.textInputType`: 0 outside a text field.
+  @objc var textInputType = 0
   override var acceptsFirstResponder: Bool { true }
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     guard window?.firstResponder === self else { return false }

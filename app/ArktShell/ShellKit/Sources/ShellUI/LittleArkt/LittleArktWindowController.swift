@@ -241,6 +241,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     window.delegate = self
     window.nextResponder = self
     window.commandHost = engineHost
+    window.pageHasKeyboard = { [weak self] in self?.fullScreen.isPageFocused == true }       // #441, "press twice"
     window.onKeyEquivalent = { [weak self] event in self?.handleKeyEquivalent(event) ?? false }
     window.keyViewHandoff = { [weak self] view, reverse in
       self?.messageCards.focus(leaving: view, reverse: reverse) ?? false
