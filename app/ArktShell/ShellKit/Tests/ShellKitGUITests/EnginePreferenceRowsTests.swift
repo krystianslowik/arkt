@@ -25,9 +25,10 @@ final class EnginePreferenceRowsTests: XCTestCase {
   }
 
   private func make(_ preferences: InMemoryPreferences?, settings: AppSettings = .ephemeral(),
-                    pane: SettingsPane = .privacy, sites: (any EngineSiteSettings)? = nil)
-    -> SettingsWindowController {
+                    pane: SettingsPane = .privacy, sites: (any EngineSiteSettings)? = nil,
+                    clearing: BrowsingDataClearer? = nil) -> SettingsWindowController {
     var services = SettingsServices()
+    if let clearing { services.browsingDataTarget = { BrowsingDataTarget(clearer: clearing) } }
     services.siteSettings = sites
     services.enginePreferences = preferences
     let controller = SettingsWindowController(settings: settings, services: services)
@@ -59,7 +60,7 @@ final class EnginePreferenceRowsTests: XCTestCase {
   }
 
   private func sections(_ controller: SettingsWindowController) -> [String] {
-    let titles: Set<String> = ["Tracking", Self.defaults, "Sites with their own settings", "Crash reports",
+    let titles: Set<String> = ["Tracking", "Data", Self.defaults, "Sites with their own settings", "Crash reports",
                                "Websites", "Toolbar", "Sidebar"]
     return controller.visibleTexts().filter(titles.contains)
   }
@@ -104,11 +105,12 @@ final class EnginePreferenceRowsTests: XCTestCase {
   }
 
   func testWithEverythingTheGroupsFollowTheDesign() {
-    let controller = make(InMemoryPreferences())
+    var controller = make(InMemoryPreferences())
     XCTAssertEqual(sections(controller), ["Tracking", "Crash reports"])
     XCTAssertEqual(comingLater(controller, .privacy), "Coming later: clearing browsing data.")
-    XCTAssertNil(SettingsWindowController.comingLater(in: .privacy, shown: Set(SettingsWindowController.EngineRow.allCases),
-                                                      canClearBrowsingData: true), "nothing is left to come")
+    controller = make(InMemoryPreferences(), clearing: BrowsingDataClearer(InMemoryDataClearing()))
+    XCTAssertEqual(sections(controller), ["Tracking", "Data", "Crash reports"])
+    XCTAssertNil(comingLater(controller, .privacy), "nothing is left to come")
   }
 
   /// Sites holds two parts that come on their own: the defaults, then the list. With neither there is no pane.
