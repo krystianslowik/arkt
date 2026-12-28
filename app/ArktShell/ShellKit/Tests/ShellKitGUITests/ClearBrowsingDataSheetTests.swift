@@ -115,7 +115,7 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
   }
 
   /// The panel of every window sheet, not the system's white one, and it follows the sheet when a line wraps.
-  func testItIsDrawnOnTheBrandSurface() async throws {
+  func testItIsDrawnOnThePanelOfEveryWindowSheet() async throws {
     for (name, flavor) in [(NSAppearance.Name.aqua, ThemeFlavor.light), (.darkAqua, .dark)] {
       let (sheet, _) = open(Self.longest())
       let window = try XCTUnwrap(sheet.window), view = try XCTUnwrap(window.contentView)
@@ -127,19 +127,27 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
       await counted(sheet)
       XCTAssertGreaterThan(view.bounds.height, height, "the summary wraps")
       XCTAssertEqual(sheet.content.bounds.size, view.bounds.size)
-      view.layoutSubtreeIfNeeded()
-      let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-      view.cacheDisplay(in: view.bounds, to: rep)
-      let scale = CGFloat(rep.pixelsWide) / view.bounds.width
-      let surface = BrandTokens.surfaceBrand.resolve(flavor)
+      // Beside an empty panel, drawn the same way: a screen's colors do not match the tokens to the digit.
+      let panel = DialogFrameView(content: NSView(), size: view.bounds.size)
+      let plain = DialogWindow(panel: panel)
+      plain.isReleasedWhenClosed = false
+      plain.appearance = window.appearance
+      windows.append(plain)
       for y in [20, view.bounds.height / 2, view.bounds.height - 20] {
-        let color = try XCTUnwrap(rep.colorAt(x: Int(8 * scale), y: Int(y * scale))?.usingColorSpace(.sRGB))
-        for (drawn, token) in [(color.redComponent, surface.red), (color.greenComponent, surface.green),
-                               (color.blueComponent, surface.blue), (color.alphaComponent, 1)] {
-          XCTAssertEqual(drawn, token, accuracy: 0.012, "\(flavor) at \(y): \(color)")
-        }
+        let (drawn, expected) = try (color(of: view, atY: y), color(of: panel, atY: y))
+        XCTAssertEqual(drawn, expected, "\(flavor) at \(y)")
+        XCTAssertEqual(drawn.alphaComponent, 1)
+        XCTAssertEqual(drawn.brightnessComponent > 0.5, flavor == .light)
       }
     }
+  }
+
+  private func color(of view: NSView, atY y: CGFloat) throws -> NSColor {
+    view.layoutSubtreeIfNeeded()
+    let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: rep)
+    let scale = CGFloat(rep.pixelsWide) / view.bounds.width
+    return try XCTUnwrap(rep.colorAt(x: Int(8 * scale), y: Int(y * scale))?.usingColorSpace(.sRGB))
   }
 
   func testAClickOnTheCostLineTogglesItsKind() async throws {
@@ -332,8 +340,13 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
 
   private func settings(_ engine: any EngineClient,
                         clearer: BrowsingDataClearer? = nil) throws -> SettingsWindowController {
+    guard let clearer = clearer ?? BrowsingDataClearer(engine: engine.dataClearing) else { return try settings(nil) }
+    return try settings { BrowsingDataTarget(clearer: clearer) }
+  }
+
+  private func settings(_ target: (@MainActor () -> BrowsingDataTarget)?) throws -> SettingsWindowController {
     var services = SettingsServices()
-    services.browsingDataClearer = clearer ?? BrowsingDataClearer(engine: engine.dataClearing)
+    services.browsingDataTarget = target
     let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
     controller.show(pane: .privacy)
@@ -382,6 +395,57 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
     now += 61
     controller.refreshLiveRows()
     XCTAssertEqual(captions(), ["History, cookies and cached files, for a time range."])
+  }
+
+  @MainActor private final class Front {
+    var id = EngineProfileID("work")
+    var all = [HistoryProfile(id: .default, name: "Default"), HistoryProfile(id: EngineProfileID("work"), name: "Work"),
+               HistoryProfile(id: EngineProfileID("shut"), name: "Shut")]
+  }
+
+  /// Settings clears the profile of the Space in front and says so; what the row says is about that profile alone.
+  func testSettingsClearsTheProfileInFrontAndNamesIt() async throws {
+    let engine = InMemoryEngine(), own = Self.sample(), work = Self.sample(), front = Front()
+    engine.dataClearing = own
+    engine.dataClearingOfProfiles[front.id] = work
+    let clearers = BrowsingDataClearers(engine: engine)
+    let profiles = HistoryProfiles(all: { front.all }, front: { front.id }, history: { _ in nil },
+                                   observe: { _ in SidebarObservation {} })
+    let controller = try settings(clearers.target(in: profiles))
+    let window = try XCTUnwrap(controller.window), root = try XCTUnwrap(window.contentView)
+    let button = try XCTUnwrap(clearButton(in: root)), count = own.entries.count
+    func sheet() throws -> ClearBrowsingDataSheet {
+      button.performClick(nil)
+      return try XCTUnwrap(window.attachedSheet?.windowController as? ClearBrowsingDataSheet)
+    }
+    let first = try sheet()
+    XCTAssertEqual(first.content.profileLabel?.stringValue, "Profile: Work")
+    await counted(first)
+    first.content.clearButton.performClick(nil)
+    await browserDataImportUntil("the sheet closing") { window.attachedSheet == nil }
+    XCTAssertEqual(work.entries.map(\.kind).filter { $0 != .cookies }.count, 0)
+    XCTAssertEqual(own.entries.count, count, "Default is untouched")
+    XCTAssertEqual(captions(in: root), ["Cleared just now"])
+
+    front.id = .default                                             // another Space, and back to Settings
+    controller.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification))
+    XCTAssertEqual(captions(in: root), [SettingsWindowController.clearBrowsingDataCaption], "Default was not cleared")
+    let second = try sheet()
+    XCTAssertEqual(second.content.profileLabel?.stringValue, "Profile: Default")
+    second.content.cancelButton.performClick(nil)
+    await browserDataImportUntil("the sheet closing") { window.attachedSheet == nil }
+
+    front.id = EngineProfileID("shut")
+    controller.refreshLiveRows()
+    XCTAssertFalse(button.isEnabled, "the engine cannot clear this one")
+    front.id = EngineProfileID("work")
+    controller.refreshLiveRows()
+    XCTAssertEqual(captions(in: root), ["Cleared just now"])
+
+    front.all = [front.all[0]]
+    let only = try sheet()
+    XCTAssertNil(only.content.profileLabel, "one profile: nothing names it")
+    XCTAssertTrue(only.model.clearer === clearers.clearer())
   }
 
   private func captions(in view: NSView) -> [String] {

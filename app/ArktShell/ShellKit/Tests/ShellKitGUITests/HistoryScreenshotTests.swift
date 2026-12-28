@@ -109,7 +109,7 @@ final class HistoryScreenshotTests: XCTestCase {
     section.reduceMotion = { true }
     section.toastView.reduceMotion = { true }
     section.announce = { _, _ in }
-    section.clearBrowsingData = { _, _ in }
+    section.clearBrowsingData = { _ in { _ in } }
     if let profile {
       let shown = HistoryProfile(id: EngineProfileID("shown"), name: profile)
       let all = [HistoryProfile(id: .default, name: "Default"), shown,

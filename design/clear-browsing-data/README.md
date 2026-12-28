@@ -11,8 +11,8 @@ Everyday chrome: system font, shell tokens. No main button: the only action that
 
 ## The sheet
 
-- A window sheet on Settings or the Library, 440 pt wide, padding 20, `surfaceBrand`, with the panel and corners of every
-  other window sheet (`DialogFrameView`).
+- A window sheet on Settings or the Library, 440 pt wide, padding 20, with the panel, color and corners of every other
+  window sheet (`DialogFrameView`).
 - **Title**: "Clear browsing data", 15 pt semibold.
 - **Range row** (14 pt below): "Time range" and a pop-up (Last hour, Today, 7 days, 4 weeks, All time); "Profile:
   <name>" trailing in 12 pt `textSecondary`.
@@ -69,7 +69,9 @@ Working choices of the first build (#637), for the maintainer to confirm. The ot
 
 - **Cookies** follow the range (on for All time, off below it) until the user sets the checkbox; then it stays as set.
 - **Profile** is not named while the engine has one profile. From the Library's History the sheet clears the profile
-  whose history shows (its picker, #101) and names it; each profile clears on its own, also at the same time.
+  whose history shows (its picker, #101), from Settings the profile of the Space in the browser window used last, and
+  names it; each profile clears on its own, also at the same time. The Settings row speaks of that profile alone.
+- Two sheets for one profile: the second waits for the first, then removes what it says itself.
 - "Cleared just now" gives way to the row's caption after a minute, the next time the pane shows or Arkt becomes active.
 - A sheet that comes back to the front after more than a minute counts its range again, from then.
 - A sheet opened while a clearing runs shows that clearing, and can be closed at once.

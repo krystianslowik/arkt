@@ -50,7 +50,7 @@ public struct SettingsServices {
   /// Settings > Spaces and Profiles > Archive (#448); no Archive group while nil.
   public var archiveRows: SettingsArchiveRows?
   /// Settings > Privacy and Security > Clear browsing data (#637); no row while nil: the engine cannot clear.
-  public var browsingDataClearer: BrowsingDataClearer?
+  public var browsingDataTarget: (@MainActor () -> BrowsingDataTarget)?
   /// Settings > Spaces and Profiles > Profiles (#611); nothing about profiles while nil or not offered.
   public var profiles: (any SettingsProfiles)?
   /// The engine's own settings (#616, #628, #629); no row of theirs while nil, nor for what it says it does not have.
