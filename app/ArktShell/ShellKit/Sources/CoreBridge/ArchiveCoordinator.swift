@@ -281,7 +281,8 @@ public final class ArchiveCoordinator {
     return (gone, restored.compactMap { back[$0.id] })
   }
 
-  /// `space` when the sidebar has it, else the first Space.
+  /// Where `item` goes back to: `fallback`, unless its own Space was deleted and `fallback` is of another profile; then
+  /// the first Space of the deleted one's profile, nil when there is none.
   private func space(forReopening item: ArchivedItem, preferring fallback: UUID) -> UUID? {
     let sidebar = source.sidebar
     guard case .space(let old) = item.source, sidebar.spaces[old] == nil,
@@ -290,6 +291,7 @@ public final class ArchiveCoordinator {
     return sidebar.spaceOrder.first { sidebar.spaces[$0]?.profile == profile }
   }
 
+  /// `space` when the sidebar has it, else the first Space.
   private func existingSpace(_ space: UUID?) -> UUID? {
     let sidebar = source.sidebar
     return space.flatMap { sidebar.spaces[$0] == nil ? nil : $0 } ?? sidebar.spaceOrder.first
