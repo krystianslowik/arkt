@@ -22,7 +22,12 @@ public final class ProfileMover {
   var askForSpace: @MainActor (SpaceProfileQuestion, NSWindow?, @escaping @MainActor (Bool) -> Void) -> Void = {
     _, _, answer in answer(false)
   }
-  private var sheet: DialogSheet?
+  /// After a profile opened, whoever asked for it, and for one that was open already: the engine can open one itself.
+  var didOpen: @MainActor (EngineProfileID) -> Void = { _ in }
+  /// The sheet on each window, held until its own answer or until the window closes.
+  private var sheets: [ObjectIdentifier: OpenSheet] = [:]
+  /// The questions without an answer, oldest first.
+  private var waiting: [Waiting] = []
   /// Where moved pages were, until their rows are shown: a pinned row's own address may be another.
   private var addresses: [NodeID: URL] = [:]
   /// How many changes wait for a profile to open: it is not deleted meanwhile.
@@ -34,6 +39,21 @@ public final class ProfileMover {
   /// The rows whose pages the user let go for the Undo under way, in that order, with the window that showed each:
   /// weak, as every window holds this object, and a row that is archived meanwhile stays in the list.
   private var left: [LeftPage] = []
+
+  private struct OpenSheet {
+    let sheet: DialogSheet
+    let answer: @MainActor (Bool) -> Void
+    let closing: any NSObjectProtocol
+  }
+
+  private struct Waiting {
+    let id = UUID()
+    weak var window: NSWindow?
+    /// Whether it still asks about what is there.
+    let isCurrent: @MainActor () -> Bool
+    /// Runs in place of the answer once it does not.
+    let onDrop: @MainActor () -> Void
+  }
 
   private struct LeftPage {
     weak var window: ShellWindowController?
@@ -59,13 +79,47 @@ public final class ProfileMover {
 
   private func present(_ content: DialogContent, on window: NSWindow?, answer: @escaping @MainActor (Bool) -> Void) {
     guard let window, window.attachedSheet == nil else { return answer(false) }
-    let sheet = DialogSheet(content: content)
-    sheet.onAnswer = { [weak self] response in
-      self?.sheet = nil
-      answer(response == .primary)
+    let key = ObjectIdentifier(window), sheet = DialogSheet(content: content)
+    let closing = NotificationCenter.default.addObserver(
+      forName: NSWindow.willCloseNotification, object: window, queue: nil
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.takeSheet(key)?(false) }
     }
-    self.sheet = sheet
+    sheets[key] = OpenSheet(sheet: sheet, answer: answer, closing: closing)
+    sheet.onAnswer = { [weak self] response in self?.takeSheet(key)?(response == .primary) }
     sheet.begin(on: window)
+  }
+
+  func sheet(on window: NSWindow?) -> DialogSheet? { window.flatMap { sheets[ObjectIdentifier($0)]?.sheet } }
+
+  /// Ends the sheet of that window and returns what waits for its answer.
+  private func takeSheet(_ key: ObjectIdentifier) -> (@MainActor (Bool) -> Void)? {
+    guard let open = sheets.removeValue(forKey: key) else { return nil }
+    NotificationCenter.default.removeObserver(open.closing)
+    open.sheet.dismiss()
+    return open.answer
+  }
+
+  /// A question that `dropOldQuestions` can take back. The result is false for an answer that comes after that.
+  private func wait(on window: NSWindow?, isCurrent: @escaping @MainActor () -> Bool,
+                    onDrop: @escaping @MainActor () -> Void) -> @MainActor () -> Bool {
+    let question = Waiting(window: window, isCurrent: isCurrent, onDrop: onDrop)
+    waiting.append(question)
+    return { [weak self] in
+      guard let self, let index = waiting.firstIndex(where: { $0.id == question.id }) else { return false }
+      waiting.remove(at: index)
+      return true
+    }
+  }
+
+  /// After a change: a question in another window that no longer fits the sidebar closes, and that window is told.
+  private func dropOldQuestions() {
+    let old = waiting.filter { !$0.isCurrent() }
+    waiting.removeAll { question in old.contains { $0.id == question.id } }
+    for question in old {
+      if let window = question.window { _ = takeSheet(ObjectIdentifier(window)) }
+      question.onDrop()
+    }
   }
 
   /// The tabs of `nodes` that would change their profile at `location`.
@@ -89,8 +143,10 @@ public final class ProfileMover {
       mover.source.profile(at: location) == profile && mover.tabsChangingProfile(nodes, to: location) == tabs
         && mover.question(for: tabs, to: location, profile: profile) == question
     }
+    let isAnswer = wait(on: window, isCurrent: { [weak self] in self.map(isUnchanged) ?? false },
+                        onDrop: { onError(Self.changedMeanwhile) })
     ask(question, window) { [weak self] confirmed in
-      guard confirmed, let self else { return }
+      guard isAnswer(), confirmed, let self else { return }
       guard isUnchanged(self) else { return onError(Self.changedMeanwhile) }
       open(EngineProfileID(profile), onFailure: { onError(Self.failure(of: name)) }) { [weak self] in
         guard let self else { return }
@@ -117,8 +173,11 @@ public final class ProfileMover {
     let name = source.shownProfileName(space.profile)
     let isUnchanged: @MainActor () -> Bool = { [source] in source.space(space.id)?.profile == space.profile }
     let question = ProfileMoveQuestion(tabs: 1, destination: space.title, profile: name, hasOpenPage: true)
+    let isAnswer = wait(on: window, isCurrent: isUnchanged, onDrop: { [weak self, weak window] in
+      self?.tell(Self.changedMeanwhile, window)
+    })
     ask(question, window) { [weak self] confirmed in
-      guard confirmed, let self else { return }
+      guard isAnswer(), confirmed, let self else { return }
       guard isUnchanged() else { return tell(Self.changedMeanwhile, window) }
       open(EngineProfileID(space.profile), onFailure: { [weak self] in self?.tell(Self.failure(of: name), window) },
            then: { [weak self] in if isUnchanged() { go() } else { self?.tell(Self.changedMeanwhile, window) } })
@@ -228,10 +287,15 @@ public final class ProfileMover {
   func open(_ profile: EngineProfileID, onFailure: @escaping @MainActor () -> Void,
             then body: @escaping @MainActor () -> Void) {
     if leaving.contains(profile) { return onFailure() }
-    if profile == .default || engine.isProfileOpen(profile) { return body() }
+    if profile == .default { return body() }
+    if engine.isProfileOpen(profile) {
+      didOpen(profile)
+      return body()
+    }
     opening[profile, default: 0] += 1
     Task {
       let isOpen = await engine.openProfile(profile)
+      if isOpen { didOpen(profile) }
       if isOpen { body() } else { onFailure() }
       openingDidEnd(of: profile)
     }
@@ -241,10 +305,16 @@ public final class ProfileMover {
   /// engine would make it again, empty.
   func open(_ profile: EngineProfileID) async -> Bool {
     guard exists(profile) else { return false }
-    if profile == .default || engine.isProfileOpen(profile) { return true }
+    if profile == .default { return true }
+    if engine.isProfileOpen(profile) {
+      didOpen(profile)
+      return true
+    }
     opening[profile, default: 0] += 1
     defer { openingDidEnd(of: profile) }
-    return await engine.openProfile(profile)
+    let isOpen = await engine.openProfile(profile)
+    if isOpen { didOpen(profile) }
+    return isOpen
   }
 
   private func openingDidEnd(of profile: EngineProfileID) {
@@ -255,7 +325,9 @@ public final class ProfileMover {
   /// False while a change, or a row of a window, waits for `profile` to open: it would come back empty.
   func beginDeleting(_ profile: EngineProfileID) -> Bool {
     let isAwaited = opening[profile] != nil || windows().contains { $0.openingProfiles.contains(profile) }
-    return !isAwaited && leaving.insert(profile).inserted
+    guard !isAwaited, leaving.insert(profile).inserted else { return false }
+    dropOldQuestions()
+    return true
   }
 
   func endDeleting(_ profile: EngineProfileID) { leaving.remove(profile) }
@@ -279,6 +351,11 @@ public final class ProfileMover {
   /// without a question.
   @discardableResult
   func exchange(_ tabs: [NodeID], write: @MainActor () -> Bool) -> Bool {
+    defer { dropOldQuestions() }
+    return exchangePages(of: tabs, write: write)
+  }
+
+  private func exchangePages(of tabs: [NodeID], write: @MainActor () -> Bool) -> Bool {
     let windows = self.windows().filter { !$0.isPrivateWindow && !$0.isClosed }
     windows.forEach { $0.beginPageChange() }
     defer {
@@ -347,12 +424,16 @@ public final class ProfileMover {
     let old = info.profile, name = source.shownProfileName(profile)
     let failure = "The \(name) profile didn't open, so \(info.title) keeps its profile."
     let question = self.question(for: space, to: profile)
+    // Why the change does not fit the sidebar any more; nil while it does.
+    let obstacle: @MainActor () -> SpaceChange? = { [weak self] in
+      guard let self, source.space(space)?.profile == old else { return .unchanged }
+      if leaving.contains(EngineProfileID(profile)) { return .failed(failure) }         // an empty Space does not ask
+      if self.question(for: space, to: profile) == question { return nil }
+      return .failed("The sidebar changed meanwhile, so \(info.title) keeps its profile.")
+    }
     let change: @MainActor () -> Void = { [weak self] in
-      guard let self, source.space(space)?.profile == old else { return done(.unchanged) }
-      if leaving.contains(EngineProfileID(profile)) { return done(.failed(failure)) }   // an empty Space does not ask
-      guard self.question(for: space, to: profile) == question else {
-        return done(.failed("The sidebar changed meanwhile, so \(info.title) keeps its profile."))
-      }
+      guard let self else { return done(.unchanged) }
+      if let obstacle = obstacle() { return done(obstacle) }
       if isWaitingToClose(self.tabs(of: space)) {
         return done(.failed("A page is waiting for your answer, so \(info.title) keeps its profile."))
       }
@@ -363,14 +444,16 @@ public final class ProfileMover {
       done(.done)
     }
     guard let question else { return change() }
+    let isAnswer = wait(on: window, isCurrent: { obstacle() == nil }, onDrop: { done(obstacle() ?? .unchanged) })
     askForSpace(question, window) { [weak self] confirmed in
+      guard isAnswer() else { return }
       guard confirmed, let self else { return done(.unchanged) }
       open(EngineProfileID(profile), onFailure: { done(.failed(failure)) }, then: change)
     }
   }
 
   /// What there is to ask before `space` gets `profile`; nil for nothing.
-  private func question(for space: SpaceID, to profile: String) -> SpaceProfileQuestion? {
+  func question(for space: SpaceID, to profile: String) -> SpaceProfileQuestion? {
     guard let info = source.space(space) else { return nil }
     let tabs = self.tabs(of: space)
     let closes = !hasSpace(info.profile, besides: space) && !openFavorites(of: info.profile).isEmpty
@@ -396,6 +479,22 @@ public final class ProfileMover {
     guard let profile = source.space(space)?.profile else { return nil }
     let others = source.spaceOrder.filter { $0 != space }
     return others.isEmpty || others.contains { source.space($0)?.profile == profile } ? nil : profile
+  }
+
+  /// The profiles for the menu of `space`; none while there is nothing to choose, or the engine has only Default.
+  func choices(for space: SpaceID) -> [SpaceMenuProfile] {
+    guard engine.offersProfiles, source.hasSeveralProfiles, let current = source.space(space)?.profile else { return [] }
+    return source.profileIDs.map {
+      SpaceMenuProfile(id: $0, name: source.shownProfileName($0), isCurrent: $0 == current)
+    }
+  }
+
+  /// A choice in that menu: `changeProfile`, with a failure told on `window`.
+  func chooseProfile(_ profile: String, for space: SpaceID, on window: NSWindow?) {
+    guard engine.offersProfiles else { return }
+    changeProfile(of: space, to: profile, on: window) { [weak self] change in
+      if case .failed(let text) = change { self?.tell(text, window) }
+    }
   }
 
   /// The open pages of `profile`'s Favorites, in every window.

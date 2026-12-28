@@ -29,12 +29,14 @@ public final class BrowserDataImportSheet: NSWindowController {
   /// Test seam: what VoiceOver was told.
   private(set) var announcements: [String] = []
 
-  public init(source: any BrowserDataImportSource, reduceMotion: Bool? = nil) {
+  /// `profileName`: the profile the import goes into, to be named (#610).
+  public init(source: any BrowserDataImportSource, profileName: String? = nil, reduceMotion: Bool? = nil) {
     self.source = source
     let style = ImportViewStyle.sheet(for: root, reduceMotion: reduceMotion)
     let primary = ArchivePillButton(style: .primary, title: "Import", metrics: .normal)
     let secondary = ArchivePillButton(style: .neutral, title: "Cancel", metrics: .normal)
-    content = ImportContentView(source: source, style: style, primary: primary, secondary: secondary)
+    content = ImportContentView(source: source, style: style, primary: primary, secondary: secondary,
+                                profileName: profileName)
     lastPhase = source.state.phase
     let height = content.layoutContent(width: Self.width)
     let window = DialogWindow(panel: DialogFrameView(content: root, size: NSSize(width: Self.width, height: height)))

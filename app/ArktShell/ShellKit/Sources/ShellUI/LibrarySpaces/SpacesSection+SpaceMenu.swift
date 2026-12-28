@@ -2,11 +2,13 @@ import AppKit
 
 /// The menu of a Space at the head of its column (#1271, design/space-menu). A browser window runs what it can: the one
 /// used last. The board works without one too, so then it asks the sidebar and hands archiving to the app itself.
-/// Renaming and the question before Delete stay in the Library.
+/// Renaming and the questions before Delete and before another profile stay in the Library.
 extension SpacesSectionController {
   func menuState(of space: SpaceID) -> SpaceMenuState {
     var state = window(for: space)?.spaceMenuState(of: space, onBoard: true) ?? stateWithoutWindow(of: space)
     state.canResetPinned = regularWindows.contains { !$0.resettablePinnedTabs(in: space).isEmpty }
+    state.profiles = profileMover?.choices(for: space) ?? []
+    state.canChangeProfile = board.window?.attachedSheet == nil
     state.canDelete = onRemoveSpace != nil && board.window?.attachedSheet == nil
     return state
   }
@@ -31,6 +33,7 @@ extension SpacesSectionController {
     switch action {
     case .rename: column(of: space)?.beginRename()
     case .delete: delete(space)
+    case .setProfile(let profile): profileMover?.chooseProfile(profile, for: space, on: board.window)
     case .newTab, .newFolder, .newSpace:                      // these show their Space: a window comes to the front
       guard let window = window(for: space) ?? openBrowserWindow?() else { return }
       window.showWindow(nil)
@@ -85,7 +88,6 @@ extension SpacesSectionController {
     state.canClearToday = !today.isEmpty && onArchive != nil
     state.canMoveLeft = neighbour(of: space, by: -1) != nil
     state.canMoveRight = neighbour(of: space, by: 1) != nil
-    state.hasMoreProfiles = source.profileIDs.count > 1
     return state
   }
 

@@ -132,6 +132,13 @@ Asked when the Space has any tab, pinned or in Today, open or not, for the same 
 at once, except in the case below. The picker already shows the new profile; Cancel puts the old one back. Favorites do
 not move: the Space shows those of its new profile (BH-045).
 
+**From the menu of a Space** (its name, its dot, its column on the Spaces board): Profile, below Rename, opens a list of
+the profiles with a mark at the Space's own. It is there only with more than one profile. The question is the same one,
+on the window with the menu, for the board that of the Library. When the change fails, a message there says why.
+
+**Questions in several windows.** Each window has its own, and it waits for its own answer. When a change elsewhere makes
+one untrue, it closes: with a message when its Space keeps the profile, without one when the Space already has another.
+
 **The last Space of a profile.** Without a Space nothing shows the profile's Favorites, so their open pages close. When
 one is open, the question is asked even for an empty Space, and its text ends with "Open pages of the Default profile's
 Favorites close, and text you typed in them is lost." (the old profile's name). Deleting the last Space of a profile
@@ -153,6 +160,33 @@ of Default's, also when Default already has 12, as a restore does today. A folde
 sentence is left out. The profile's archive time goes too, and websites that Little Arkt remembered for it (BH-135) use
 Default again.
 
+## Extensions and sites of a profile (#610)
+
+Proposed; nothing of it shows with one profile, or while the engine offers only Default.
+
+- **Settings > Extensions, Extension Shortcuts and Sites** have a "Profile" row with a pop-up (as wide as a Space's
+  picker, at most 208 pt) over what it changes. One choice for the three: it starts at the profile of the Space in front
+  each time Settings opens and stays until it closes. Manage Extension... opens on the window's profile. The default
+  permissions above the list of sites are for all profiles, so they stay over the row.
+- A profile that is not open yet opens when it is chosen; one that is deleted gives way to Default. One that does not
+  open says so, with **Try Again** below; the keyboard then moves to the pop-up, and VoiceOver hears how it ended.
+- **Saved passwords** open in the profile of the Space in front of the window used last, and the row names it.
+- **Little Arkt in the Archive**: a page keeps its profile. Restored, it goes to the current Space when that has the
+  profile, else to the first one that has. A page of a deleted profile, and one from before profiles, is Default's;
+  without a Space of its profile it goes to the current one.
+- **The rows of a deleted Space in the Archive** follow the same rule, also after a restart, except that Undo leaves
+  them in the Archive when no Space has their profile. A row archived before Arkt kept profiles does not say which it
+  had: once Arkt has been restarted after its Space was deleted, it goes to the current Space.
+- **A window the engine asks for** in a profile that is not open does not open, instead of opening in Default.
+  The window used last says "The Work profile didn't open", once for several at once and never in a private window.
+- **An extension's own pages.** Options and the Web Store's report page open in a Space of the profile, which comes to
+  the front first, also when it is empty. While no Space has the profile, both are off and say so.
+- The Web Store and the page to review permissions open in a Space of the chosen profile. Without such a Space the
+  button is off, and its row says why.
+- **The sidebar's extensions menu and the command bar** show those of the Space in front.
+- **Install message**: in the window used last that shows the profile, else in the window used last, which then names it.
+- **At launch** the profile of every Space opens in the background.
+
 ## Words
 
 | Place | Text |
@@ -168,6 +202,14 @@ Default again.
 | Same, no page open | Its tabs open with the Work profile's sign-ins and cookies. Reading then shows the Work profile's Favorites. |
 | Added, last Space of a profile with an open Favorite | Open pages of the Default profile's Favorites close, and text you typed in them is lost. |
 | Move, no page open | **Move this tab to Personal?** Personal uses the Default profile. The page opens there with the Default profile's sign-ins and cookies. (Several: "The pages open there with that profile's ...") Cancel, **Move** |
+| Chosen profile opens | Opening the Work profile... |
+| It does not open | The Work profile didn’t open. **Try Again** |
+| Saved passwords | Opens the Work profile’s list in a tab. macOS asks before a password is shown. |
+| No Space has it, Extensions | No Space uses the Work profile yet. |
+| Extension added, no window shows the profile | “Notes” added in Work |
+| App shortcut that an extension of another profile has | ... is already used by Open Mail (Mail) in Work. |
+| Import, before it starts | What you import goes into the Default profile. |
+| Incognito window without a page | Open a page and it shows up here. Incognito windows use the Default profile. |
 | Archive time | **Use 24 hours for every profile?** You changed it for Work. All Profiles changes the other 2 as well. All Profiles, Cancel, **Only This Profile** |
 | Same, with Never | **Turn off archiving for every profile?** |
 | Same, one other profile | You changed it for Work. All Profiles changes the other one as well. |
@@ -187,4 +229,4 @@ Default again.
 
 - The question before a page from Little Arkt opens in another profile: `docs/design/little-arkt.md` (BH-135, BH-136).
 - Choosing the profile from a Space's header in the sidebar (BH-038).
-- Private windows, which use no profile of this list.
+- Choosing a profile for an import or an Incognito window: both use Default until they can do more, and say so.

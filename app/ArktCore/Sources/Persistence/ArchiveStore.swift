@@ -17,6 +17,8 @@ public struct ArchiveStore: Sendable {
   /// custom icon (#339); version 1 snapshots decode without it. Version 3 adds a split's title (`SplitItem.title`,
   /// #787); a version 1 or 2 row is read with its splits unnamed. This is the newest version this build reads and
   /// writes; each row is stamped with the oldest version that holds it (`formatVersion(of:)`).
+  /// The profile of an entry (#610) stands beside the snapshot's own keys, not in it, and needs no version:
+  /// a build that does not know the key reads the entry without it.
   /// Raising it alone makes no copy before the update (`ArktDatabase.pendingUpdate`): raise it together with the
   /// sidebar format or a migration, or extend that check.
   public static let snapshotFormatVersion = 3
@@ -239,6 +241,31 @@ public struct ArchiveStore: Sendable {
   }
 }
 
+/// The `snapshot` column: the snapshot's JSON with the profile of the entry (#610) as one more key.
+private struct StoredEntry: Codable {
+  var snapshot: NodeSnapshot
+  var profile: ProfileID?
+
+  private enum CodingKeys: String, CodingKey { case profile }
+
+  init(snapshot: NodeSnapshot, profile: ProfileID?) {
+    self.snapshot = snapshot
+    self.profile = profile
+  }
+
+  /// A profile that cannot be read never costs the page.
+  init(from decoder: any Decoder) throws {
+    snapshot = try NodeSnapshot(from: decoder)
+    profile = try? decoder.container(keyedBy: CodingKeys.self).decode(ProfileID.self, forKey: .profile)
+  }
+
+  func encode(to encoder: any Encoder) throws {
+    try snapshot.encode(to: encoder)
+    var container = encoder.container(keyedBy: CodingKeys.self)
+    try container.encodeIfPresent(profile, forKey: .profile)
+  }
+}
+
 private struct InsertRow: Sendable {
   var id: String
   var reason: String
@@ -272,7 +299,7 @@ private struct InsertRow: Sendable {
     title = item.title
     url = item.url?.storedAddress.absoluteString
     let stored = item.snapshot.withoutUsersAndPasswords()
-    snapshot = try encoder.encode(stored)
+    snapshot = try encoder.encode(StoredEntry(snapshot: stored, profile: item.profile))
     searchText = ArchiveSearch.searchText(of: stored)
   }
 }
@@ -307,8 +334,9 @@ private struct FetchedRow: Sendable {
       let version = formatVersion, version <= ArchiveStore.snapshotFormatVersion,
       let reason = reason.flatMap(ArchiveReason.init(rawValue:)),
       let archivedAt, let body = snapshot,
-      let decoded = try? decoder.decode(NodeSnapshot.self, from: body), decoded.id == id
+      let stored = try? decoder.decode(StoredEntry.self, from: body), stored.snapshot.id == id
     else { return nil }
+    let decoded = stored.snapshot
     let snapshot = version >= 3 ? decoded : decoded.withoutSplitTitles()
     let source: ArchiveSource
     switch sourceKind {
@@ -331,7 +359,7 @@ private struct FetchedRow: Sendable {
     }
     return ArchivedItem(
       reason: reason, archivedAt: Date(timeIntervalSinceReferenceDate: archivedAt), source: source,
-      section: section, snapshot: snapshot)
+      section: section, profile: stored.profile, snapshot: snapshot)
   }
 }
 

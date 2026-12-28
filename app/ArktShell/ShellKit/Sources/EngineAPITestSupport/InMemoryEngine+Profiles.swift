@@ -44,6 +44,8 @@ extension InMemoryEngine {
     guard profile != .default, !keepsProfiles, !windowProfiles.values.contains(profile) else { return false }
     openProfiles.remove(profile)
     profileHistories[profile] = nil
+    profileData[profile] = nil
+    profileObjects[profile] = nil
     deletedProfiles.append(profile)
     return true
   }

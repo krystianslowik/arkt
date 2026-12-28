@@ -163,6 +163,7 @@ struct ArcImportCoordinatorTests {
       guard case .space(let id) = item.source else { continue }
       spaceSources += 1
       #expect(harness.source.sidebar.spaces[id] != nil)
+      #expect(item.profile == harness.source.sidebar.spaces[id]?.profile)
     }
     #expect(spaceSources > 0)
   }

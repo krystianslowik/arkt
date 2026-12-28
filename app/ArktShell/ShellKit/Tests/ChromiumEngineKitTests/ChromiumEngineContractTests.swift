@@ -49,7 +49,7 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 106)
+    #expect(names.count == 108)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
     #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...45))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
@@ -96,7 +96,8 @@ struct ChromiumEngineContractTests {
       == [.dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 101 }.map(\.check)
       == [.profileIsDeletedOnceItsWindowsAreClosed, .downloadNamesTheProfileOfItsPage,
-          .historyOfAProfileIsThereWhileItIsOpen, .visitIsListedOnlyInItsProfile])
+          .historyOfAProfileIsThereWhileItIsOpen, .visitIsListedOnlyInItsProfile,
+          .extensionsAreThoseOfTheirProfile, .sitePermissionsAreThoseOfTheirProfile])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 637 }.map(\.check)
       == [.clearingRemovesOnlyTheKindsAsked])
   }

@@ -28,6 +28,65 @@ struct ArchiveStoreTests {
     #expect(try await store.items(limit: 1).items == [new])
   }
 
+  /// #610: in the format every build reads. A build that does not know the profile finds the page as before.
+  @Test func theProfileOfALittleArktPageIsKeptInTheSameFormat() async throws {
+    let database = try ArktDatabase.inMemory()
+    let store = ArchiveStore(database: database)
+    var item = Self.tab("Little", url: "https://example.com/l", source: .littleArc, at: 1)
+    item.profile = "work"
+    #expect(try await store.add([item], onConflict: .replace) == 1)
+    #expect(try await store.items().items == [item])
+    let row = try #require(try await database.writer.read { db in
+      try Row.fetchOne(db, sql: "SELECT format_version, snapshot FROM archived_item").map {
+        (version: $0["format_version"] as Int?, body: $0["snapshot"] as Data?)
+      }
+    })
+    #expect(row.version == 1)
+    #expect(try SidebarStorageFormat.makeDecoder().decode(NodeSnapshot.self, from: try #require(row.body))
+            == item.snapshot)
+  }
+
+  /// #610: a tab archived before its Space was deleted, and the Space's own tabs, still know the profile after a restart.
+  @Test func theRowsOfADeletedSpaceKnowItsProfileAfterARestart() async throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent("arkt.sqlite")
+    var sidebar = Sidebar()
+    let work = try sidebar.addProfile(name: "Work")
+    let home = sidebar.addSpace(title: "Home"), old = sidebar.addSpace(title: "Old", profile: work)
+    let office = sidebar.addSpace(title: "Office", profile: work)
+    let url = try #require(URL(string: "https://example.com/a"))
+    let before = try sidebar.addTab(url: url, title: "Before", in: .today(old))
+    _ = try sidebar.addTab(url: url, title: "With it", in: .pinned(old))
+    var items = [try Archiver.archive(before, from: &sidebar, reason: .auto, at: Self.at(1))]
+    items += Archiver.removeSpace(old, from: &sidebar, at: Self.at(2))
+    do {
+      let database = try ArktDatabase.open(at: file)
+      _ = try await ArchiveStore(database: database).add(items, onConflict: .replace)
+      try database.close()
+    }
+    let read = try await ArchiveStore(database: try ArktDatabase.open(at: file)).items().items
+    #expect(read.count == 2)
+    for item in read {
+      #expect(item.profile == work)
+      #expect(Archiver.destination(of: item, in: sidebar, fallbackSpace: home).location == .today(office))
+    }
+  }
+
+  /// A row from before, and one whose profile cannot be read: Default's page, and never a lost one.
+  @Test(arguments: ["", ",\"profile\":7"])
+  func aLittleArktRowWithoutAProfileIsRead(_ added: String) async throws {
+    let database = try ArktDatabase.inMemory()
+    let store = ArchiveStore(database: database)
+    let item = Self.tab("Little", url: "https://example.com/l", source: .littleArc, at: 1)
+    _ = try await store.add([item], onConflict: .replace)
+    let plain = String(decoding: try SidebarStorageFormat.makeEncoder().encode(item.snapshot), as: UTF8.self)
+    let body = Data((String(plain.dropLast()) + added + "}").utf8)
+    try await database.writer.write { try $0.execute(sql: "UPDATE archived_item SET snapshot = ?", arguments: [body]) }
+    #expect(try await store.items().items == [item])
+  }
+
   /// #612: neither in the snapshot, nor in the address and search columns, also for a tab inside a folder.
   @Test func aUserNameAndPasswordInAnAddressAreNotWritten() async throws {
     let database = try ArktDatabase.inMemory()

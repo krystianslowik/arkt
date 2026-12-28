@@ -154,16 +154,43 @@ extension SettingsWindowController {
   @discardableResult
   private func ensureExtensionShortcuts() -> ExtensionShortcutsModel? {
     if let model = extensionShortcuts { return model }
-    guard let engine = services.extensions else { return nil }
+    connectExtensionOwners()
+    guard let engine = shownExtensions else { return nil }
+    let model = makeExtensionShortcuts(engine)
+    extensionShortcuts = model
+    return model
+  }
+
+  private func makeExtensionShortcuts(_ engine: any EngineExtensions) -> ExtensionShortcutsModel {
     let editor = services.shortcutEditor
-    let model = ExtensionShortcutsModel(engine: engine, editor: editor) { [weak self] in
+    return ExtensionShortcutsModel(engine: engine, editor: editor) { [weak self] in
       guard let self else { return [:] }
       return ShortcutCatalog.keptOwnerIndex(in: self.services.shortcutsMenu(),
                                             editable: Set(editor?.catalog.map(\.id) ?? []))
     }
-    if let editor { model.connect(editor) }
-    extensionShortcuts = model
-    return model
+  }
+
+  /// The recorder of an app shortcut asks the extensions of every open profile, whichever is shown (#610).
+  private func connectExtensionOwners() {
+    guard extensionOwnersModel == nil, let editor = services.shortcutEditor, let engine = services.extensions else {
+      return
+    }
+    let model = makeExtensionShortcuts(engine)
+    extensionOwnersModel = model
+    model.connect(editor) { [weak self] in
+      guard let data = self?.services.dataProfiles else { return [] }
+      let others = data.all().filter { $0.id != .default }
+      return others.compactMap { profile in data.extensions(profile.id).map { (engine: $0, profile: profile.name) } }
+    }
+  }
+
+  /// Another profile's rows come (#610): the model, its observation and its controls go.
+  func forgetExtensionShortcuts() {
+    extensionCommandsObservation?.cancel()
+    extensionCommandsObservation = nil
+    extensionShortcuts = nil
+    extensionShortcutControls = [:]
+    extensionRowsNeedRefresh = false
   }
 
   /// A command set, cleared or removed elsewhere. While a recorder listens the rows wait (unless its command went
@@ -207,8 +234,13 @@ extension SettingsWindowController {
   /// The Extension Shortcuts section, filtered by the Shortcuts search: the Cmd-E row, then one group per extension,
   /// and the conflict notice under the command it is about. The engine's commands and the owners are read once.
   func extensionShortcutBlocks() -> [SettingsBlockView] {
-    guard let model = ensureExtensionShortcuts() else { return [] }
     let query = shortcutsSearch.stringValue
+    let picker = services.extensions == nil ? nil : profileRow(.shortcuts)
+    guard let model = ensureExtensionShortcuts() else {
+      guard let picker, query.isEmpty, let note = unopenedProfileBlock(.shortcuts) else { return [] }
+      return [SettingsSectionView(title: "Extension Shortcuts", body: SettingsGroupView([picker])),
+              note]
+    }
     let index = model.ownerIndex()
     var rows: [SettingsBlockView] = []
     let cycle = ShortcutCatalog.Entry(title: Self.cycleTitle, keys: ["\u{2318}", "E"], spoken: "Command E")
@@ -235,6 +267,7 @@ extension SettingsWindowController {
         }
       }
     }
+    if let picker, !rows.isEmpty || query.isEmpty { rows.insert(picker, at: 0) }
     guard !rows.isEmpty else { return [] }
     return [SettingsSectionView(title: "Extension Shortcuts", body: SettingsGroupView(rows))]
   }
@@ -486,6 +519,7 @@ extension SettingsWindowController {
   }
 
   func announce(_ text: String) {
+    if let onAnnounce { return onAnnounce(text) }
     guard let window else { return }
     NSAccessibility.post(element: window, notification: .announcementRequested,
                          userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue])

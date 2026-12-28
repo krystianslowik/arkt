@@ -18,6 +18,9 @@ final class EngineWindowSlot {
   /// The site that has the screen or the pointer in this engine window (#613, #626); shown while the slot is in front.
   var exclusiveAccess: ExclusiveAccess?
 
+  /// The shell closes this engine window because nothing is in it: the browser window stays.
+  var isClosingEmpty = false
+
   init(profile: EngineProfileID, host: ShellEngineHost) {
     self.profile = profile
     self.host = host
@@ -30,6 +33,7 @@ final class EngineWindowSlot {
     tabObservation = nil
     windowObservation = nil
     exclusiveAccess = nil
+    isClosingEmpty = false
   }
 }
 

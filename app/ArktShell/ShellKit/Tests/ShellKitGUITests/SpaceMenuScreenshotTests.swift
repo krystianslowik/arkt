@@ -90,6 +90,59 @@ final class SpaceMenuScreenshotTests: XCTestCase {
     }
   }
 
+  /// `space-menu-profile-<light|dark>.png`: the profiles to choose from (#610), opened with the keys.
+  func testProfileShots() throws {
+    for dark in [false, true] {
+      let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+      NSApp.appearance = appearance
+      defer { NSApp.appearance = nil }
+      var sidebar = SidebarModel.Sidebar()
+      _ = sidebar.addSpace(title: "Home")
+      let id = try sidebar.addProfile(name: "Work")
+      _ = try sidebar.addProfile(name: "Client with a long name")
+      let work = sidebar.addSpace(title: "Work", profile: id)
+      for name in ["Release notes", "Design review", "Weekly report"] {
+        _ = try sidebar.addTab(url: url("page"), title: name, in: .today(work))
+      }
+      let engine = InMemoryEngine()
+      engine.offersProfiles = true
+      let source = ModelSidebarSource(sidebar: sidebar)
+      let family = SpaceThemeCatalog.defaultFamily
+      for space in source.spaceOrder { source.setTheme(space, to: dark ? family.dark : family.light) }
+      let set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { engine.host(of: $0) })
+      defer { set.closeAllForTesting() }
+      let controller = set.openWindow(opensFirstTab: false)
+      let window = try XCTUnwrap(controller.window)
+      window.setFrame(NSRect(x: 80, y: 80, width: 900, height: 620), display: true)
+      window.appearance = appearance
+      controller.onRemoveSpace = { _ in }
+      controller.sidebarController.showSpace(work)
+      settle(0.8)
+      let page = try XCTUnwrap(controller.page(of: work))
+      let menu = page.makeOptionsMenu()
+      let steps = menu.items.prefix { $0.title != "Profile" }.filter {
+        $0.isEnabled && !$0.isSeparatorItem && !$0.isAlternate
+      }.count
+      let keys = Timer(timeInterval: 0.4, repeats: false) { _ in
+        MainActor.assumeIsolated {
+          for key in Array(repeating: (NSEvent.SpecialKey.downArrow, UInt16(125)), count: steps + 1)
+            + [(.rightArrow, 124)] {
+            let text = String(key.0.unicodeScalar)
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+              guard let event = NSEvent.keyEvent(
+                with: type, location: .zero, modifierFlags: [.function, .numericPad], timestamp: 0,
+                windowNumber: 0, context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false,
+                keyCode: key.1) else { continue }
+              NSApp.postEvent(event, atStart: false)
+            }
+          }
+        }
+      }
+      RunLoop.main.add(keys, forMode: .common)
+      try saveWithMenu(menu, at: page.optionsButton, "profile-\(dark ? "dark" : "light")", after: 2)
+    }
+  }
+
   private func url(_ path: String) -> URL { URL(string: "https://example.com/\(path)")! }
 
   private func settle(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
@@ -120,10 +173,12 @@ final class SpaceMenuScreenshotTests: XCTestCase {
   }
 
   /// `screencapture` of the menu's window takes the window it belongs to with it. Then the menu closes by itself.
-  private func saveWithMenu(_ menu: NSMenu, at view: NSView, point: NSPoint = .zero, _ name: String) throws {
+  private func saveWithMenu(_ menu: NSMenu, at view: NSView, point: NSPoint = .zero, _ name: String,
+                            after delay: TimeInterval = 1) throws {
     shot = false
     file = folder.appendingPathComponent("space-menu-\(name).png")
-    let timer = Timer(timeInterval: 1, target: self, selector: #selector(shootMenu(_:)), userInfo: menu, repeats: false)
+    let timer = Timer(timeInterval: delay, target: self, selector: #selector(shootMenu(_:)), userInfo: menu,
+                      repeats: false)
     RunLoop.main.add(timer, forMode: .common)
     menu.popUp(positioning: nil, at: point, in: view)
     XCTAssertTrue(shot, "no menu window")

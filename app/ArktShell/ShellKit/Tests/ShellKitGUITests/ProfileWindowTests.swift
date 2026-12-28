@@ -1233,6 +1233,47 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(f.window.engineTab(of: f.homeTabs[0]), page)
   }
 
+  // MARK: A window the engine asks for
+
+  /// #610: never a window with the sign-ins of another profile. The engine's window closes again; a popup as well.
+  func testAWindowOfAProfileThatIsNotOpenIsRefused() throws {
+    let f = try makeFixture(opensWork: false)
+    f.engine.offersProfiles = true
+    f.engine.windowHostProvider = { [unowned set = f.set] in set.host(for: $0) }
+    let shown = f.set.controllers.count, windows = f.engine.windowIDs
+    let requests = [
+      EngineWindowRequest(kind: .extension, profile: f.work, initialURL: EngineWorld.url("a")),
+      EngineWindowRequest(kind: .page, profile: f.work, initialURL: EngineWorld.url("b"), isPopup: true),
+      EngineWindowRequest(kind: .extension, profile: f.work, isOffTheRecord: true),
+      EngineWindowRequest(kind: .startupURL, profile: f.work, initialURL: EngineWorld.url("c")),
+    ]
+    for request in requests {
+      let window = try XCTUnwrap(f.engine.openEngineWindow(request))
+      let host = try XCTUnwrap(f.engine.host(of: window))
+      XCTAssertTrue(host.isPrivate, "and its page is in no history")
+      XCTAssertFalse(host.window.isVisible)
+      waitUntil("the engine's window closed") { f.engine.windowIDs == windows }
+    }
+    XCTAssertEqual(f.window.toasts.current?.text, "The Work profile didn't open")
+    XCTAssertEqual(f.set.controllers.count, shown)
+    XCTAssertTrue(f.set.littleArkts.isEmpty)
+    XCTAssertEqual(f.set.openedProfiles, [.default])
+
+    f.engine.openProfiles.insert(f.work)
+    let window = try XCTUnwrap(f.engine.openEngineWindow(requests[0]))
+    XCTAssertEqual(f.engine.profile(of: window), f.work)
+    XCTAssertEqual(f.set.controllers.count, shown + 1, "an open one gets its window")
+  }
+
+  /// The product today: whatever the engine calls its profile, the window is Default's.
+  func testWithoutProfilesAWindowOfAnyNameIsDefaults() throws {
+    let f = try makeFixture(opensWork: false)
+    f.engine.windowHostProvider = { [unowned set = f.set] in set.host(for: $0) }
+    let shown = f.set.controllers.count
+    XCTAssertNotNil(f.engine.openEngineWindow(EngineWindowRequest(kind: .extension, profile: EngineProfileID("x"))))
+    XCTAssertEqual(f.set.controllers.count, shown + 1)
+  }
+
   // MARK: Little Arkt windows of another profile
 
   /// Closed, its profile deleted, then Cmd-Shift-T: the page stays in the Archive.

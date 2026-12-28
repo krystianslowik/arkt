@@ -30,8 +30,9 @@ extension ShellWindowController {
     profileWait = ProfileWait(node: node)
     pageLoading.refresh()
     guard openingProfiles.insert(profile).inserted else { return true }      // its answer shows this row too
-    Task { [weak self, engine] in
+    Task { [weak self, engine, profileMover] in          // the profile is open for all, also when this window is gone
       let didOpen = await engine.openProfile(profile)
+      if didOpen { profileMover.didOpen(profile) }
       self?.profileAnswered(profile, didOpen: didOpen)
     }
     return true

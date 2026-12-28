@@ -322,30 +322,42 @@ public final class ExtensionShortcutsModel {
 
   /// Makes extension commands conflict owners in the app shortcut editor (the reverse direction): recording an app
   /// shortcut an extension command holds opens the notice, and Use takes it from the command.
-  public func connect(_ editor: ShortcutEditorModel) {
+  /// `others`: the extensions of the other open profiles with their names (#610), which can hold the same shortcut.
+  public func connect(
+    _ editor: ShortcutEditorModel,
+    others: @escaping @MainActor () -> [(engine: any EngineExtensions, profile: String)] = { [] }
+  ) {
+    let owners = { [weak self] () -> [(engine: any EngineExtensions, profile: String?)] in
+      guard let self else { return [] }
+      return [(self.engine, nil)] + others().map { ($0.engine, $0.profile) }
+    }
     editor.extensionOwners = { [weak self] binding in
       guard let self else { return [] }
-      return self.engine.extensionCommands.compactMap { command in
-        guard let shortcut = command.shortcut, self.bindings(for: shortcut).contains(binding) else { return nil }
-        return ShortcutEditorModel.ProtectedConflict(title: Self.ownerTitle(command), binding: binding)
+      return owners().flatMap { owner in
+        owner.engine.extensionCommands.compactMap { command in
+          guard let shortcut = command.shortcut, self.bindings(for: shortcut).contains(binding) else { return nil }
+          let title = Self.ownerTitle(command) + (owner.profile.map { " in \($0)" } ?? "")
+          return ShortcutEditorModel.ProtectedConflict(title: title, binding: binding)
+        }
       }
     }
     // True when every holder lost it; otherwise the ones already cleared get it back and nothing changed.
     editor.releaseExtensionOwners = { [weak self] binding in
       guard let self else { return false }
-      var cleared: [ExtensionCommand] = []
-      for command in self.engine.extensionCommands {
+      var cleared: [(engine: any EngineExtensions, command: ExtensionCommand)] = []
+      let commands = owners().flatMap { owner in owner.engine.extensionCommands.map { (owner.engine, $0) } }
+      for (engine, command) in commands {
         guard let shortcut = command.shortcut, self.bindings(for: shortcut).contains(binding) else { continue }
-        let result = self.engine.setExtensionCommandShortcut(command.id, to: nil, scope: command.scope,
-                                                             replacingConflict: false)
-        guard result == .applied else {
-          for done in cleared {
-            _ = self.engine.setExtensionCommandShortcut(done.id, to: done.shortcut, scope: done.scope,
+        let result = engine.setExtensionCommandShortcut(command.id, to: nil, scope: command.scope,
                                                         replacingConflict: false)
+        guard result == .applied else {
+          for (engine, done) in cleared {
+            _ = engine.setExtensionCommandShortcut(done.id, to: done.shortcut, scope: done.scope,
+                                                   replacingConflict: false)
           }
           return false
         }
-        cleared.append(command)
+        cleared.append((engine, command))
       }
       return true
     }

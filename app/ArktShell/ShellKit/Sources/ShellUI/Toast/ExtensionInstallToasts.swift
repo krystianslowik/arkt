@@ -14,16 +14,27 @@ final class ExtensionInstallToasts {
   static let nameLimit = 40
   static let pinTitle = "Pin"
 
+  /// Where a message shows; `profile`: the name it carries, when that window shows another profile (#610).
+  struct Place {
+    var presenter: ToastPresenter
+    var profile: String?
+  }
+
   private var observation: EngineObservation?
 
   /// `presenter` is the window the toast goes to (the one most recently main); nil: none is open and no toast shows.
-  init(extensions: any EngineExtensions, presenter: @escaping @MainActor () -> ToastPresenter?) {
+  convenience init(extensions: any EngineExtensions, presenter: @escaping @MainActor () -> ToastPresenter?) {
+    self.init(following: extensions, place: { presenter().map { Place(presenter: $0) } })
+  }
+
+  init(following extensions: any EngineExtensions, place: @escaping @MainActor () -> Place?) {
     observation = extensions.observeExtensions { [weak extensions] event in
       // A browser import's installs have the import's own summary: no toast each, and the summary stays up.
       guard case .installed(let info) = event, info.source == .user, let extensions,
-            let presenter = presenter() else { return }
+            let place = place() else { return }
+      let presenter = place.presenter
       let isPinned = extensions.pinnedExtensionIDs.contains(info.id)
-      let toast = Self.toast(for: info, isPinned: isPinned)
+      let toast = Self.toast(for: info, isPinned: isPinned, profile: place.profile)
       if isPinned {
         presenter.show(toast)
       } else {
@@ -33,13 +44,15 @@ final class ExtensionInstallToasts {
   }
 
   /// "<name> added" in curly quotes, the name cut to `nameLimit`; VoiceOver hears the whole name without quotes.
-  static func toast(for info: InstalledExtension, isPinned: Bool) -> Toast {
+  /// "... added in Work" with a `profile`.
+  static func toast(for info: InstalledExtension, isPinned: Bool, profile: String? = nil) -> Toast {
+    let added = profile.map { "added in \($0)" } ?? "added"
     let name = info.name.trimmingCharacters(in: .whitespacesAndNewlines)
     let actionTitle = isPinned ? nil : pinTitle
-    guard !name.isEmpty else { return Toast(text: "Extension added", actionTitle: actionTitle) }
+    guard !name.isEmpty else { return Toast(text: "Extension \(added)", actionTitle: actionTitle) }
     let shown = name.count > nameLimit
       ? name.prefix(nameLimit - 1).trimmingCharacters(in: .whitespaces) + "\u{2026}"
       : name
-    return Toast(text: "\u{201C}\(shown)\u{201D} added", actionTitle: actionTitle, announcement: "\(name) added")
+    return Toast(text: "\u{201C}\(shown)\u{201D} \(added)", actionTitle: actionTitle, announcement: "\(name) \(added)")
   }
 }

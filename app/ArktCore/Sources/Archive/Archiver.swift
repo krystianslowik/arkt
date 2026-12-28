@@ -38,8 +38,10 @@ public enum Archiver {
     case .favorites(let profile)?: (.unknown, .favorites(profile: profile))
     default: (.unknown, nil)
     }
+    let profile: ProfileID? = if case .space(let space) = source { sidebar.spaces[space]?.profile } else { nil }
     sidebar.removePane(id)
-    return ArchivedItem(reason: reason, archivedAt: date, source: source, section: section, snapshot: snapshot)
+    return ArchivedItem(reason: reason, archivedAt: date, source: source, section: section, profile: profile,
+                        snapshot: snapshot)
   }
 
   /// Removes Space `id` (decision on #86: its Pinned items, then its Today items, go to the archive with reason
@@ -79,7 +81,9 @@ public enum Archiver {
   /// (appended) or the top of Today in its source Space when that Space still exists, or the end of its profile's
   /// Favorites, the Default profile's when that one was deleted (#611). Otherwise the default rules apply: folders
   /// appended to Pinned (BH-090) [I], tabs and splits at the top of Today [I], in the source Space if it still exists,
-  /// else in `fallbackSpace`; Little Arc (BH-138) and unknown sources use `fallbackSpace` [I]. Air Traffic Control
+  /// else in `fallbackSpace`; Little Arc (BH-138) and unknown sources use `fallbackSpace` [I]. Where `fallbackSpace`
+  /// is used, an item with a profile goes to a Space of that profile (#610, `space(of:in:preferring:)`), if there is
+  /// one; a deleted profile's is Default's. Air Traffic Control
   /// routing (BH-157) is applied by the caller when choosing `fallbackSpace`. Original ids are kept unless any id in
   /// the subtree is taken, then the whole subtree gets fresh ids. Any `SidebarError` from the insert (including
   /// `.nestingTooDeep`) is rethrown and the sidebar is unchanged on throw. `place` puts it there instead of where these
@@ -109,6 +113,12 @@ public enum Archiver {
     if case .favorites(let profile) = location { sidebar.hasProfile(profile) } else { true }
   }
 
+  /// The one rule for a page that comes back into its profile: `preferred` when that Space has `profile`, else the first
+  /// Space that does; nil while none has it.
+  public static func space(of profile: ProfileID, in sidebar: Sidebar, preferring preferred: SpaceID) -> SpaceID? {
+    ([preferred] + sidebar.spaceOrder).first { sidebar.spaces[$0]?.profile == profile }
+  }
+
   /// Where `restore` puts `item` by its own rules; a nil index is the end.
   public static func destination(
     of item: ArchivedItem, in sidebar: Sidebar, fallbackSpace: SpaceID
@@ -121,7 +131,9 @@ public enum Archiver {
     case (.pinned?, let original?): return (.pinned(original), nil)
     case (.today?, let original?): return (.today(original), 0)
     default:
-      let target = original ?? fallbackSpace
+      let target = original ?? item.profile.flatMap {
+        space(of: sidebar.hasProfile($0) ? $0 : Profile.defaultID, in: sidebar, preferring: fallbackSpace)
+      } ?? fallbackSpace
       if case .folder = item.snapshot.kind { return (.pinned(target), nil) }
       return (.today(target), 0)
     }

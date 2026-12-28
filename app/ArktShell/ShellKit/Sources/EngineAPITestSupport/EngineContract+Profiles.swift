@@ -49,7 +49,7 @@ extension EngineContract {
   }
 }
 
-// MARK: - Rule 42 (#101, #631): each profile's own history
+// MARK: - Rule 42 (#101, #610, #631): each profile's own history, extensions and site permissions
 
 extension EngineContract {
   public static func historyOfAProfileIsThereWhileItIsOpen(_ h: EngineHarness) async throws {
@@ -95,5 +95,72 @@ extension EngineContract {
     try await history.delete(matching: BrowsingHistoryQuery(), listedAt: nil)       // the page both have seen, too
     try await waitForVisits(0, in: history)
     try await waitForVisits(1, in: ofDefault)
+  }
+
+  public static func extensionsAreThoseOfTheirProfile(_ h: EngineHarness) async throws {
+    let engine = try profilesEngine(h)
+    guard let ofDefault = engine.extensions(of: .default) else {
+      throw ContractNotApplicable(driver: "EngineExtensions")
+    }
+    try require(ofDefault === (engine as? any EngineExtensions), "Default's are the engine's own")
+    let profile = EngineProfileID("contract-\(UUID().uuidString.lowercased())")
+    try require(engine.extensions(of: profile) == nil, "none while the profile is not open")
+    try require(!engine.isProfileOpen(profile), "asking does not open it")
+    try require(await engine.openProfile(profile), "a new profile opens")
+    let extensions = try requireValue(engine.extensions(of: profile), "the extensions of an open profile")
+    try require(extensions !== ofDefault, "an object of its own")
+    try require(engine.extensions(of: profile) === extensions, "the same one each time")
+
+    let before = ofDefault.isExtensionDeveloperModeEnabled
+    let other = extensions.isExtensionDeveloperModeEnabled
+    extensions.setExtensionDeveloperModeEnabled(!other)
+    try require(extensions.isExtensionDeveloperModeEnabled == !other, "developer mode changes in its profile")
+    try require(ofDefault.isExtensionDeveloperModeEnabled == before, "and in no other")
+
+    let window = try requireValue(engine.createWindow(host: h.makeWindowHost(), profile: profile),
+                                  "a window of an open profile")
+    if let removableExtension = h.removableExtension {
+      let normal = engine.createWindow(host: h.makeWindowHost())
+      let id = try await removableExtension(engine, [normal])
+      let isListed: @MainActor @Sendable () -> Bool = {
+        ofDefault.extensionActions(in: normal).contains { $0.extensionID == id }
+      }
+      try await wait("the window of Default to list \(id)", isListed)
+      let listed = extensions.extensionActions(in: window)
+      try require(!listed.contains { $0.extensionID == id }, "not in the other profile")
+      extensions.uninstallExtension(id, reportAbuse: false, in: window)
+      ofDefault.uninstallExtension(id, reportAbuse: false, in: window)
+      try await settleEvents(engine)
+      try require(isListed(), "neither the other profile nor a window of it takes the extension away")
+      ofDefault.uninstallExtension(id, reportAbuse: false, in: normal)
+      try await wait("\(id) to leave") { !isListed() }
+    }
+    engine.closeWindow(window)
+    try await waitUntil(timeout: .seconds(5)) { !engine.windowIDs.contains(window) }
+    try require(engine.extensions(of: profile) === extensions, "the same one without a window")
+    try require(await engine.deleteProfile(profile), "deleted once its windows are closed")
+    try require(engine.extensions(of: profile) == nil, "none of a deleted profile")
+  }
+
+  public static func sitePermissionsAreThoseOfTheirProfile(_ h: EngineHarness) async throws {
+    let engine = try profilesEngine(h)
+    let ofDefault = try siteSettingsWithoutTab(engine)
+    let profile = EngineProfileID("contract-\(UUID().uuidString.lowercased())")
+    try require(engine.siteSettings(of: .default) === ofDefault, "Default's are the ones of siteSettings")
+    try require(engine.siteSettings(of: profile) == nil, "none while the profile is not open")
+    try require(await engine.openProfile(profile), "a new profile opens")
+    let site = try requireValue(engine.siteSettings(of: profile), "the site permissions of an open profile")
+    try require(site !== ofDefault, "an object of its own")
+
+    let origin = "https://profile.example"
+    defer { ofDefault.resetPermissions(forOrigin: origin) }
+    let lists = { (site: any EngineSiteSettings) in site.sitesWithPermissions().contains { $0.origin == origin } }
+    site.setPermission(.camera, to: .block, forOrigin: origin)
+    try require(lists(site) && !lists(ofDefault), "a choice is listed only in its profile")
+    ofDefault.setPermission(.camera, to: .block, forOrigin: origin)
+    site.resetPermissions(forOrigin: origin)
+    try require(!lists(site) && lists(ofDefault), "a reset leaves the other profile's choice")
+    try require(await engine.deleteProfile(profile), "the profile goes again")
+    try require(engine.siteSettings(of: profile) == nil, "none of a deleted profile")
   }
 }

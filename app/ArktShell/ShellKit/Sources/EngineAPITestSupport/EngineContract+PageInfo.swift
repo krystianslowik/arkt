@@ -105,7 +105,7 @@ extension EngineContract {
 
   // MARK: Rule 43 (#629): a site's permissions without a tab
 
-  private static func siteSettingsWithoutTab(_ engine: any EngineClient) throws -> any EngineSiteSettings {
+  static func siteSettingsWithoutTab(_ engine: any EngineClient) throws -> any EngineSiteSettings {
     let site = try siteSettings(engine)
     guard site.changesSitesWithoutTab else { throw ContractNotApplicable(driver: "changesSitesWithoutTab") }
     return site
@@ -230,7 +230,7 @@ extension EngineContract {
   }
 
   /// Lets an engine that delivers one main-actor turn later report what it still holds.
-  private static func settleEvents(_ engine: any EngineClient) async throws {
+  static func settleEvents(_ engine: any EngineClient) async throws {
     for _ in 0..<3 { await Task.yield() }
   }
 }

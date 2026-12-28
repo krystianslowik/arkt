@@ -173,12 +173,7 @@ final class AppSession {
       changedSinceBackup = true
     }
     windows.configure = { [weak self] controller in self?.wire(controller) }
-    // #355, BH-138, KB-080: a Little Arkt window the user or the idle timer closed goes to the Archive under the
-    // Little Arkt source; Reopen Closed Tab takes the entry back.
-    windows.onLittleArktArchive = { [weak archive] closed in
-      archive?.archiveLittleArkt(url: closed.url, title: closed.title, reason: closed.isIdle ? .auto : .manual).id
-    }
-    windows.onLittleArktTakeBack = { [weak archive] id in archive?.takeBackLittleArkt(id) ?? false }
+    windows.archiveLittleArkt(in: archive)
     // Boosts (#645): only for an engine that applies them.
     windows.boosts = boosts.flatMap { BoostsCenter(engine: engine, boosts: $0) }
     windows.boosts?.onChange = { [weak self, weak boostSaver] site, boost in
@@ -256,9 +251,7 @@ final class AppSession {
   /// the shown tab. The Chromium engine passes false when the windows it queued before ready (a startup URL, an
   /// extension's `chrome.windows.create`) opened one already; then the default homepage stays out too (#809).
   func finishLaunch(opensWindow: Bool, links: [URL] = []) {
-    if extensionShortcutCheck == nil, let extensions = engine as? any EngineExtensions {
-      extensionShortcutCheck = ExtensionShortcutCheck(engine: extensions, editor: shortcutEditor)
-    }
+    extensionShortcutChecks = ExtensionShortcutChecks(windows: windows, engine: engine, editor: shortcutEditor)
     let window = opensWindow ? windows.openWindow() : windows.primary
     let homepage = opensWindow ? AppEnvironment.homepage : nil
     if let window {
@@ -270,6 +263,7 @@ final class AppSession {
     windows.beginSessionRecovery(engine.sessionRecovery)
     windows.startWebNotifications()                  // #627: a click that started the app waited for this
     startAutoArchive()
+    windows.openProfilesOfSpaces()                   // #610: in the background
   }
 
   /// The launch's one-time crash report ask (#129), on the primary window unless a first run covers it.
@@ -306,8 +300,10 @@ final class AppSession {
       return nodes
     }
     window.onRemoveSpace = { [weak self] id in self?.archive.removeSpace(id) }                 // #206, decision on #86
-    window.onManageExtensions = { [weak self] id in self?.showSettings(pane: .extensions, extensionID: id) } // #600
-    window.onEditShortcut = { [weak self] id in self?.editShortcut(id) }                       // BH-195, #441
+    window.onManageExtensions = { [weak self, weak window] id in                               // #600, #610
+      self?.showSettings(pane: .extensions, extensionID: id, profile: window?.profileOfExtensions)
+    }
+    window.onEditShortcut = { [weak self] id in self?.editShortcut(id) }                         // BH-195, #441
     window.onTabHidden = { [weak self] id in self?.source.markInactive([id], at: .now) }       // decision 10
     window.onFaviconChanged = { [weak self] id, data in
       self?.faviconWriter?.record(data, for: id)
@@ -556,7 +552,7 @@ final class AppSession {
   /// The system-wide ⌥⌘N (KB-045), created on the first sync; nil until then.
   private var littleArktHotKey: LittleArktHotKeyMonitor?
   /// An extension turned on again does not take a key back from Arkt (#1033).
-  private var extensionShortcutCheck: ExtensionShortcutCheck?
+  private var extensionShortcutChecks: ExtensionShortcutChecks?
 
   /// File > New Little Arkt Window (Cmd-Opt-N, KB-044) and the system-wide hotkey (KB-045): the quick lookup bar over
   /// the current desktop. Return opens the result in a new Little Arkt window.
@@ -608,9 +604,14 @@ final class AppSession {
 
   /// Arkt > Settings... (Cmd-,): creates the window on first use, then fronts it, on `pane` or the last one shown.
   /// `extensionID`: Manage Extension... (#600), Extensions with that extension's details open.
-  func showSettings(pane: SettingsPane? = nil, extensionID: String? = nil) {
+  /// `profile`: the one whose extensions it shows (#610).
+  func showSettings(pane: SettingsPane? = nil, extensionID: String? = nil, profile: EngineProfileID? = nil) {
     let controller = settingsController()
-    if let extensionID { controller.show(extensionID: extensionID) } else { controller.show(pane: pane) }
+    if let extensionID {
+      controller.show(extensionID: extensionID, profile: profile)
+    } else {
+      controller.show(pane: pane, profile: profile)
+    }
   }
 
   private func editShortcut(_ id: ShortcutActionID) { settingsController().show(shortcut: id) }
@@ -629,6 +630,7 @@ final class AppSession {
     services.shortcutEditor = shortcutEditor
     services.extensions = engine as? any EngineExtensions                               // #597
     services.siteSettings = engine.siteSettings                                        // #629
+    services.dataProfiles = profiles.forSettings()                                     // #610
     services.openInBrowser = { [weak self] url in self?.openInBrowserTab(url) }       // #600
     services.openWebStore = { [weak self] in self?.openInBrowserTab(OnboardingController.Options.chromeWebStore) }
     services.offersCapture = engine.pageCapture != nil                                // #646
@@ -649,13 +651,8 @@ final class AppSession {
     return services
   }
 
-  /// The links of Settings (#600) and About (#71) into a browser window: a new tab of the most recent regular window
-  /// (never a blank or incognito one), or of a new window (no blank first tab) when none is open.
-  func openInBrowserTab(_ url: URL) {
-    let window = windows.primaryRegular ?? windows.openWindow(opensFirstTab: false)
-    window.showWindow(nil)
-    window.openInNewTab(url)
-  }
+  /// The links of Settings (#600) and About (#71) into a browser window.
+  func openInBrowserTab(_ url: URL) { windows.openInBrowserTab(url) }
 
   // MARK: - Arc import (E4c)
 

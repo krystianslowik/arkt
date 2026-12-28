@@ -31,7 +31,10 @@ extension ShellWindowController {
   private var emptyPageKind: PageNoticeView.Kind? {
     guard !isShowingEmptyState, currentTab == nil, rootView.card.contentView == nil, splitState.split == nil,
           lifecycle.nodeToReshow == nil, !isClosed, !isWindowCloseRequested else { return nil }
-    if isPrivateWindow { return .privateWindow(sidebarController.presentation) }
+    if isPrivateWindow {
+      let presentation = sidebarController.presentation
+      return .privateWindow(presentation, profile: presentation == .incognito ? defaultProfileToName : nil)
+    }
     if let profileWait { return profileWait.hasFailed ? profileFailure(of: profileWait) : nil }      // #101
     let space = currentSpace.flatMap { sidebar.space($0) }
     if let firstPage, !firstPage.state.rows.isEmpty {

@@ -174,4 +174,80 @@ struct RestoreRecentBatchTests {
     #expect(node != split)
     #expect(world.rows == [world.today[0], node, world.today[3], world.today[4], pane.id])
   }
+
+  // MARK: - Profiles (#610)
+
+  /// A Space of a second profile is deleted: Undo and a restore from the Archive put its tab in the same Space.
+  @Test func undoAndRestoreFindTheProfileByOneRule() throws {
+    for isUndo in [true, false] {
+      for (another, engineHasProfiles) in [(true, true), (true, false), (false, true)] {
+        let world = try World()
+        let profile = try world.source.mutate { try $0.addProfile(name: "Client") }
+        let old = world.source.mutate { $0.addSpace(title: "Old", profile: profile) }
+        let late = another ? world.source.mutate { $0.addSpace(title: "Late", profile: profile) } : nil
+        let tab = try world.source.addTab(url: World.url, title: "C", in: .today(old), at: nil)
+        world.coordinator.keepsProfilesApart = { engineHasProfiles }
+        let entry = try #require(world.coordinator.removeSpace(old).first)
+        let back = isUndo
+          ? world.coordinator.restoreRecent([ReturningRow(node: tab)], fallbackSpace: world.space)[tab]
+          : try world.coordinator.restore(entry, fallbackSpace: world.space)
+        // Undo leaves it in the Archive when no Space has the profile. The Archive's own button always brings it back,
+        // and while the engine has one profile it uses the Space in front, as ever.
+        let expected = isUndo ? late : engineHasProfiles ? late ?? world.space : world.space
+        #expect(back?.space == expected, "undo \(isUndo), another \(another), profiles \(engineHasProfiles)")
+      }
+    }
+  }
+
+  /// Undo never crosses into another profile, not even Default; the Archive's own button takes Default then.
+  @Test func theRowsOfADeletedProfileComeBackOnlyFromTheArchive() throws {
+    let world = try World()
+    let profile = try world.source.mutate { try $0.addProfile(name: "Client") }
+    let old = world.source.mutate { $0.addSpace(title: "Old", profile: profile) }
+    let other = try world.source.mutate { try $0.addProfile(name: "Other") }
+    let front = world.source.mutate { $0.addSpace(title: "Front", profile: other) }
+    let tab = try world.source.addTab(url: World.url, title: "C", in: .today(old), at: nil)
+    world.coordinator.keepsProfilesApart = { true }
+    let entry = try #require(world.coordinator.removeSpace(old).first)
+    try world.coordinator.removeProfile(profile)
+    #expect(world.coordinator.restoreRecent([ReturningRow(node: tab)], fallbackSpace: front).isEmpty)
+    #expect(try world.coordinator.restore(entry, fallbackSpace: front)?.space == world.space)
+  }
+
+  /// Another coordinator on the same store, as after a restart: it saw no Space go.
+  @Test func afterARestartTheRowsOfADeletedSpaceStillFindTheirProfile() async throws {
+    for engineHasProfiles in [true, false] {
+      let world = try World()
+      let profile = try world.source.mutate { try $0.addProfile(name: "Client") }
+      let old = world.source.mutate { $0.addSpace(title: "Old", profile: profile) }
+      let late = world.source.mutate { $0.addSpace(title: "Late", profile: profile) }
+      let before = try world.source.addTab(url: World.url, title: "Before", in: .today(old), at: nil)
+      let with = try world.source.addTab(url: World.url, title: "With", in: .today(old), at: nil)
+      world.coordinator.archive([before], reason: .manual)
+      world.coordinator.removeSpace(old)
+      await world.drain()
+      let next = ArchiveCoordinator(source: world.source, store: world.store, now: { Self.now })
+      next.keepsProfilesApart = { engineHasProfiles }
+      let expected = engineHasProfiles ? late : world.space
+      let first = try #require(await world.store.stored[before]), second = try #require(await world.store.stored[with])
+      #expect(try next.restore(first, fallbackSpace: world.space)?.space == expected)
+      #expect(next.restore([second], fallbackSpace: world.space).restored.map(\.space) == [expected])
+    }
+  }
+
+  /// A row from before profiles: the Space's as long as it was deleted in this run.
+  @Test func aRowWithoutAProfileHasTheOneOfItsSpaceUntilTheRestart() throws {
+    for restarts in [false, true] {
+      let world = try World()
+      let profile = try world.source.mutate { try $0.addProfile(name: "Client") }
+      let old = world.source.mutate { $0.addSpace(title: "Old", profile: profile) }
+      let late = world.source.mutate { $0.addSpace(title: "Late", profile: profile) }
+      let row = ArchivedItem(reason: .manual, archivedAt: Self.now, source: .space(old), section: .today,
+                             snapshot: NodeSnapshot(kind: .tab(TabItem(url: World.url, title: "A")), createdAt: Self.now))
+      world.coordinator.removeSpace(old)
+      let next = restarts ? ArchiveCoordinator(source: world.source, store: world.store) : world.coordinator
+      next.keepsProfilesApart = { true }
+      #expect(try next.restore(row, fallbackSpace: world.space)?.space == (restarts ? world.space : late))
+    }
+  }
 }

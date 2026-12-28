@@ -267,13 +267,18 @@ final class SiteSwitchSettingRow: SiteSettingRow {
 final class SiteSettingsNoteView: SettingsBlockView {
   private static let above: CGFloat = 22
   private static let side: CGFloat = 12
+  private static let gap: CGFloat = 14
   private let label: NSTextField
+  private let button: ArchivePillButton?
 
-  init(_ text: String) {
+  /// `button`: what can be done about it, below the text (#610).
+  init(_ text: String, button: ArchivePillButton? = nil) {
     label = settingsLabel(text, size: 13)
+    self.button = button
     super.init(frame: .zero)
     label.alignment = .center
     addSubview(label)
+    if let button { addSubview(button) }
     restyle()
   }
 
@@ -282,11 +287,17 @@ final class SiteSettingsNoteView: SettingsBlockView {
 
   override func fittingHeight(width: CGFloat) -> CGFloat {
     Self.above * 2 + settingsTextHeight(label, width: width - Self.side * 2)
+      + (button.map { Self.gap + $0.intrinsicContentSize.height } ?? 0)
   }
 
   override func layout() {
     super.layout()
     label.frame = bounds.insetBy(dx: Self.side, dy: Self.above)
+    guard let button else { return }
+    let size = button.intrinsicContentSize
+    label.frame.size.height -= Self.gap + size.height
+    button.frame = NSRect(x: ((bounds.width - size.width) / 2).rounded(), y: label.frame.maxY + Self.gap,
+                          width: size.width, height: size.height)
   }
 
   private func restyle() { label.textColor = ShellTokens.secondaryText.resolve(archiveFlavor).nsColor() }

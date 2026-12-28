@@ -37,6 +37,16 @@ struct BrowserDataImportStateTests {
     .passwords: .notImported(.keychainDenied),
   ]
 
+  // MARK: The profile (#610)
+
+  @Test func theQuestionNamesTheProfileWhenItIsGiven() {
+    var state = Self.consent()
+    #expect(!state.subtitle.contains("profile"))
+    state.profileName = "Default"
+    #expect(state.subtitle == "Choose what to bring into Arkt. Your other browser stays as it is. "
+      + "What you import goes into the Default profile.")
+  }
+
   // MARK: Numbers
 
   @Test func countsAreGroupedUpToNineMillionThenCompact() {

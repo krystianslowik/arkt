@@ -9,16 +9,15 @@ extension ShellWindowSet {
   /// The same for a page that opens, where nothing was to move.
   func openProfile(_ profile: EngineProfileID, onFailure: @escaping @MainActor () -> Void,
                    then body: @escaping @MainActor () -> Void) {
-    let name = sidebar.shownProfileName(profile.rawValue)
     profileMover.open(profile, onFailure: { [weak self] in
-      self?.primaryRegular?.toasts.show(Toast(text: "The \(name) profile didn't open", kind: .error))
+      self?.tellThatProfileFailed(profile)
       onFailure()
     }, then: body)
   }
 
   /// Opens `profile`, then runs `body`; an error toast when it does not open, so nothing moved.
   func openProfile(_ profile: EngineProfileID, then body: @escaping @MainActor () -> Void) {
-    let name = sidebar.shownProfileName(profile.rawValue)
+    let name = sidebar.toastProfileName(profile.rawValue)
     profileMover.open(profile, onFailure: { [weak self] in
       self?.primaryRegular?.toasts.show(Toast(text: ProfileMover.failure(of: name), kind: .error))
     }, then: body)
@@ -46,7 +45,13 @@ extension ShellWindowSet {
 
   /// Until `endDeleting`, nothing opens `profile` or takes it for a Space. False while something waits for it to open,
   /// or while it is being deleted already.
-  public func beginDeleting(_ profile: String) -> Bool { profileMover.beginDeleting(EngineProfileID(profile)) }
+  public func beginDeleting(_ profile: String) -> Bool {
+    let id = EngineProfileID(profile)
+    guard profileMover.beginDeleting(id) else { return false }
+    // Before the engine is asked: a page kept for Reopen Closed Tab keeps a window of the profile open.
+    for controller in controllers { controller.closeParkedCopies(of: id) }
+    return true
+  }
 
   public func endDeleting(_ profile: String) { profileMover.endDeleting(EngineProfileID(profile)) }
 

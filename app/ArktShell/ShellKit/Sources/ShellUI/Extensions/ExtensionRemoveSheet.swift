@@ -16,17 +16,20 @@ public final class ExtensionRemoveSheet {
   /// Cancel and Escape. Not called when the sheet is dismissed because the extension went away.
   var onFinish: (@MainActor (_ reportAbuse: Bool?) -> Void)?
 
-  static func content(for action: ExtensionAction) -> DialogContent {
+  /// `reasonForNoReport`: why the report page cannot open, said above the checkbox, which is off then (#610).
+  static func content(for action: ExtensionAction, reasonForNoReport: String? = nil) -> DialogContent {
     DialogContent(title: "Remove \u{201C}\(action.name)\u{201D}?",
                   icon: action.iconPNG.map { .image($0) } ?? .symbol("puzzlepiece.extension"),
+                  paragraphs: action.canReportAbuse ? reasonForNoReport.map { [.init($0)] } ?? [] : [],
                   primaryTitle: "Remove", cancelTitle: "Cancel", defaultButton: .none, isDestructive: true,
                   primaryHelp: "Removes the extension from Arkt",
-                  checkbox: action.canReportAbuse ? .init("Report abuse") : nil, titleMaxLines: 2)
+                  checkbox: action.canReportAbuse ? .init("Report abuse", unavailable: reasonForNoReport) : nil,
+                  titleMaxLines: 2)
   }
 
-  init(action: ExtensionAction) {
+  init(action: ExtensionAction, reasonForNoReport: String? = nil) {
     extensionID = action.extensionID
-    sheet = DialogSheet(content: Self.content(for: action))
+    sheet = DialogSheet(content: Self.content(for: action, reasonForNoReport: reasonForNoReport))
     sheet.onAnswer = { [weak self] answer in
       guard let self else { return }
       let callback = self.onFinish

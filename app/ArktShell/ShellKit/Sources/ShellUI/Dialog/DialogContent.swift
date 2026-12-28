@@ -44,8 +44,11 @@ public struct DialogContent: Equatable, Sendable {
   public struct Checkbox: Equatable, Sendable {
     public var title: String
     public var isOn: Bool
+    /// Why it cannot be checked now; nil when it can.
+    public var unavailable: String?
 
-    public init(_ title: String, isOn: Bool = false) {
+    public init(_ title: String, isOn: Bool = false, unavailable: String? = nil) {
+      self.unavailable = unavailable
       self.title = title
       self.isOn = isOn
     }

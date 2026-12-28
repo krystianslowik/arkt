@@ -226,7 +226,13 @@ public final class ArcImportCoordinator {
     if let items = bundle.archive {
       summary.archiveSkipped = items.report.skipped.count
       do {
-        summary.archiveImported = try await archive.add(items.items, onConflict: .keepExisting)
+        let spaces = source.sidebar.spaces
+        let rows = items.items.map { item in
+          var item = item
+          if case .space(let space) = item.source { item.profile = spaces[space]?.profile }   // for a later delete (#610)
+          return item
+        }
+        summary.archiveImported = try await archive.add(rows, onConflict: .keepExisting)
       } catch {
         summary.archiveFailed = true
         summary.archiveSkipped = 0                    // the whole Archive is missing, not only these

@@ -40,13 +40,18 @@ extension SettingsWindowController {
     var expanded: String?
     /// Extensions with keyboard commands (their details offer Keyboard Shortcuts...).
     var withCommands: Set<String>
+    /// The profiles to choose from, the chosen one, and why its extensions cannot be shown (#610).
+    var profiles: [HistoryProfile] = []
+    var profile = EngineProfileID.default
+    var problem: String?
+    var reasonForNoPage: String?
   }
 
   // MARK: Engine
 
   /// Follows the engine's installed list while the window is open.
   func observeInstalledExtensions() {
-    guard let engine = services.extensions, installedExtensionsObservation == nil else { return }
+    guard let engine = shownExtensions, installedExtensionsObservation == nil else { return }
     installedExtensionsObservation = engine.observeExtensions { [weak self] event in
       guard event == .installedExtensionsChanged else { return }
       self?.refreshExtensionsPane()
@@ -65,7 +70,16 @@ extension SettingsWindowController {
   }
 
   private func currentExtensionsPaneState() -> ExtensionsPaneState {
-    guard let engine = services.extensions else {
+    var state = currentExtensionsState()
+    state.profiles = profileChoice.profiles
+    state.profile = profileChoice.chosen
+    state.problem = unopenedProfileNote()
+    state.reasonForNoPage = reasonForNoPage
+    return state
+  }
+
+  private func currentExtensionsState() -> ExtensionsPaneState {
+    guard let engine = shownExtensions else {
       return ExtensionsPaneState(list: [], pinned: [], developerMode: false, expanded: nil, withCommands: [])
     }
     let list = engine.installedExtensions.sorted {
@@ -114,10 +128,10 @@ extension SettingsWindowController {
 
   /// Manage Extension... (#600): Extensions with `extensionID`'s details open and scrolled into view; an extension
   /// that is not installed opens the pane with nothing open.
-  public func show(extensionID: String) {
-    let known = services.extensions?.installedExtensions.contains { $0.id == extensionID } ?? false
+  public func show(extensionID: String, profile: EngineProfileID? = nil) {
+    show(pane: .extensions, profile: profile)
+    let known = shownExtensions?.installedExtensions.contains { $0.id == extensionID } ?? false
     expandedExtensionID = known ? extensionID : nil
-    show(pane: .extensions)
     refreshExtensionsPane()
     if known { scrollToExtension(extensionID) }
   }
@@ -137,7 +151,9 @@ extension SettingsWindowController {
   /// info, so any change to it rebuilds.
   private static func rowsMatch(_ old: ExtensionsPaneState, _ new: ExtensionsPaneState) -> Bool {
     guard old.list.map(\.id) == new.list.map(\.id), old.expanded == new.expanded,
-          old.developerMode == new.developerMode, old.withCommands == new.withCommands else { return false }
+          old.developerMode == new.developerMode, old.withCommands == new.withCommands,
+          old.profiles == new.profiles, old.profile == new.profile, old.problem == new.problem,
+          old.reasonForNoPage == new.reasonForNoPage else { return false }
     return zip(old.list, new.list).allSatisfy { before, after in
       before.name == after.name && before.iconPNG == after.iconPNG && (after.id != new.expanded || before == after)
         && (extensionCaption(before, developerMode: new.developerMode) == nil)
@@ -183,28 +199,31 @@ extension SettingsWindowController {
     extensionRowControls = [:]
     let current = Set(state.list.map(\.id))
     extensionIconCache = extensionIconCache.filter { current.contains($0.key) }
-    let engine = services.extensions
+    let picker = profileRow(.extensions).map { [SettingsSectionView(title: nil, body: SettingsGroupView([$0]))] } ?? []
+    if let problem = unopenedProfileBlock(.extensions) { return picker + [problem] }
+    let engine = shownExtensions
     let hasList = !state.list.isEmpty
     let store = pill(.extensions, "openWebStore", Self.openWebStoreTitle, primary: !hasList) {
-      [weak self] in self?.services.openWebStore?()
+      [weak self] in self?.openWebStore()
     }
     let developer = toggle(.extensions, "developerMode", on: state.developerMode) { [weak self] on in
       self?.setExtensionDeveloperMode(on)
     }
     extensionsDeveloperSwitch = developer
     var more: [SettingsBlockView] = []
-    if hasList { more.append(row("Get more extensions", nil, [store])) }
+    if hasList { more.append(row("Get more extensions", state.reasonForNoPage, [store])) }
     if engine != nil {
       more.append(row("Developer mode", "Load unpacked extensions from a folder.", [developer]))
       if state.developerMode { more.append(loadUnpackedRow()) }
     }
     // After the rows: a row enables the controls it holds.
-    store.isEnabled = services.openWebStore != nil
+    store.isEnabled = services.openWebStore != nil && state.reasonForNoPage == nil
+    if let reason = state.reasonForNoPage { store.toolTip = reason }
     guard hasList else {
       let empty = SettingsEmptyStateBlock(symbol: "puzzlepiece.extension", title: Self.extensionsEmptyTitle,
-                                          detail: Self.extensionsEmptyDetail, action: store)
+                                          detail: state.reasonForNoPage ?? Self.extensionsEmptyDetail, action: store)
       empty.setAccessibilityIdentifier(AXID.Settings.control("extensions", "empty"))
-      return ([[empty], more] as [[SettingsBlockView]]).filter { !$0.isEmpty }
+      return picker + ([[empty], more] as [[SettingsBlockView]]).filter { !$0.isEmpty }
         .map { SettingsSectionView(title: nil, body: SettingsGroupView($0)) }
     }
     var rows: [SettingsBlockView] = []
@@ -219,7 +238,7 @@ extension SettingsWindowController {
       let details = extensionDetails(info, hasCommands: state.withCommands.contains(info.id))
       rows.append(SettingsOpenBlockView(row: row, details: details))
     }
-    return [
+    return picker + [
       SettingsSectionView(title: "Installed", body: SettingsGroupView(rows), note: Self.extensionsNote),
       SettingsSectionView(title: nil, body: SettingsGroupView(more)),
     ]
@@ -324,9 +343,13 @@ extension SettingsWindowController {
     let id = info.id
     var actions: [NSView] = []
     if info.hasOptionsPage, info.isEnabled {
-      actions.append(pill(.extensions, "options.\(id)", "Options...") { [weak self] in
-        self?.services.extensions?.openExtensionOptionsPage(id)
-      })
+      let options = pill(.extensions, "options.\(id)", "Options...") { [weak self] in self?.openExtensionOptions(id) }
+      if let reason = reasonForNoPage {                 // also in words beside the Web Store's button
+        options.isEnabled = false
+        options.toolTip = reason
+        options.setAccessibilityHelpWithCell(reason)
+      }
+      actions.append(options)
     }
     if hasCommands {
       let link = ArchiveLinkButton(style: .secondary, title: "Keyboard Shortcuts...", fontSize: 13)
@@ -372,7 +395,7 @@ extension SettingsWindowController {
   /// The switch: the engine turns it on or off; a refusal puts the switch back. An extension whose update asks for
   /// more permissions stays off, and the one-answer sheet says why.
   private func setExtension(_ extensionID: String, enabled: Bool) {
-    guard let engine = services.extensions else { return }
+    guard let engine = shownExtensions else { return }
     let result = engine.setExtensionEnabled(extensionID, enabled: enabled)
     refreshExtensionsPane()
     guard result != .applied else { return }
@@ -388,14 +411,14 @@ extension SettingsWindowController {
   }
 
   private func setExtensionPinned(_ extensionID: String, pinned: Bool) {
-    services.extensions?.setExtensionPinned(extensionID, pinned: pinned)
+    shownExtensions?.setExtensionPinned(extensionID, pinned: pinned)
     refreshExtensionsPane()
   }
 
   /// Developer mode: the switch shows what the engine has afterwards (an engine without it stays off). Turning it off
   /// while unpacked extensions are on asks first, since Chromium turns them off; Cancel leaves it on.
   private func setExtensionDeveloperMode(_ on: Bool) {
-    guard let engine = services.extensions else { return }
+    guard let engine = shownExtensions else { return }
     let unpacked = engine.installedExtensions.filter { $0.origin == .unpacked && $0.isEnabled }
     if !on, !unpacked.isEmpty {
       askToTurnOffDeveloperMode()
@@ -405,7 +428,7 @@ extension SettingsWindowController {
   }
 
   private func applyExtensionDeveloperMode(_ on: Bool) {
-    guard let engine = services.extensions else { return }
+    guard let engine = shownExtensions else { return }
     engine.setExtensionDeveloperModeEnabled(on)
     refreshExtensionsPane()
     extensionsDeveloperSwitch?.setOn(engine.isExtensionDeveloperModeEnabled, animated: true)
@@ -443,7 +466,7 @@ extension SettingsWindowController {
   /// Load Unpacked...: the folder panel, then the engine loads the folder (an absolute file URL only). A load error shows on the shared dialog
   /// sheet with one answer; a loaded extension's details open.
   private func loadUnpackedExtension() {
-    guard let engine = services.extensions, window?.attachedSheet == nil else { return }
+    guard let engine = shownExtensions, window?.attachedSheet == nil else { return }
     unpackedFolderPicker(window) { [weak self] folder in
       guard let self, let folder, folder.isFileURL, folder.path.hasPrefix("/") else { return }
       let token = UUID()
@@ -500,11 +523,16 @@ extension SettingsWindowController {
 
   private func showNeedsPermissionSheet(extensionID: String, name: String) {
     guard extensionAlert == nil, let window, window.attachedSheet == nil else { return }
+    if let reason = reasonForNoPage {                  // no page of the profile to review them on (#610)
+      showExtensionAlert(DialogContent(title: Self.needsPermissionContent(name).title, paragraphs: [.init(reason)],
+                                       primaryTitle: "OK", width: Self.resetSettingsWidth, titleMaxLines: 2))
+      return
+    }
     let sheet = DialogSheet(content: Self.needsPermissionContent(name))
     sheet.onAnswer = { [weak self] answer in
       guard let self else { return }
       self.extensionAlert = nil
-      if answer == .primary, let url = Self.extensionsPageURL(extensionID) { self.services.openInBrowser?(url) }
+      if answer == .primary, let url = Self.extensionsPageURL(extensionID) { self.openExtensionsPage(url) }
     }
     extensionAlert = sheet
     sheet.begin(on: window)
@@ -524,13 +552,13 @@ extension SettingsWindowController {
     guard info.canUninstall, extensionRemoveSheet == nil, let window, window.attachedSheet == nil else { return }
     let action = ExtensionAction(id: info.id, name: info.name, iconPNG: info.iconPNG, canUninstall: true,
                                  canReportAbuse: info.origin == .webStore)
-    let sheet = ExtensionRemoveSheet(action: action)
+    let sheet = ExtensionRemoveSheet(action: action, reasonForNoReport: reasonForNoPage)
     let extensionID = info.id
     sheet.onFinish = { [weak self] reportAbuse in
       guard let self else { return }
       self.extensionRemoveSheet = nil
       guard let reportAbuse else { return }
-      self.services.extensions?.uninstallExtension(extensionID, reportAbuse: reportAbuse, in: nil)
+      self.uninstallExtension(extensionID, reportAbuse: reportAbuse)
     }
     extensionRemoveSheet = sheet
     sheet.begin(on: window)

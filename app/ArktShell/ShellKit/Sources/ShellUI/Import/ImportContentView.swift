@@ -202,8 +202,13 @@ final class ImportContentView: NSView {
   /// The phase or the number of groups changed, so the height did: the host resizes (the sheet) or scrolls (the Hero).
   var onHeightChange: (@MainActor () -> Void)?
 
-  init(source: any BrowserDataImportSource, style: ImportViewStyle, primary: NSButton, secondary: NSButton) {
+  /// The profile the import goes into, when it is to be named (#610).
+  private let profileName: String?
+
+  init(source: any BrowserDataImportSource, style: ImportViewStyle, primary: NSButton, secondary: NSButton,
+       profileName: String? = nil) {
     self.source = source
+    self.profileName = profileName
     self.style = style
     state = source.state
     eyebrow = ImportText(role: .eyebrow, style: style, alignment: .center, accessible: true)
@@ -253,6 +258,8 @@ final class ImportContentView: NSView {
   func apply(_ new: BrowserDataImportState) {
     let old = state
     let animated = old.phase == new.phase && window != nil
+    var new = new
+    new.profileName = profileName
     state = new
     eyebrow.text = style.isHero ? new.heroEyebrow : ""
     title.text = style.isHero ? new.heroTitle : new.title

@@ -548,11 +548,16 @@ public struct EngineHarness {
 ///     started a download in `DownloadItem.profile` (needs the `startIn` download driver): Settings does not delete a
 ///     profile with a running one.
 ///
-/// 42. Each profile's own history (#101, #631). `browsingHistory(of:)` is the object of `browsingHistory` for Default.
-///     For another profile it is nil until that is open and once it is deleted, and one object in between, whether or
-///     not it has a window; asking opens nothing. Rule 28 holds for each: a page is listed only in the history of its
-///     window's profile, and deleting there leaves the others. Not applicable while `offersProfiles` is false or
-///     `browsingHistory` is nil. (The other objects of a profile join this rule later.)
+/// 42. Each profile's own history (#101, #631), extensions and site permissions (#610). `browsingHistory(of:)` is
+///     the object of `browsingHistory` for Default. For another profile it is nil until that is open and once it is
+///     deleted, and one object in between, whether or not it has a window; asking opens nothing. Rule 28 holds for
+///     each: a page is listed only in the history of its window's profile, and deleting there leaves the others. Not
+///     applicable while `offersProfiles` is false or `browsingHistory` is nil. `extensions(of:)` and
+///     `siteSettings(of:)` are there and gone in the same way; the engine keeps the objects, callers hold them weakly.
+///     Each lists, changes and reports what is in its profile only: pins, commands, developer mode, the installed list,
+///     permissions of sites. A call that names a window or a tab acts in that window's or tab's profile; an uninstall
+///     that names a window of another profile changes nothing. `setExtensionShortcutHandlingSuspended` holds for every
+///     profile.
 ///
 /// 43. A site's permissions without a tab (#629), for Settings' list of sites. `setPermission(_:to:forOrigin:)` and
 ///     `resetPermissions(forOrigin:)` change the normal profile, whether the site is open or not. Called

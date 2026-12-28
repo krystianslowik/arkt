@@ -12,7 +12,12 @@ extension SettingsWindowController {
   func sitesBlocks() -> [SettingsBlockView] { defaultPermissionBlocks() + siteListBlocks() }
 
   private func siteListBlocks() -> [SettingsBlockView] {
-    guard let engine = services.siteSettings, engine.changesSitesWithoutTab else { return [] }
+    guard services.siteSettings?.changesSitesWithoutTab == true else { return [] }
+    let picker = profileRow(.sites).map { [SettingsSectionView(title: nil, body: SettingsGroupView([$0]))] } ?? []
+    guard let engine = shownSiteSettings else {
+      siteSettingsView = nil
+      return picker + (unopenedProfileBlock(.sites).map { [$0] } ?? [])
+    }
     let view = SiteSettingsView(engine: engine)
     view.onChange = { [weak self, weak view] change in
       guard let self, view?.enclosingPane === self.paneContainer.subviews.first else { return }
@@ -28,7 +33,7 @@ extension SettingsWindowController {
     view.onEscape = { [weak self] in self?.cancelOperation(nil) }
     view.announce = { [weak self] in self?.announce($0) }
     siteSettingsView = view
-    return [view]
+    return picker + [view]
   }
 
   /// Settings > Sites with only the sites that match `host`; does nothing while the pane is not offered.

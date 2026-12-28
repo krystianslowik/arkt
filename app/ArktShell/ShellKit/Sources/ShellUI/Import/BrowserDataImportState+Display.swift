@@ -161,7 +161,8 @@ extension BrowserDataImportState {
     case .file: file?.subtitle ?? ""
     case .consent:
       isNothingToImport ? "Your other browser has nothing Arkt can bring over."
-        : kinds != nil ? Self.stays : "Choose what to bring into Arkt. \(Self.stays)"
+        : [kinds != nil ? nil : "Choose what to bring into Arkt.", Self.stays,
+           profileName.map { "What you import goes into the \($0) profile." }].compactMap { $0 }.joined(separator: " ")
     case .progress: isStopping ? "Stopping after the batch being written." : Self.stays
     case .result, .dismissed:
       if result.couldNotRead { "Arkt couldn't read your other browser's data." }

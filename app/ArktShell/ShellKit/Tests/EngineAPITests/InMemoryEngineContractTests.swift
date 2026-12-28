@@ -237,6 +237,19 @@ struct InMemoryEngineContractTests {
     }
   }
 
+  @Test func extensionsAreThoseOfTheirProfile() async throws {
+    try await EngineContract.extensionsAreThoseOfTheirProfile(offering)
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.extensionsAreThoseOfTheirProfile(harness)
+    }
+  }
+  @Test func sitePermissionsAreThoseOfTheirProfile() async throws {
+    try await EngineContract.sitePermissionsAreThoseOfTheirProfile(offering)
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.sitePermissionsAreThoseOfTheirProfile(harness)
+    }
+  }
+
   /// The same harness for an engine that offers profiles, and a history of each.
   private var offering: EngineHarness {
     EngineHarness(makeEngine: {
@@ -245,7 +258,8 @@ struct InMemoryEngineContractTests {
       engine.offersBrowsingHistory = true
       return engine
     }, pageURL: harness.pageURL, settle: harness.settle, retitle: harness.retitle,
-                  pagesOnTwoHosts: harness.pagesOnTwoHosts, downloads: .inMemory())
+                  pagesOnTwoHosts: harness.pagesOnTwoHosts, downloads: .inMemory(),
+                  removableExtension: harness.removableExtension)
   }
 
   // Rule 34 (#568)

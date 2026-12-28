@@ -13,7 +13,9 @@ import EngineAPI
 /// `.extensionActionsChanged`, so pin state and order are the profile's.
 @MainActor
 public final class ExtensionsPanelController: NSObject {
-  private weak var extensions: (any EngineExtensions)?
+  /// The extensions of the profile whose pages the window shows now (#610).
+  private let currentExtensions: @MainActor () -> (any EngineExtensions)?
+  private var extensions: (any EngineExtensions)? { currentExtensions() }
   private weak var button: ExtensionsButton?
   private let engineWindow: @MainActor () -> EngineWindowID?
   private(set) var shell: PopoverPanel?
@@ -50,9 +52,9 @@ public final class ExtensionsPanelController: NSObject {
 
   public var isShown: Bool { panel?.isVisible == true }
 
-  init(extensions: any EngineExtensions, button: ExtensionsButton,
+  init(extensions: @escaping @MainActor () -> (any EngineExtensions)?, button: ExtensionsButton,
        engineWindow: @escaping @MainActor () -> EngineWindowID?) {
-    self.extensions = extensions
+    currentExtensions = extensions
     self.button = button
     self.engineWindow = engineWindow
     super.init()
@@ -240,11 +242,12 @@ public final class ExtensionsPanelController: NSObject {
     hide(keyboard: false)
     let sheet = ExtensionRemoveSheet(action: action)
     let extensionID = sheet.extensionID              // not the sheet: it owns this closure
-    sheet.onFinish = { [weak self] reportAbuse in
+    let window = engineWindow()                       // both of the profile it asks about; a change of profile closes it
+    sheet.onFinish = { [weak self, weak extensions = self.extensions] reportAbuse in
       guard let self else { return }
       self.removeSheet = nil
       guard let reportAbuse else { return }
-      self.extensions?.uninstallExtension(extensionID, reportAbuse: reportAbuse, in: self.engineWindow())
+      extensions?.uninstallExtension(extensionID, reportAbuse: reportAbuse, in: window)
     }
     removeSheet = sheet
     sheet.begin(on: parent)

@@ -61,6 +61,10 @@ public final class ArchiveCoordinator {
     case remove([NodeID])
   }
 
+  /// Whether the engine keeps profiles apart (#610). Only then does a Little Arkt entry without a profile go to a Space
+  /// of Default; before, a page goes to the Space in front.
+  public var keepsProfilesApart: @MainActor () -> Bool = { false }
+
   /// Archived entries not yet written to the store, oldest first.
   public var pendingItems: [ArchivedItem] {
     outbox.flatMap { operation -> [ArchivedItem] in
@@ -115,7 +119,7 @@ public final class ArchiveCoordinator {
   private var outbox: [Operation] = []
   /// Ids restored and not archived again since; restoring one of them again is a no-op.
   private var restoredIDs: Set<NodeID> = []
-  /// The profiles of the Spaces deleted in this run, for a reopen of their rows.
+  /// The profiles of the Spaces deleted in this run, for their rows that were archived without one.
   private var removedSpaceProfiles: [UUID: String] = [:]
   /// Restored entries still in the store until a sidebar save that has the item is on disk (#1071), each with the
   /// number of the first save that started after the restore.
@@ -251,7 +255,7 @@ public final class ArchiveCoordinator {
   public func restore(_ item: ArchivedItem, fallbackSpace: UUID?) throws -> RestoredItem? {
     guard !restoredIDs.contains(item.id) else { return nil }
     guard let fallback = existingSpace(fallbackSpace) else { throw RestoreError.noSpaceForRestore }
-    let restored = try source.restore(item, fallbackSpace: fallback)
+    let restored = try source.restore(withProfile(item), fallbackSpace: fallback)
     withdraw([item.id], restored: [item.id: item])
     return restored
   }
@@ -262,7 +266,7 @@ public final class ArchiveCoordinator {
   /// before included; the others were refused.
   public func restore(_ items: [ArchivedItem], fallbackSpace: UUID?) -> (gone: Set<NodeID>, restored: [RestoredItem]) {
     var gone = Set(items.map(\.id)).intersection(restoredIDs)
-    let wanted = items.filter { !gone.contains($0.id) }
+    let wanted = items.filter { !gone.contains($0.id) }.map { withProfile($0) }
     guard !wanted.isEmpty, let fallback = existingSpace(fallbackSpace) else { return (gone, []) }
     let byID = Dictionary(wanted.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     // One that goes on top comes after the ones that stand below it.
@@ -276,19 +280,25 @@ public final class ArchiveCoordinator {
     for item in order where back[item.id] == nil { back[item.id] = try? source.restore(item, fallbackSpace: fallback) }
     let restored = wanted.filter { back[$0.id] != nil }
     guard !restored.isEmpty else { return (gone, []) }
-    withdraw(restored.map(\.id), restored: byID)
+    withdraw(restored.map(\.id), restored: Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }))
     gone.formUnion(restored.map(\.id))
     return (gone, restored.compactMap { back[$0.id] })
   }
 
-  /// Where `item` goes back to: `fallback`, unless its own Space was deleted and `fallback` is of another profile; then
-  /// the first Space of the deleted one's profile, nil when there is none.
-  private func space(forReopening item: ArchivedItem, preferring fallback: UUID) -> UUID? {
-    let sidebar = source.sidebar
-    guard case .space(let old) = item.source, sidebar.spaces[old] == nil,
-          let profile = removedSpaceProfiles[old] else { return fallback }
-    if sidebar.spaces[fallback]?.profile == profile { return fallback }
-    return sidebar.spaceOrder.first { sidebar.spaces[$0]?.profile == profile }
+  /// `item` with the profile its page goes back to, nil where that does not count: its Space is still there, or the
+  /// engine keeps no profiles apart, when only an undo of a deleted Space's row looks at it (`isUndo`). A Little Arkt
+  /// entry without one is Default's: it is from before profiles. A row of a Space without one is from before profiles
+  /// too, and has the Space's as long as that was deleted in this run.
+  private func withProfile(_ item: ArchivedItem, isUndo: Bool = false) -> ArchivedItem {
+    var item = item
+    switch item.source {
+    case .littleArc: item.profile = keepsProfilesApart() ? item.profile ?? Profile.defaultID : nil
+    case .space(let old):
+      let counts = source.sidebar.spaces[old] == nil && (isUndo || keepsProfilesApart())
+      item.profile = counts ? item.profile ?? removedSpaceProfiles[old] : nil
+    case .unknown: break
+    }
+    return item
   }
 
   /// `space` when the sidebar has it, else the first Space.
@@ -357,11 +367,14 @@ public final class ArchiveCoordinator {
 
   /// A Little Arkt page closed by the user (BH-138, KB-080) or by the idle timer (BH-137): one tab entry under the
   /// Little Arkt source, with no section, queued for the store like any other archive. The page has no sidebar row,
-  /// so the sidebar does not change. A restore from the Archive puts it at the top of Today (`Archiver.restore`).
+  /// so the sidebar does not change. A restore from the Archive puts it at the top of Today (`Archiver.restore`), in a
+  /// Space of `profile` (#610).
   @discardableResult
-  public func archiveLittleArkt(url: URL, title: String, reason: ArchiveReason) -> ArchivedItem {
+  public func archiveLittleArkt(url: URL, title: String, reason: ArchiveReason,
+                                profile: ProfileID = Profile.defaultID) -> ArchivedItem {
     let date = now()
     let item = ArchivedItem(reason: reason, archivedAt: date, source: .littleArc,
+                            profile: profile == Profile.defaultID ? nil : profile,
                             snapshot: NodeSnapshot(kind: .tab(TabItem(url: url, title: title)), createdAt: date))
     littleArktIDs.insert(item.id)
     enqueue([item])
@@ -391,8 +404,9 @@ public final class ArchiveCoordinator {
     // Never into another profile: the rows of a deleted Space go to one of its own profile, else stay archived.
     var groups: [UUID: [ReturningRow]] = [:]
     for row in rows {
-      guard let item = items[row.node], let target = space(forReopening: item, preferring: fallback) else { continue }
-      groups[target, default: []].append(row)
+      guard let item = items[row.node].map({ withProfile($0, isUndo: true) }) else { continue }
+      let target = item.profile.map { Archiver.space(of: $0, in: source.sidebar, preferring: fallback) } ?? fallback
+      if let target { groups[target, default: []].append(row) }
     }
     var restored: [NodeID: RestoredItem] = [:]
     for (target, group) in groups { restored.merge(source.restore(group, from: items, fallbackSpace: target)) { a, _ in a } }

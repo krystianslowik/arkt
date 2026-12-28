@@ -76,6 +76,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case profileIsDeletedOnceItsWindowsAreClosed, downloadNamesTheProfileOfItsPage
   // Rule 42 (#101, #631)
   case historyOfAProfileIsThereWhileItIsOpen, visitIsListedOnlyInItsProfile
+  case extensionsAreThoseOfTheirProfile, sitePermissionsAreThoseOfTheirProfile
   // Rule 43 (#629)
   case siteChangesWithoutATab, siteResetWithoutATabLeavesTheList, anyChoiceEndsAPause, autoPictureInPictureWithoutATab
   // Rule 44 (#630)
@@ -165,7 +166,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab: 39
     case .pageShortcutIsReportedOnce: 40
     case .profileIsDeletedOnceItsWindowsAreClosed, .downloadNamesTheProfileOfItsPage: 41
-    case .historyOfAProfileIsThereWhileItIsOpen, .visitIsListedOnlyInItsProfile: 42
+    case .historyOfAProfileIsThereWhileItIsOpen, .visitIsListedOnlyInItsProfile, .extensionsAreThoseOfTheirProfile,
+         .sitePermissionsAreThoseOfTheirProfile: 42
     case .siteChangesWithoutATab, .siteResetWithoutATabLeavesTheList, .anyChoiceEndsAPause,
          .autoPictureInPictureWithoutATab: 43
     case .clearTakesOneKindOfOneSite, .clearKeepsPrivateAndNormalDataApart, .clearKeepsProfilesApart,
@@ -289,6 +291,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .historyOfAProfileIsThereWhileItIsOpen:
       try await EngineContract.historyOfAProfileIsThereWhileItIsOpen(h)
     case .visitIsListedOnlyInItsProfile: try await EngineContract.visitIsListedOnlyInItsProfile(h)
+    case .extensionsAreThoseOfTheirProfile: try await EngineContract.extensionsAreThoseOfTheirProfile(h)
+    case .sitePermissionsAreThoseOfTheirProfile: try await EngineContract.sitePermissionsAreThoseOfTheirProfile(h)
     case .siteChangesWithoutATab: try await EngineContract.siteChangesWithoutATab(h)
     case .siteResetWithoutATabLeavesTheList: try await EngineContract.siteResetWithoutATabLeavesTheList(h)
     case .anyChoiceEndsAPause: try await EngineContract.anyChoiceEndsAPause(h)

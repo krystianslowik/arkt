@@ -35,7 +35,7 @@ extension InMemoryEngine {
   /// Pins are the profile's, so an extension is held only when no window lists it as changeable, as a policy does
   /// (#917). One that only a private window's list holds still changes from the others.
   private func canChangePin(of extensionID: String) -> Bool {
-    let listed = actions.values.joined().filter { $0.extensionID == extensionID }
+    let listed = windowsOfActingProfile.flatMap { actions[$0] ?? [] }.filter { $0.extensionID == extensionID }
     return listed.isEmpty || listed.contains { $0.canChangePin }
   }
 
@@ -63,14 +63,19 @@ extension InMemoryEngine {
 
   /// `.extensionActionsChanged` for each window that lists an action of the extension.
   private func announceActions(of extensionID: String) {
-    for window in windowIDs where actions[window]?.contains(where: { $0.extensionID == extensionID }) == true {
-      hub.emit(.extensionActionsChanged(window))
+    for window in windowsOfActingProfile
+    where actions[window]?.contains(where: { $0.extensionID == extensionID }) == true {
+      announceActions(in: window)
     }
   }
 
   // MARK: - Context menu
 
   public func extensionContextMenu(forAction id: String, in window: EngineWindowID) -> [EngineMenuItem] {
+    inProfile(profile(of: window)) { contextMenu(forAction: id, in: window) }
+  }
+
+  private func contextMenu(forAction id: String, in window: EngineWindowID) -> [EngineMenuItem] {
     guard let action = extensionActions(in: window).first(where: { $0.id == id }) else { return [] }
     var menu = [EngineMenuItem(title: action.name, command: ExtensionContextCommand.header, isEnabled: false)]
     if let own = extensionContextItems[action.extensionID], !own.isEmpty {
@@ -108,6 +113,10 @@ extension InMemoryEngine {
 
   public func performExtensionContextCommand(_ command: EngineMenuCommand, forAction id: String,
                                              in window: EngineWindowID) {
+    inProfile(profile(of: window)) { perform(command, forAction: id, in: window) }
+  }
+
+  private func perform(_ command: EngineMenuCommand, forAction id: String, in window: EngineWindowID) {
     guard let action = extensionActions(in: window).first(where: { $0.id == id }) else { return }
     let extensionID = action.extensionID
     switch command {
@@ -153,12 +162,12 @@ extension InMemoryEngine {
   }
 
   private func setSiteAccess(_ access: ExtensionSiteAccess, of extensionID: String) {
-    for window in windowIDs {
+    for window in windowsOfActingProfile {
       guard var list = actions[window],
             list.contains(where: { $0.extensionID == extensionID && $0.siteAccess != access }) else { continue }
       for index in list.indices where list[index].extensionID == extensionID { list[index].siteAccess = access }
       actions[window] = list
-      hub.emit(.extensionActionsChanged(window))
+      announceActions(in: window)
     }
   }
 
@@ -179,7 +188,7 @@ extension InMemoryEngine {
     commands[index].scope = scope
     guard commands != extensionCommands else { return .applied }
     extensionCommands = commands
-    hub.emit(EngineExtensionEvent.commandsChanged)
+    announce(.commandsChanged)
     return .applied
   }
 
@@ -220,16 +229,18 @@ extension InMemoryEngine {
   /// `.extensionActionsChanged` for each window that listed it and `.commandsChanged` when it had commands. The engine
   /// forgets it, so a later install starts unpinned. A listed extension leaves `installedExtensions` too, reported last
   /// as `.installedExtensionsChanged` (#600). Every call is recorded with its window; an unknown id, one whose action or
-  /// listing says `canUninstall` false (the Chromium engine's safety net, #721), and one in `failingUninstallIDs`
-  /// change nothing else.
+  /// listing says `canUninstall` false (the Chromium engine's safety net, #721), one in `failingUninstallIDs`, and a
+  /// window of another profile (#610) change nothing else.
   public func uninstallExtension(_ extensionID: String, reportAbuse: Bool, in window: EngineWindowID?) {
     uninstalledExtensions.append(ExtensionUninstall(extensionID: extensionID, reportAbuse: reportAbuse,
                                                     window: window))
-    let listing = windowIDs.filter { actions[$0]?.contains(where: { $0.extensionID == extensionID }) == true }
+    let listing = windowsOfActingProfile.filter { window in
+      actions[window]?.contains { $0.extensionID == extensionID } == true
+    }
     let removable = listing.allSatisfy { window in
       actions[window]?.allSatisfy { $0.extensionID != extensionID || $0.canUninstall } ?? true
     }
-    guard removable, !refusesUninstall(extensionID) else { return }
+    guard removable, isOfActingProfile(window), !refusesUninstall(extensionID) else { return }
     let hadCommands = extensionCommands.contains { $0.id.extensionID == extensionID }
     let wasInstalled = installedExtensions.contains { $0.id == extensionID }
     knownExtensionIDs.remove(extensionID)
@@ -239,9 +250,9 @@ extension InMemoryEngine {
     installedExtensions.removeAll { $0.id == extensionID }
     for window in listing { actions[window]?.removeAll { $0.extensionID == extensionID } }
     if hadCommands { extensionCommands.removeAll { $0.id.extensionID == extensionID } }
-    for window in listing { hub.emit(.extensionActionsChanged(window)) }
-    if hadCommands { hub.emit(EngineExtensionEvent.commandsChanged) }
-    if wasInstalled { hub.emit(EngineExtensionEvent.installedExtensionsChanged) }
+    for window in listing { announceActions(in: window) }
+    if hadCommands { announce(.commandsChanged) }
+    if wasInstalled { announce(.installedExtensionsChanged) }
   }
 
   // MARK: - Test drivers
@@ -250,7 +261,7 @@ extension InMemoryEngine {
   /// removed). Reports `.commandsChanged`.
   public func setExtensionCommands(_ commands: [ExtensionCommand]) {
     extensionCommands = commands
-    hub.emit(EngineExtensionEvent.commandsChanged)
+    announce(.commandsChanged)
   }
 
   /// Test driver: an extension finished installing (#592), in Chromium's order: its `action` joins every window's list
@@ -266,13 +277,13 @@ extension InMemoryEngine {
     let listed = listInstalled(info)
     if pinned, !pinnedExtensionIDs.contains(info.id) { pinnedExtensionIDs.append(info.id) }
     if let action {
-      for window in windowIDs where actions[window]?.contains(where: { $0.id == action.id }) != true {
+      for window in windowsOfActingProfile where actions[window]?.contains(where: { $0.id == action.id }) != true {
         actions[window, default: []].append(action)
       }
     }
     if action != nil || pinned { announceActions(of: info.id) }
-    if listed { hub.emit(EngineExtensionEvent.installedExtensionsChanged) }
-    hub.emit(EngineExtensionEvent.installed(info))
+    if listed { announce(.installedExtensionsChanged) }
+    announce(.installed(info))
   }
 }
 

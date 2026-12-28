@@ -447,14 +447,32 @@ extension SettingsWindowController {
     [passwordsSection()].compactMap { $0 } + trackingBlocks() + clearBrowsingDataBlocks() + [crashReportsSection()]
   }
 
-  /// The list opens in a tab, where macOS asks before it shows a password (#632).
+  /// The list opens in a tab, where macOS asks before it shows a password (#632), and of several profiles in a Space of
+  /// the one it names (#610).
   private func passwordsSection() -> SettingsSectionView? {
     guard let page = services.passwordPage(), let openInBrowser = services.openInBrowser else { return nil }
-    let open = pill(.privacy, "savedPasswords", "Open") { openInBrowser(page) }
+    let profile = passwordProfile, openPage = services.dataProfiles?.openPage
+    shownPasswordProfile = profile
+    let open = pill(.privacy, "savedPasswords", "Open") {
+      if let profile, let openPage { openPage(page, profile.id) } else { openInBrowser(page) }
+    }
+    let list = profile.map { "Opens the \($0.name) profile\u{2019}s list" } ?? "Opens the list"
     open.setAccessibilityLabelWithCell("Open saved passwords")
     return section("Passwords", [
-      row("Saved passwords", "Opens the list in a tab. macOS asks before a password is shown.", [open]),
+      row("Saved passwords", "\(list) in a tab. macOS asks before a password is shown.", [open]),
     ])
+  }
+
+  /// The Passwords section again when it would name another profile; the rest of the pane stays.
+  func refreshPasswords() {
+    guard let pane = builtPane(.privacy), passwordProfile != shownPasswordProfile,
+          let section = passwordsSection() else { return }
+    let focused = (window?.firstResponder as? NSView)?.accessibilityIdentifier()
+    pane.setBlocks([section] + pane.blocks.dropFirst())
+    if selectedPane == .privacy { fitWindowToPane() }
+    updateKeyViewLoop()
+    let button = AXID.Settings.control(SettingsPane.privacy.rawValue, "savedPasswords")
+    if focused == button { window?.makeFirstResponder(Self.view(button, in: pane)) }
   }
 
   // MARK: Advanced

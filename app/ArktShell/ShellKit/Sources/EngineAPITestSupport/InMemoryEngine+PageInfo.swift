@@ -3,9 +3,9 @@ import Foundation
 
 // Page info and per-site permissions (#582). The connection follows the scheme (`https:` secure, `file:` a local
 // file, the browser's own schemes internal, any other site not secure) unless a test sets it; permissions are kept per
-// origin as exceptions to the defaults below, as Chromium's content settings map keeps them. One profile: the tab a
-// change comes from only decides where the reload infobar goes when its panel closes. Titles are this engine's
-// stand-ins for the engine's strings.
+// origin as exceptions to the defaults below, as Chromium's content settings map keeps them, for each profile (#610).
+// The tab a change comes from decides the profile, and where the reload infobar goes when its panel closes. Titles are
+// this engine's stand-ins for the engine's strings.
 extension InMemoryEngine: EngineSiteSettings {
   public var siteSettings: (any EngineSiteSettings)? { offersSiteSettings ? self : nil }
 
@@ -97,7 +97,13 @@ extension InMemoryEngine: EngineSiteSettings {
     }
   }
 
-  public func pageInfo(of tab: TabID) -> PageInfo? {
+  private func inProfile<Result>(of tab: TabID, _ body: () -> Result) -> Result {
+    inProfile(snapshots[tab]?.window.map(profile(of:)) ?? .default, body)
+  }
+
+  public func pageInfo(of tab: TabID) -> PageInfo? { inProfile(of: tab) { readPageInfo(of: tab) } }
+
+  private func readPageInfo(of tab: TabID) -> PageInfo? {
     guard let url = snapshots[tab]?.url, let scheme = url.scheme?.lowercased() else { return nil }
     if scheme == "file" {
       return PageInfo(tab: tab, origin: "file://", host: url.lastPathComponent, connection: .localFile)
@@ -123,7 +129,7 @@ extension InMemoryEngine: EngineSiteSettings {
   }
 
   public func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String, from tab: TabID) {
-    setAutoPictureInPicture(isOn, forOrigin: origin)
+    inProfile(of: tab) { setAutoPictureInPicture(isOn, forOrigin: origin) }
   }
 
   public func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String) {
@@ -146,7 +152,9 @@ extension InMemoryEngine: EngineSiteSettings {
 
   public func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String,
                             from tab: TabID) {
-    if change(kind, to: setting, of: origin) { changed(origin, from: tab) }
+    inProfile(of: tab) {
+      if change(kind, to: setting, of: origin) { changed(origin, from: tab) }
+    }
   }
 
   public var changesSitesWithoutTab: Bool { true }
@@ -167,6 +175,10 @@ extension InMemoryEngine: EngineSiteSettings {
   }
 
   public func resetPermissions(forOrigin origin: String, from tab: TabID) {
+    inProfile(of: tab) { reset(origin, from: tab) }
+  }
+
+  private func reset(_ origin: String, from tab: TabID) {
     let hadSwitch = autoPictureInPictureExceptions.removeValue(forKey: origin) != nil
     if removePermissions(of: origin) {
       changed(origin, from: tab)
@@ -237,8 +249,10 @@ extension InMemoryEngine: EngineSiteSettings {
   }
 
   private func announce(_ origin: String) {
-    for tab in tabIDs where snapshots[tab]?.url.flatMap(Self.origin(of:)) == origin {
-      hub.emit(.pageInfoChanged(tab))
+    let acting = actingProfile
+    for tab in tabIDs where snapshots[tab]?.url.flatMap(Self.origin(of:)) == origin
+      && (snapshots[tab]?.window.map(profile(of:)) ?? .default) == acting {
+      inProfile(.default) { hub.emit(.pageInfoChanged(tab)) }
     }
   }
 

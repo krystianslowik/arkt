@@ -80,13 +80,15 @@ extension ShellWindowController {
     case .exclusiveAccessChanged(_, let access):
       slot.exclusiveAccess = access                                 // #613, #626
       if slot === frontSlot { fullScreen.accessChanged(access) }
-    case .windowClosed(_, let reason):
+    case .windowClosed(_, let given):
       // Its tabs reported `.tabClosed` already (contract rule 11). A window whose last page moved to another window
       // (#300) or closed (#386) stays open without an engine window when the engine closed the emptied window
       // (`.lastTabClosed`); the next page it shows makes a new one. Every other close takes the window with it: the
       // user's (close button, Close Window), an extension's (`chrome.windows.remove`, #401) and quitting.
       // With an engine window of another profile left, only this one's pages are gone (#101).
-      let isLast = engineWindows.count <= 1
+      // One that this window closed because it was empty (#610) counts as emptied, not as the user's close.
+      let isLast = engineWindows.count <= 1, reason = slot.isClosingEmpty ? .lastTabClosed : given
+      if slot.isClosingEmpty { lifecycle.send(.lastPageLeft, in: slot.profile) }
       let effect = lifecycle.send(isLast ? .engineWindowClosed(reason) : .oneEngineWindowClosed(reason),
                                   in: slot.profile)
       slot.engineWindowClosed()
@@ -400,9 +402,11 @@ extension ShellWindowController {
 
   /// The Extensions control and its panel (#595), only for an engine that runs extensions.
   func wireExtensions() {
-    guard let extensions = engine as? any EngineExtensions else { return }
+    guard engine is any EngineExtensions else { return }
     let button = ExtensionsButton()
-    let panel = ExtensionsPanelController(extensions: extensions, button: button) { [weak self] in self?.engineWindow }
+    let panel = ExtensionsPanelController(extensions: { [weak self] in self?.shownExtensions }, button: button) {
+      [weak self] in self?.engineWindow
+    }
     panel.onManage = { [weak self] extensionID in self?.onManageExtensions?(extensionID) }
     panel.onBrowseWebStore = { [weak self] in self?.open(OnboardingController.Options.chromeWebStore, inNewTab: true) }
     panel.onRemove = { [weak panel] action in panel?.presentRemoveSheet(for: action) }    // #720
@@ -415,9 +419,7 @@ extension ShellWindowController {
     (window as? ShellWindow)?.keyEquivalentHandler = { [weak self] event in self?.takeCycleKey(event) ?? false }
     extensionsButton = button
     extensionsPanel = panel
-    commandBarExtensionsObservation = extensions.observeExtensions { [weak self] event in
-      if case .installedExtensionsChanged = event { self?.commandBarExtensionsCache = nil }
-    }
+    followShownExtensions()
     sidebarController.view.extensionsButton = button
   }
 
@@ -464,6 +466,7 @@ extension ShellWindowController {
 
   /// The window's actions changed, or the engine window came or went: the open panel follows.
   func refreshExtensions() {
+    followShownExtensions()                           // #610: of another profile now, or of one that opened
     commandBarExtensionsCache = nil                   // the command bar asks again on its next keystroke
     extensionsPanel?.refresh()
   }

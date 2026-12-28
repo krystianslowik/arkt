@@ -70,6 +70,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   var commandBarExtensionsCache: [CommandBarResults.Extension]?
   /// Drops `commandBarExtensionsCache` when the profile's installed extensions change (a description, an enable).
   var commandBarExtensionsObservation: EngineObservation?
+  /// The extensions it observes (`followShownExtensions`).
+  weak var observedExtensions: (any EngineExtensions)?
   /// The focused tab: the shown plain tab, or the focused pane of a shown split (decision 7). The engine's active tab
   /// of this window follows it (week-3 Decision 6: extension `active` flags stay true).
   public internal(set) var currentTab: TabID? {
@@ -880,7 +882,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// BH-104: the window's enabled extension actions, with each extension's short description, for the Extensions group.
   private func commandBarExtensions() -> [CommandBarResults.Extension] {
     if let commandBarExtensionsCache { return commandBarExtensionsCache }
-    guard let extensions = engine as? any EngineExtensions, let engineWindow else { return [] }
+    guard let extensions = shownExtensions, let engineWindow else { return [] }
     var installed: [String: InstalledExtensionInfo] = [:]
     for info in extensions.installedExtensions { installed[info.id] = info }
     let listed = extensions.extensionActions(in: engineWindow).compactMap { action -> CommandBarResults.Extension? in
@@ -909,7 +911,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   /// Open Extension (BH-104): the action runs as a click on its toolbar button would, its popup anchored there.
   func openExtensionFromCommandBar(_ id: String) {
-    guard let extensions = engine as? any EngineExtensions, let engineWindow, let anchor = extensionCycleAnchor,
+    guard let extensions = shownExtensions, let engineWindow, let anchor = extensionCycleAnchor,
           extensions.extensionActions(in: engineWindow).contains(where: { $0.id == id && $0.isEnabled }) else { return }
     extensions.runExtensionAction(id, in: engineWindow, anchor: anchor)
   }

@@ -639,7 +639,9 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   private func capturedPage(idle: Bool) -> LittleArktClosedWindow? {
     guard !isPrivate else { return nil }
     return shownTab.flatMap { engine.snapshot(of: $0) }.flatMap { page in
-      page.url.map { LittleArktClosedWindow(url: $0, title: page.title, frame: window.frame, isIdle: idle) }
+      page.url.map {
+        LittleArktClosedWindow(url: $0, title: page.title, frame: window.frame, isIdle: idle, profile: profile)
+      }
     }
   }
 
@@ -1034,11 +1036,14 @@ public struct LittleArktClosedWindow: Equatable, Sendable {
   public let frame: CGRect
   /// Closed by the idle timer (BH-137) rather than by the user.
   public let isIdle: Bool
+  /// The profile of the page (#610).
+  public let profile: EngineProfileID
 
-  public init(url: URL, title: String, frame: CGRect, isIdle: Bool) {
+  public init(url: URL, title: String, frame: CGRect, isIdle: Bool, profile: EngineProfileID = .default) {
     self.url = url
     self.title = title
     self.frame = frame
     self.isIdle = isIdle
+    self.profile = profile
   }
 }
