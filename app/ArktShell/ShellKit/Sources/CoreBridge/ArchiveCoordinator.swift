@@ -115,6 +115,8 @@ public final class ArchiveCoordinator {
   private var outbox: [Operation] = []
   /// Ids restored and not archived again since; restoring one of them again is a no-op.
   private var restoredIDs: Set<NodeID> = []
+  /// The profiles of the Spaces deleted in this run, for a reopen of their rows.
+  private var removedSpaceProfiles: [UUID: String] = [:]
   /// Restored entries still in the store until a sidebar save that has the item is on disk (#1071), each with the
   /// number of the first save that started after the restore.
   private var awaitingSave: [(id: NodeID, save: Int?)] = []
@@ -208,7 +210,8 @@ public final class ArchiveCoordinator {
   /// changes nothing.
   @discardableResult
   public func removeSpace(_ id: UUID) -> [ArchivedItem] {
-    source.removeSpace(id, at: now(), beforeDidChange: enqueue)
+    if let profile = source.sidebar.spaces[id]?.profile { removedSpaceProfiles[id] = profile }
+    return source.removeSpace(id, at: now(), beforeDidChange: enqueue)
   }
 
   /// Deletes profile `id` from the sidebar (#611: its Favorites are archived, reason `.manual`) and queues the entries
@@ -279,6 +282,14 @@ public final class ArchiveCoordinator {
   }
 
   /// `space` when the sidebar has it, else the first Space.
+  private func space(forReopening item: ArchivedItem, preferring fallback: UUID) -> UUID? {
+    let sidebar = source.sidebar
+    guard case .space(let old) = item.source, sidebar.spaces[old] == nil,
+          let profile = removedSpaceProfiles[old] else { return fallback }
+    if sidebar.spaces[fallback]?.profile == profile { return fallback }
+    return sidebar.spaceOrder.first { sidebar.spaces[$0]?.profile == profile }
+  }
+
   private func existingSpace(_ space: UUID?) -> UUID? {
     let sidebar = source.sidebar
     return space.flatMap { sidebar.spaces[$0] == nil ? nil : $0 } ?? sidebar.spaceOrder.first
@@ -375,7 +386,14 @@ public final class ArchiveCoordinator {
     var items: [NodeID: ArchivedItem] = [:]
     for item in recent where wanted.contains(item.id) { items[item.id] = item }           // the latest one counts
     guard !items.isEmpty, let fallback = existingSpace(fallbackSpace) else { return [:] }
-    let restored = source.restore(rows, from: items, fallbackSpace: fallback)
+    // Never into another profile: the rows of a deleted Space go to one of its own profile, else stay archived.
+    var groups: [UUID: [ReturningRow]] = [:]
+    for row in rows {
+      guard let item = items[row.node], let target = space(forReopening: item, preferring: fallback) else { continue }
+      groups[target, default: []].append(row)
+    }
+    var restored: [NodeID: RestoredItem] = [:]
+    for (target, group) in groups { restored.merge(source.restore(group, from: items, fallbackSpace: target)) { a, _ in a } }
     guard !restored.isEmpty else { return [:] }
     var ids: [NodeID] = []
     var seen: Set<NodeID> = []

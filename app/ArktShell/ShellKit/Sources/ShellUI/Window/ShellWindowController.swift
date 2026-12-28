@@ -230,8 +230,11 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// The tabs the other windows of the set show, so Clear Today Tabs leaves them (#429). Set by the window set; nil
   /// (a lone window) reads as none.
   var otherWindowsVisibleNodes: (@MainActor () -> Set<NodeID>)?
-  /// Whether the tab's page plays media in another window of the set, so a Clear leaves it (#1271).
-  var otherWindowsPlayMedia: (@MainActor (NodeID) -> Bool)?
+  /// Whether a Clear leaves the tab for its page in another window of the set: it plays media, has Developer Tools
+  /// open or would hold its close (#1271).
+  var otherWindowsKeepPage: (@MainActor (NodeID) -> Bool)?
+  /// The other windows of the set, for what a Space's menu does the same from every window (#1271).
+  var otherWindows: (@MainActor () -> [ShellWindowController])?
   /// The tabs this window shows: the current one, every pane with a page of a shown split, or none.
   public var visibleNodes: Set<NodeID> { Set(shownNodes) }
   /// `visibleNodes` in pane order; changed only through `setShown(_:)` and `.tabClosed`.

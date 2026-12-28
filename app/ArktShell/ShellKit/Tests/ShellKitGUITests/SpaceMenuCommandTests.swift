@@ -217,6 +217,17 @@ final class SpaceMenuCommandTests: XCTestCase {
                    ["Icon", "Theme", "New Tab", "New Folder", "New Space", "Rename", "Move Left", "Delete Space..."])
   }
 
+  func testCustomBringsTheKeptThemeBack() throws {
+    let made = SpaceThemeInfo(baseColors: [.srgb(hex: 0x3A2E1C), .srgb(hex: 0x1E1F1B)], isDark: true)
+    source.setTheme(work, to: made)
+    source.pickTheme(work, SpaceThemeCatalog.defaultFamily.light)
+    let theme = try XCTUnwrap(try dotMenu(1).item(withTitle: "Theme")?.submenu)
+    XCTAssertEqual(theme.item(withTitle: "Custom")?.state, .off)
+    theme.performActionForItem(at: theme.indexOfItem(withTitle: "Custom"))
+    XCTAssertEqual(source.space(work)?.theme, made)
+    XCTAssertNil(try dotMenu(0).item(withTitle: "Theme")?.submenu?.item(withTitle: "Custom"), "none was made there")
+  }
+
   func testVoiceOverOpensTheMenuOfADot() async throws {
     let dots = controller.sidebarController.view.spaceDots
     let shown = expectation(description: "menu")

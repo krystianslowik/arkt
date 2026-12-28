@@ -160,7 +160,18 @@ extension ShellWindowController {
   /// Spaces > Reset Pinned Tabs (BH-059): every loaded pinned tab of the current Space that navigated away
   /// (foldered and split tabs included) returns to its pinned URL. Unloaded pins already show it.
   @objc public func resetSpace(_ sender: Any?) {
-    if let currentSpace { resetPinnedTabs(in: currentSpace) }
+    if let currentSpace { resetPinnedTabsInEveryWindow(in: currentSpace) }
+  }
+
+  private var everyWindow: [ShellWindowController] { [self] + (otherWindows?() ?? []) }
+
+  /// From the menu bar and every menu of a Space, a tab goes back in whichever window has its page (#1271).
+  func resetPinnedTabsInEveryWindow(in space: SpaceID) {
+    for window in everyWindow { window.resetPinnedTabs(in: space) }
+  }
+
+  func canResetPinnedTabs(in space: SpaceID) -> Bool {
+    everyWindow.contains { !$0.resettablePinnedTabs(in: space).isEmpty }
   }
 
   func resetPinnedTabs(in space: SpaceID) {
@@ -252,7 +263,7 @@ extension ShellWindowController {
       guard let node = currentNode, case .navigated = pinnedState(of: node) else { return false }
       return true
     case #selector(resetSpace(_:)):
-      guard let space = currentSpace, !resettablePinnedTabs(in: space).isEmpty else { return false }
+      guard let space = currentSpace, canResetPinnedTabs(in: space) else { return false }
       return true
     case #selector(togglePinnedSection(_:)):
       guard let page = sidebarController.currentPage else { return false }

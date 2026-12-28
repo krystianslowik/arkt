@@ -108,7 +108,10 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     dragClock.onFrame = { [weak self] seconds in self?.scrollForDrag(seconds: seconds) ?? false }
     board.onUndo = { [weak self] in self?.undo() }
     board.onRedo = { [weak self] in self?.redo() }
-    board.canUndo = { [weak self] in self.map { !$0.undoStack.isEmpty || !$0.clears.isEmpty } ?? false }
+    board.canUndo = { [weak self] in
+      self?.forgetTakenBackClears()
+      return self.map { !$0.undoStack.isEmpty || !$0.clears.isEmpty } ?? false
+    }
     board.canRedo = { [weak self] in self?.redoStack.isEmpty == false }
     board.onShown = { [weak self] in self?.flushIfShown() }
     searchField.placeholder = "Search tabs"
@@ -516,6 +519,7 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
 
   /// The newest first, a move or a Clear. What moved on since, or was taken back in a window, has nothing to undo.
   func undo() {
+    forgetTakenBackClears()
     while true {
       if let clear = clears.last, clear.moves >= undoStack.count {
         clears.removeLast()
@@ -524,6 +528,11 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
         return
       }
     }
+  }
+
+  /// A Clear taken back in a window has all its rows again: there is nothing left to undo here.
+  private func forgetTakenBackClears() {
+    clears.removeAll { clear in !clear.rows.isEmpty && clear.rows.allSatisfy { source.node($0) != nil } }
   }
 
   /// Today tabs went to the Archive from the menu of a Space (#1271): the message is where the user clicked. The same

@@ -331,6 +331,87 @@ final class SpacesBoardMenuTests: XCTestCase {
     XCTAssertTrue(try disabled(work).contains("Clear Today Tabs"), "plays in the other window")
   }
 
+  /// Typed text: a row whose page would ask stays, when a Clear cannot ask it (another window, or in a folder).
+  func testClearFromEveryPlaceLeavesAPageThatWouldAsk() throws {
+    keepArchive()
+    let spare = try source.addTab(url: Self.url("spare"), title: "Spare", in: .today(work))
+    let first = set.openWindow(opensFirstTab: false), other = set.openWindow(opensFirstTab: false)
+    engine.holdClose(try openBehind(today, in: other))
+    try choose("Clear Today Tabs", of: work)
+    XCTAssertEqual(source.children(of: .today(work)), [today], "from the board")
+    XCTAssertEqual(source.node(spare) == nil, true)
+
+    let again = try source.addTab(url: Self.url("again"), title: "Again", in: .today(work))
+    first.perform(.clearToday, on: work)
+    XCTAssertNil(source.node(again))
+    XCTAssertEqual(source.children(of: .today(work)), [today], "from the sidebar menu")
+
+    first.sidebarController.showSpace(work)
+    let third = try source.addTab(url: Self.url("third"), title: "Third", in: .today(work))
+    first.clearTodayTabs(nil)
+    first.settlePendingClear()                              // the rows leave the sidebar first
+    XCTAssertNil(source.node(third))
+    XCTAssertEqual(source.children(of: .today(work)), [today], "from Clear itself")
+  }
+
+  private func folderWithAPageThatWouldAsk(openIn window: ShellWindowController) throws -> NodeID {
+    let folder = try source.addFolder(title: "Forms", in: .today(work), at: nil)
+    let form = try source.addTab(url: Self.url("form"), title: "Form", in: .folder(folder))
+    engine.holdClose(try openBehind(form, in: window))
+    return folder
+  }
+
+  func testClearLeavesAFolderWithAPageThatWouldAskInItsOwnWindow() throws {
+    keepArchive()
+    let window = set.openWindow(opensFirstTab: false)
+    let folder = try folderWithAPageThatWouldAsk(openIn: window)
+    window.perform(.clearToday, on: work)
+    XCTAssertEqual(source.children(of: .today(work)), [folder])
+    XCTAssertNil(source.node(today))
+  }
+
+  func testClearLeavesAFolderWithAPageThatWouldAskInAnotherWindow() throws {
+    keepArchive()
+    _ = set.openWindow(opensFirstTab: false)
+    let other = set.openWindow(opensFirstTab: false)
+    let folder = try folderWithAPageThatWouldAsk(openIn: other)
+    try choose("Clear Today Tabs", of: work)
+    XCTAssertEqual(source.children(of: .today(work)), [folder])
+    XCTAssertNil(source.node(today))
+  }
+
+  /// Taken back in the window, the Clear leaves the board's Undo off.
+  func testAClearTakenBackElsewhereLeavesNoBoardUndo() throws {
+    keepArchive()
+    try choose("Clear Today Tabs", of: work)
+    XCTAssertEqual(section.board.canUndo?(), true)
+    _ = try source.addTab(url: Self.url("kept"), title: "Kept", in: .today(work))
+    let restored = section.onReopenArchived?([ReturningRow(node: today, location: .today(work), order: [today])])
+    XCTAssertEqual(restored?.isEmpty, false)
+    XCTAssertEqual(section.board.canUndo?(), false)
+  }
+
+  func testResetPinnedTabsFromAnotherWindowsMenuReachesThePage() throws {
+    let first = set.openWindow(opensFirstTab: false), other = set.openWindow(opensFirstTab: false)
+    let page = try openBehind(pin, in: other)
+    engine.navigate(page, to: Self.url("elsewhere"))
+    engine.finishLoad(page, title: "Elsewhere")
+    XCTAssertTrue(first.spaceMenuState(of: work).canResetPinned)
+    first.linkPasteboard = pasteboard
+    first.perform(.copyAllLinks(markdown: false), on: work)
+    XCTAssertEqual(pasteboard.string(forType: .string)?.contains("/elsewhere"), true)
+    first.perform(.resetPinnedTabs, on: work)
+    XCTAssertEqual(engine.snapshot(of: page)?.url, Self.url("pin"))
+  }
+
+  /// Profile shows with more than one profile, also when every Space is in one.
+  func testProfileShowsForAProfileWithoutASpace() throws {
+    XCTAssertNil(try menu(of: work).item(withTitle: "Profile"))
+    _ = try source.mutate { try $0.addProfile(name: "Idle") }
+    XCTAssertNotNil(try menu(of: work).item(withTitle: "Profile"))
+    XCTAssertTrue(set.openWindow(opensFirstTab: false).spaceMenuState(of: work).hasMoreProfiles)
+  }
+
   func testResetPinnedTabsReachesTheWindowThatHasThePage() throws {
     let first = set.openWindow(opensFirstTab: false), other = set.openWindow(opensFirstTab: false)
     XCTAssertTrue(set.primaryRegular === first)

@@ -225,6 +225,8 @@ public protocol SidebarSource: AnyObject {
   /// Gives a Space another profile (BH-038, #611); its tabs go with it, the Favorites stay with the old one. Emits
   /// `.spaceChanged`. False, and nothing changes, for an unknown id or profile. Default: false.
   @discardableResult func setProfile(_ id: SpaceID, to profile: String) -> Bool
+  /// The profiles that exist, used by a Space or not. Default: those of the Spaces.
+  var profileIDs: [String] { get }
   func updateTab(_ id: NodeID, url: URL?, title: String?)
   /// Rename (BH-026). A tab takes `title`, trimmed, as its custom title: `node(_:)` reports it from then on and page
   /// titles from `updateTab` no longer replace it; nil or an empty name clears it. A folder takes the trimmed name as
@@ -345,6 +347,7 @@ extension SidebarSource {
   }
 
   public func profileName(_ id: String) -> String? { nil }
+  public var profileIDs: [String] { Array(Set(spaceOrder.compactMap { space($0)?.profile })) }
   @discardableResult public func setProfile(_ id: SpaceID, to profile: String) -> Bool { false }
 
   /// The name of a profile in a sentence (#611).

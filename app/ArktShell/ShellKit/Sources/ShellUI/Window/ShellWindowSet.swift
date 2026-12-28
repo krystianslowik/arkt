@@ -1106,9 +1106,12 @@ public final class ShellWindowSet {
     controller.otherWindowsVisibleNodes = { [weak self, weak controller] in
       (self?.controllers ?? []).filter { $0 !== controller }.reduce(into: []) { $0.formUnion($1.visibleNodes) }
     }
-    controller.otherWindowsPlayMedia = { [weak self, weak controller] node in
-      (self?.controllers ?? []).contains {
-        $0 !== controller && ($0.pagePlaysMedia(node) || $0.pageHasOpenTools(node))
+    controller.otherWindows = { [weak self, weak controller] in
+      (self?.controllers ?? []).filter { $0 !== controller }
+    }
+    controller.otherWindowsKeepPage = { [weak controller] node in
+      (controller?.otherWindows?() ?? []).contains {
+        $0.pagePlaysMedia(node) || $0.pageHasOpenTools(node) || $0.pageHoldsClose(node)
       }
     }
     windows.append(controller)

@@ -318,6 +318,14 @@ extension ShellWindowController {
     return true
   }
 
+  /// Whether closing the page of `node`, or the Peek it keeps hidden, would ask first or is asking now.
+  func pageHoldsClose(_ node: NodeID) -> Bool {
+    guard let tab = tabsByNode[node] else { return false }
+    return [tab, peek.hiddenPeeks[tab]?.tab].contains {
+      $0.flatMap(engine.snapshot(of:)).map { $0.wouldHoldClose || $0.isClosing } == true
+    }
+  }
+
   /// Nodes auto-archive must skip this pass (Decision 11): a tab whose close would be held by a leave-site prompt, or
   /// is held now, and the split it is a pane of. The next pass tries again.
   public var nodesHoldingClose: Set<NodeID> {

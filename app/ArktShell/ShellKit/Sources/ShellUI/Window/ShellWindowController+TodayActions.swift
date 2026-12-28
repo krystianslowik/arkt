@@ -114,6 +114,8 @@ extension ShellWindowController {
   /// tab, both panes of a shown Split View) or in another window stays, whatever the scope. A row counts as selected when it or any tab
   /// inside it is (a selected tab in a folder keeps the folder), and as playing when any of its pages plays media, in
   /// any window (#1271). A row with open Developer Tools stays like a playing one (#996).
+  /// So does a row whose page would hold its close (typed text), when the Clear could not ask it: a page of another
+  /// window, or one inside a folder, which goes whole. A loose row of this window goes through the page's question.
   /// The row holding the current tab always reads as selected (as `SidebarSelection` seeds it), so Clear unselected
   /// never archives the shown page, nor tears its Split View apart, even after a Cmd-click deselected it.
   func todayRows(of space: SpaceID, scope: TodayClearPolicy.Scope, limit: Int = .max) -> [NodeID] {
@@ -126,9 +128,13 @@ extension ShellWindowController {
         Self.holdsSelection([row], selected, tabs: { self.tabs(in: $0) })
           || current.map(self.tabs(in: row).contains) == true
       },
-      playsMedia: { row in self.tabs(in: row).contains {
-        self.pagePlaysMedia($0) || self.pageHasOpenTools($0) || self.otherWindowsPlayMedia?($0) == true
-      } },
+      playsMedia: { row in
+        let isFolder = if case .folder? = self.sidebar.node(row) { true } else { false }
+        return self.tabs(in: row).contains {
+          self.pagePlaysMedia($0) || self.pageHasOpenTools($0) || self.otherWindowsKeepPage?($0) == true
+            || (isFolder && self.pageHoldsClose($0))
+        }
+      },
       isShown: { row in self.tabs(in: row).contains(where: shown.contains) })
   }
 

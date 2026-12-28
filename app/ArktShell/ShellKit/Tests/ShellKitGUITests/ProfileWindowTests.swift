@@ -1043,6 +1043,26 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertFalse(f.window.isClosed)
   }
 
+  /// The profile's other Space goes while the question is open: it is asked again, now naming the Favorites (#1271).
+  func testDeleteAsksAgainWhenAProfileWouldNowClose() throws {
+    let f = try makeFixture()
+    let favorite = try f.source.addTab(url: EngineWorld.url("fav"), title: "Fav",
+                                       in: .favorites(profile: f.work.rawValue), at: 0)
+    f.window.sidebarController.showSpace(f.office)
+    let page = try f.load(favorite)
+    var named: [Bool] = []
+    f.window.confirmSpaceRemoval = { [source = f.source, other = f.empty] prompt, answer in
+      named.append(prompt.information.contains("Favorites"))
+      if named.count == 1 { _ = source.removeSpace(other, at: EngineWorld.now) }
+      answer(true)
+    }
+    f.window.onRemoveSpace = { [source = f.source] in _ = source.removeSpace($0, at: EngineWorld.now) }
+    f.window.delete(space: f.office)
+    XCTAssertEqual(named, [false, true])
+    XCTAssertNil(f.source.space(f.office))
+    XCTAssertNil(f.engine.snapshot(of: page))
+  }
+
   /// The board's Delete Space says and does the same (#1271).
   func testTheBoardsDeleteOfAProfilesLastSpaceClosesItsFavoritesPages() throws {
     let f = try makeFixture()

@@ -85,7 +85,7 @@ extension SpacesSectionController {
     state.canClearToday = !today.isEmpty && onArchive != nil
     state.canMoveLeft = neighbour(of: space, by: -1) != nil
     state.canMoveRight = neighbour(of: space, by: 1) != nil
-    state.hasMoreProfiles = Set(source.spaceOrder.compactMap { source.space($0)?.profile }).count > 1
+    state.hasMoreProfiles = source.profileIDs.count > 1
     return state
   }
 
@@ -142,6 +142,9 @@ extension SpacesSectionController {
       spaceRemovalSheet = nil
       guard answer == .primary, source.space(space) != nil else { return }
       let profile = profileMover?.profileLosingItsLastSpace(space)
+      // Another Delete meanwhile made this one close Favorites it did not name: ask again.
+      if let profile, profileMover?.openFavorites(of: profile).isEmpty == false,
+         source.shownProfileName(profile) != closes { return delete(space) }
       onRemoveSpace?(space)
       if let profile, source.space(space) == nil { profileMover?.closeFavorites(of: profile) }
     }

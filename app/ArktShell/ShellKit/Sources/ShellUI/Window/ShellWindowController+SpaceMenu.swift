@@ -10,12 +10,12 @@ extension ShellWindowController {
     state.isPinnedCollapsed = onBoard ? nil : page(of: space)?.isPinnedCollapsed ?? false
     state.hasPinned = !sidebar.children(of: .pinned(space)).isEmpty
     state.hasTabs = rows.contains { !tabs(in: $0).isEmpty }
-    state.canResetPinned = !resettablePinnedTabs(in: space).isEmpty
+    state.canResetPinned = canResetPinnedTabs(in: space)
     state.canClearToday = canClearToday(in: space)
     state.canMoveLeft = neighbour(of: space, by: -1) != nil
     state.canMoveRight = neighbour(of: space, by: 1) != nil
     state.canDelete = canDeleteSpace
-    state.hasMoreProfiles = Set(sidebar.spaceOrder.compactMap { sidebar.space($0)?.profile }).count > 1
+    state.hasMoreProfiles = sidebar.profileIDs.count > 1
     return state
   }
 
@@ -35,7 +35,7 @@ extension ShellWindowController {
       showForMenu(space)
       page(of: space)?.beginRename()
     case .setPinnedCollapsed(let collapsed): page(of: space)?.setPinnedCollapsed(collapsed)
-    case .resetPinnedTabs: resetPinnedTabs(in: space)
+    case .resetPinnedTabs: resetPinnedTabsInEveryWindow(in: space)
     case .clearToday: clearToday(space)
     case .copyAllLinks(let markdown): copyLinks(spaceRows(space), markdown: markdown)
     case .moveLeft: move(space: space, by: -1)

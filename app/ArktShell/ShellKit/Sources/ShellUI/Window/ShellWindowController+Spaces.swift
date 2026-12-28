@@ -68,6 +68,9 @@ extension ShellWindowController {
     confirmSpaceRemoval?(prompt) { [weak self] confirmed in
       guard confirmed, let self, self.sidebar.space(space) != nil else { return }
       let profile = self.profileMover.profileLosingItsLastSpace(space)
+      // Another Delete meanwhile made this one close Favorites it did not name: ask again.
+      if let profile, !self.profileMover.openFavorites(of: profile).isEmpty,
+         self.sidebar.shownProfileName(profile) != closes { return self.delete(space: space) }
       self.onRemoveSpace?(space)
       if let profile, self.sidebar.space(space) == nil { self.profileMover.closeFavorites(of: profile) }
     }

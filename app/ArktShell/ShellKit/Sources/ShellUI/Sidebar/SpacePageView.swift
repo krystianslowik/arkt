@@ -509,6 +509,13 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
       item.state = SpaceThemeCatalog.isCurrent(choice, for: current) ? .on : .off
       menu.addItem(item)
     }
+    // The theme the user made, in use or kept: one click brings it back (#1271).
+    if let current, SpaceThemeCatalog.customTheme(for: current) != nil {
+      let item = NSMenuItem(title: Self.customThemeItemTitle, action: #selector(pickCustomTheme(_:)), keyEquivalent: "")
+      item.target = self
+      item.state = SpaceThemeCatalog.isCustom(current) ? .on : .off
+      menu.addItem(item)
+    }
     menu.addItem(.separator())
     let edit = NSMenuItem(title: Self.editThemeItemTitle, action: #selector(editTheme(_:)), keyEquivalent: "")
     edit.target = self
@@ -549,6 +556,13 @@ public final class SpacePageView: NSView, NSTextFieldDelegate, SpacePagerPage {
   @objc func pickTheme(_ sender: NSMenuItem) {
     guard SpaceThemeCatalog.choices.indices.contains(sender.tag) else { return }
     source.pickTheme(spaceID, SpaceThemeCatalog.choices[sender.tag].theme)
+  }
+
+  static let customThemeItemTitle = "Custom"
+
+  @objc func pickCustomTheme(_ sender: Any?) {
+    guard let info = source.space(spaceID), let theme = SpaceThemeCatalog.customTheme(for: info) else { return }
+    source.pickTheme(spaceID, theme)
   }
 
   /// Opens the title for editing with the whole name selected, so typing replaces it. Needs a window.
