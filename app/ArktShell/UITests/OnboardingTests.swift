@@ -3,7 +3,8 @@ import XCTest
 /// The first run end to end (onboarding spec, #310), like U7: both branches through the accessibility identifiers to
 /// the browser, Make it yours after an import ("Imported" selected, Skip restores it), the Skip setup alert (cancel,
 /// confirm, confirm during an import), Escape in the Name field, the arrow rules, and no "Arc" in anything the
-/// flow shows. The default browser is never touched (`Sandbox` sets `ARKT_DEFAULT_BROWSER=notDefault`).
+/// flow shows, except as the browser chosen in the import's From list. The default browser is never
+/// touched (`Sandbox` sets `ARKT_DEFAULT_BROWSER=notDefault`).
 final class OnboardingTests: ArktUITestCase {
   private typealias ID = AXID.Onboarding
 
@@ -62,9 +63,17 @@ final class OnboardingTests: ArktUITestCase {
     return strings.filter { !$0.isEmpty }
   }
 
+  /// The import's From list may show the name of the browser chosen in it, and nothing else may.
   private func assertNoArc(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) throws {
     let word = try Regex("\\bArc\\b")
-    for string in visibleStrings(app) {
+    var strings = visibleStrings(app)
+    let list = app.popUpButtons[AXID.BrowserDataImport.source]
+    if list.exists {
+      for own in [list.label, list.title, list.value as? String ?? ""] where own == "Arc" {
+        if let index = strings.firstIndex(of: own) { strings.remove(at: index) }
+      }
+    }
+    for string in strings {
       XCTAssertNil(string.firstMatch(of: word), "\"\(string)\" names Arc", file: file, line: line)
     }
   }
