@@ -108,8 +108,7 @@ final class ArcImportTests: ArktUITestCase {
     XCTAssertTrue(item.isEnabled)
     item.click()
     let primary = app.buttons[AXID.BrowserDataImport.primary]
-    XCTAssertTrue(waitFor(primary))
-    XCTAssertTrue(Waits.until("the file step") { primary.label == "Choose File..." })
+    XCTAssertTrue(waitForEnabled(primary, title: "Choose File..."))
     app.typeKey(.escape, modifierFlags: [])
     XCTAssertTrue(Waits.until("the sheet closed") { !primary.exists })
     try assertArcCopyUnchanged(nil, in: sandbox)

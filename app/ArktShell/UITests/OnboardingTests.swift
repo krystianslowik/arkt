@@ -50,14 +50,17 @@ final class OnboardingTests: ArktUITestCase {
     app.radioButtons.matching(NSPredicate(format: "identifier == %@ AND label == %@", ID.swatch, title)).firstMatch
   }
 
-  /// Every label, title and string value under the flow's root.
+  /// Every label, title and string value under the flow's root. The chosen entry of the From list is left out: it is
+  /// the name of an installed browser (#654).
   private func visibleStrings(_ app: XCUIApplication) -> [String] {
     let root = Shell.element(app, ID.root)
     var strings = [root.label]
     for element in root.descendants(matching: .any).allElementsBoundByIndex {
       strings.append(element.label)
       strings.append(element.title)
-      if let value = element.value as? String { strings.append(value) }
+      if let value = element.value as? String, element.identifier != AXID.BrowserDataImport.source {
+        strings.append(value)
+      }
     }
     return strings.filter { !$0.isEmpty }
   }
