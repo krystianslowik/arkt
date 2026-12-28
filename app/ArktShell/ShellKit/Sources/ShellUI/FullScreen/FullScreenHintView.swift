@@ -78,12 +78,14 @@ final class FullScreenHintView: NSView {
       + Self.trailing
   }
 
-  private var siteWidth: CGFloat { words.site.map { Self.width($0, Self.siteFont) } ?? 0 }
+  private func siteWidth(_ words: FullScreenHintText) -> CGFloat {
+    words.site.map { Self.width($0, Self.siteFont) } ?? 0
+  }
 
-  /// The words that leave the site its room in a bar `width` wide.
+  /// The full words, or the short ones where a bar `width` wide has no room for the site.
   func words(in width: CGFloat) -> FullScreenHintText {
     let room = width - fixedWidth(words)
-    guard let short = words.short, room < min(siteWidth, Self.minSiteWidth) - 1 else { return words }
+    guard let short = words.short, room < min(siteWidth(words), Self.minSiteWidth) - 1 else { return words }
     return short
   }
 
@@ -91,7 +93,8 @@ final class FullScreenHintView: NSView {
 
   func preferredSize(in available: CGFloat) -> CGSize {
     let limit = max(0, min(Self.maxWidth, available - 2 * Self.sideMargin))
-    return CGSize(width: min(limit, fixedWidth(words(in: limit)) + siteWidth), height: ControlStyle.barHeight)
+    let shown = words(in: limit)
+    return CGSize(width: min(limit, fixedWidth(shown) + siteWidth(shown)), height: ControlStyle.barHeight)
   }
 
   override func layout() {

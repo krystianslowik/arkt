@@ -341,6 +341,17 @@ final class SettingsWindowTests: XCTestCase {
                   "the note under the row is the design copy")
   }
 
+  /// A dark theme's square on a dark group needs a light edge.
+  func testASpacesSquareHasAnEdgeInLightAndDark() throws {
+    let swatch = SettingsSpaceSwatch(colors: [.black(1)], icon: nil)
+    for (name, flavor) in [(NSAppearance.Name.aqua, ThemeFlavor.light), (.darkAqua, .dark)] {
+      swatch.appearance = try XCTUnwrap(NSAppearance(named: name))
+      swatch.layoutSubtreeIfNeeded()
+      XCTAssertEqual(swatch.gradient.borderColor, ShellTokens.overlayEdge.resolve(flavor).cgColor, "\(flavor)")
+      XCTAssertEqual(swatch.gradient.borderWidth, 0.5)
+    }
+  }
+
   /// Look 2027, group 5: only working rows, and one quiet line under the last group for what a pane does not have.
   func testAPaneSaysWhatIsComingInOneLineUnderItsLastGroup() throws {
     let controller = make()
@@ -350,7 +361,7 @@ final class SettingsWindowTests: XCTestCase {
       (.appearance, "light or dark websites, and sound effects."),
       (.shortcuts, nil), (.extensions, nil),
       (.privacy, "tracking protection, Safe Browsing, default site permissions and clearing browsing data."),
-      (.advanced, "Picture in Picture for videos, and dragging the window from a page."),
+      (.advanced, "Picture in Picture when you leave a video tab, and dragging the window from a page."),
     ]
     XCTAssertEqual(lines.map(\.0), controller.panes)
     for (pane, text) in lines {

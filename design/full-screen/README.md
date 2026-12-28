@@ -98,8 +98,8 @@ The shell half is built (#613, #626). Hints and Esc wait for the engine half; Fn
   because a page hands an Esc back late.
 - Another key between two presses breaks the pair, and so does an Esc that ends something else: a field being edited, an
   input method's text, a sidebar popover, the keyboard in the sidebar.
-- In a window too narrow for the pointer hint, it says "games.example is hiding your pointer." and the key. VoiceOver
-  says all of it.
+- In a window too narrow for the pointer hint, it says "Pointer hidden. Press esc to show it". VoiceOver still says
+  the site.
 - The hint goes when the pointer touches the screen's top edge, which is what brings the menu bar down.
 - Little Arkt windows get the same hints. A window with a place of its own (a popup, a tab dragged out) does not open full
   screen.
