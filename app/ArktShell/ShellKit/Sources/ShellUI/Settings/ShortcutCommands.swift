@@ -109,9 +109,9 @@ enum ShortcutCommands {
       "copyCurrentURL:", "copyCurrentURLAsMarkdown:", "copyCurrentURLAsQuote:", "pasteURLAsNewTab:",
       "centerSelectionInVisibleArea:",
       // View
-      "toggleSidebarVisibility:", "toggleToolbar:", "addSplitPane:", "closeSplitPane:", "separatePageFromSplit:",
-      "expandCurrentSplit:", "convertSplitOrientation:", "addSplitRight:", "addSplitLeft:", "addSplitTop:",
-      "addSplitBottom:", "nextSplitPane:", "previousSplitPane:", "toggleFullScreen:",
+      "toggleSidebarVisibility:", "toggleToolbar:", "showSitePreview:", "addSplitPane:", "closeSplitPane:",
+      "separatePageFromSplit:", "expandCurrentSplit:", "convertSplitOrientation:", "addSplitRight:", "addSplitLeft:",
+      "addSplitTop:", "addSplitBottom:", "nextSplitPane:", "previousSplitPane:", "toggleFullScreen:",
       "clearSiteCookiesAndReload:", "clearSiteCacheAndReload:", "openNetworkInspector:",
       "togglePictureInPicture:",
       // Spaces
