@@ -30,6 +30,10 @@ final class OnboardingProfilesScreenshotTests: XCTestCase {
         let onboarding = controller.presentOnboarding(
           services: FakeOnboardingServices(sidebar: sidebar, arcFound: false),
           options: .init(mode: .firstRun, includesExtensions: false), stage: CoreAnimationOnboardingStage())
+        let deadline = Date().addingTimeInterval(3)
+        while onboarding.flow.conditions.arc == .checking, Date() < deadline {
+          RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
         onboarding.performPrimary()
         onboarding.performPrimary()
         XCTAssertEqual(onboarding.flow.step, .spaceProfiles)

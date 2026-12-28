@@ -25,6 +25,11 @@ final class SpaceProfilesPictureView: NSView {
   override func isAccessibilityElement() -> Bool { false }
   override func accessibilityChildren() -> [Any]? { [] }
 
+  /// The type sizes of the drawn sidebars: a miniature, smaller than any role of `ShellType`.
+  private enum Miniature {
+    static let name: CGFloat = 13, row: CGFloat = 12, badge: CGFloat = 11, mark: CGFloat = 8
+  }
+
   private struct Card {
     var x: CGFloat
     var gradient: (light: (UInt32, UInt32), dark: (UInt32, UInt32))
@@ -78,7 +83,7 @@ final class SpaceProfilesPictureView: NSView {
   }
 
   private func rounded(_ rect: NSRect, _ radius: CGFloat) -> NSBezierPath {
-    NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+    ControlStyle.bezier(in: rect, corner: radius)
   }
 
   private func write(_ text: String, in rect: NSRect, font: NSFont, color: NSColor,
@@ -108,7 +113,7 @@ final class SpaceProfilesPictureView: NSView {
                   from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
     }
     write(card.name, in: NSRect(x: left + 26, y: y + 1, width: width - 30, height: 18),
-          font: .systemFont(ofSize: 13, weight: .semibold), color: ink)
+          font: .systemFont(ofSize: Miniature.name, weight: .semibold), color: ink)
     y += 30
 
     var x = left
@@ -119,7 +124,7 @@ final class SpaceProfilesPictureView: NSView {
       let badge = NSRect(x: tile.midX - 10, y: tile.midY - 10, width: 20, height: 20)
       Self.color(hex).setFill()
       rounded(badge, 6).fill()
-      write(letter, in: badge.insetBy(dx: 0, dy: 3), font: .systemFont(ofSize: 11, weight: .semibold),
+      write(letter, in: badge.insetBy(dx: 0, dy: 3), font: .systemFont(ofSize: Miniature.badge, weight: .semibold),
             color: .white, alignment: .center)
       x += 69
     }
@@ -135,9 +140,9 @@ final class SpaceProfilesPictureView: NSView {
       fill.setFill()
       rounded(mark, 4).fill()
       write(String(title.prefix(1)), in: mark.insetBy(dx: 0, dy: 2),
-            font: .systemFont(ofSize: 8, weight: .semibold), color: ink, alignment: .center)
+            font: .systemFont(ofSize: Miniature.mark, weight: .semibold), color: ink, alignment: .center)
       write(title, in: NSRect(x: row.minX + 30, y: row.minY + 6, width: width - 38, height: 16),
-            font: .systemFont(ofSize: 12, weight: .medium), color: ink)
+            font: .systemFont(ofSize: Miniature.row, weight: .medium), color: ink)
       y += 28
     }
 
@@ -147,12 +152,12 @@ final class SpaceProfilesPictureView: NSView {
     let avatar = NSRect(x: chip.minX + 8, y: chip.midY - 12, width: 24, height: 24)
     Self.color(card.avatar).setFill()
     NSBezierPath(ovalIn: avatar).fill()
-    write("S", in: avatar.insetBy(dx: 0, dy: 5), font: .systemFont(ofSize: 11, weight: .semibold), color: .white,
+    write("S", in: avatar.insetBy(dx: 0, dy: 5), font: .systemFont(ofSize: Miniature.badge, weight: .semibold), color: .white,
           alignment: .center)
     write(OnboardingCopy.profilesMailLabel, in: NSRect(x: avatar.maxX + 8, y: chip.minY + 7, width: 150, height: 14),
-          font: .systemFont(ofSize: 11, weight: .semibold), color: ink)
+          font: .systemFont(ofSize: Miniature.badge, weight: .semibold), color: ink)
     write(card.mail, in: NSRect(x: avatar.maxX + 8, y: chip.minY + 22, width: chip.width - 46, height: 14),
-          font: .systemFont(ofSize: 11), color: ink2)
+          font: .systemFont(ofSize: Miniature.badge), color: ink2)
   }
 
   private func bracket(from start: CGFloat, to end: CGFloat, title: String, note: String) {

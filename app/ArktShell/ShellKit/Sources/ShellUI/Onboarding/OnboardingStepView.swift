@@ -81,7 +81,8 @@ final class OnboardingStepView: NSView {
     setAccessibilityIdentifier(AXID.Onboarding.step(content.step.identifier))
     let halo = appearance.halo
     eyebrowLabel.setAccessibilityIdentifier(AXID.Onboarding.eyebrow)
-    title.halo = halo
+    // The two-line headline is set tight: the lower line's halo would wash over the upper line's descenders.
+    title.halo = content.step == .spaceProfiles ? [] : halo
     title.compact = compact
     ledeLabel.halo = halo
     ledeLabel.emphasis = content.ledeEmphasis
