@@ -106,7 +106,11 @@ public final class ShellWindowSet {
   private var mainObservers: [ObjectIdentifier: any NSObjectProtocol] = [:]
   private var windowObservation: EngineObservation?
   /// The post-install toast (#594), on the primary window; nil for an engine without extensions.
-  private var extensionInstallToasts: ExtensionInstallToasts?
+  /// One per profile that was open once (#610).
+  var extensionInstallToasts: [EngineProfileID: ExtensionInstallToasts] = [:]
+  /// The app's part of what follows a profile (#610): after it opened, and after it was deleted.
+  public var onProfileOpened: (@MainActor (EngineProfileID) -> Void)?
+  public var onProfileDeleted: (@MainActor (EngineProfileID) -> Void)?
   /// Little Arkt windows (#314), the frontmost last.
   private var littleArktWindows: [LittleArktWindowController] = []
   /// The size new Little Arkt windows get: the last one the user set (BH-142), for this session.
@@ -129,7 +133,7 @@ public final class ShellWindowSet {
   /// Whether the user is in a Little Arkt window now: the key window of the active app. The idle timer never closes it.
   var littleArktIsInUse: @MainActor (LittleArktWindowController) -> Bool = { NSApp.isActive && $0.window.isKeyWindow }
   /// Closed Little Arkt windows for Reopen Closed Tab, the most recent last.
-  private var closedLittleArkts: [(closed: LittleArktClosedWindow, archiveID: UUID?, profile: EngineProfileID)] = []
+  var closedLittleArkts: [(closed: LittleArktClosedWindow, archiveID: UUID?, profile: EngineProfileID)] = []
   /// The Archive entries of the quit under way and the address each has, by the Little Arkt window's `id` (#1070).
   private var quitEntries: [UUID: (id: UUID, url: URL)] = [:]
   /// The last entry a quit made of each window's page, named in the recovery list. It stays after a cancelled quit:
@@ -164,11 +168,10 @@ public final class ShellWindowSet {
     connectIncognitoClose()
     windowObservation = engine.observeWindows { [weak self] event in
       guard case .windowOpened(let id) = event else { return }
+      self?.followExtensions(ofWindow: id)
       self?.windowOpened(id)
     }
-    if let extensions = engine as? any EngineExtensions {
-      extensionInstallToasts = ExtensionInstallToasts(extensions: extensions) { [weak self] in self?.primary?.toasts }
-    }
+    followExtensions(of: .default)
   }
 
   /// Every address in the back and forward lists of the engine's tabs (#612), with or without a sidebar row, but for
@@ -215,8 +218,10 @@ public final class ShellWindowSet {
 
   /// The window app-level feedback goes to (toasts, the import summary): the one most recently main, else the first
   /// open one.
-  public var primary: ShellWindowController? {
-    let open = controllers
+  public var primary: ShellWindowController? { mostRecent(of: controllers) }
+
+  /// The one of `open` that was main last, else the first.
+  func mostRecent(of open: [ShellWindowController]) -> ShellWindowController? {
     for id in mainOrder.reversed() {
       if let controller = open.first(where: { ObjectIdentifier($0) == id }) { return controller }
     }
@@ -1051,9 +1056,11 @@ public final class ShellWindowSet {
   // MARK: Building
 
   /// Moves rows to a Space with another profile, whichever window has their pages (#101).
-  private(set) lazy var profileMover = ProfileMover(source: sidebar, engine: engine) { [weak self] in
-    self?.controllers ?? []
-  }
+  private(set) lazy var profileMover: ProfileMover = {
+    let mover = ProfileMover(source: sidebar, engine: engine) { [weak self] in self?.controllers ?? [] }
+    mover.didOpen = { [weak self] in self?.profileOpened($0) }                                 // #610
+    return mover
+  }()
 
   private func make(opensFirstTab: Bool, origin: SessionWindowOrigin,
                     kind: WindowKind = .regular) -> ShellWindowController {

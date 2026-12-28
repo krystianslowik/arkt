@@ -13,8 +13,8 @@ final class PageNoticeView: NSView {
     case crashed(host: String?)
     case movedAway
     case emptySpace(name: String)
-    /// A blank or incognito window.
-    case privateWindow(SidebarPresentation)
+    /// A blank or incognito window. `profile`: the one an incognito window uses, while there are several (#610).
+    case privateWindow(SidebarPresentation, profile: String? = nil)
     /// The profile of the current row did not open (#101).
     case profileFailed(name: String)
     /// After setup: the steps left (`showSteps`). A card too small for them shows the empty Space's page.
@@ -140,6 +140,8 @@ final class PageNoticeView: NSView {
     case .crashed(let host):
       "Something went wrong while showing \(host.flatMap { $0.isEmpty ? nil : $0 } ?? "this page")."
     case .movedAway: "Move it here to keep reading."
+    case .privateWindow(_, let profile?):
+      "Open a page and it shows up here. Incognito windows use the \(profile) profile."
     case .emptySpace, .privateWindow: "Open a page and it shows up here."
     case .profileFailed: "Its pages need it for their sign-ins and cookies."
     case .firstPage(_, let isFinished): isFinished ? FirstPageCopy.finishedSentence : FirstPageCopy.sentence
@@ -162,7 +164,7 @@ final class PageNoticeView: NSView {
     case .firstPage: nil                              // no picture: the list is the page
     case .crashed, .profileFailed: .init(name: "bandage", weight: .light)
     case .movedAway: .init(name: "macwindow.on.rectangle", weight: .regular)
-    case .privateWindow(.incognito): .init(name: "eyeglasses", weight: .medium)
+    case .privateWindow(.incognito, _): .init(name: "eyeglasses", weight: .medium)
     case .emptySpace, .privateWindow: .init(name: "square.dashed", weight: .light)
     }
   }

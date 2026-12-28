@@ -1,0 +1,199 @@
+import AppKit
+import CoreBridge
+import EngineAPI
+@testable import EngineAPITestSupport
+import SidebarModel
+import XCTest
+@testable import ShellUI
+
+/// A window's extensions follow the profile it shows (#610): the panel, the command bar's Open Extension and the
+/// install messages; every Space's profile opens at launch; a deleted profile leaves nothing. Space Home uses Default,
+/// Office uses Work.
+@MainActor
+final class ProfileExtensionsWindowTests: XCTestCase {
+  private var sets: [ShellWindowSet] = []
+
+  override func setUp() async throws {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+  }
+
+  override func tearDown() async throws {
+    for set in sets {
+      for controller in set.controllers { controller.close() }
+      set.closeAllForTesting()
+    }
+    sets = []
+  }
+
+  @MainActor
+  private struct Fixture {
+    let engine = InMemoryEngine()
+    let source: ModelSidebarSource
+    let set: ShellWindowSet
+    let home: SpaceID, office: SpaceID
+    let homeTab: NodeID, officeTab: NodeID
+    let work: EngineProfileID
+
+    init(offers: Bool, opensWork: Bool) throws {
+      var sidebar = SidebarModel.Sidebar()
+      let profile = try sidebar.addProfile(name: "Work")
+      home = sidebar.addSpace(title: "Home")
+      office = sidebar.addSpace(title: "Office", profile: profile)
+      homeTab = try sidebar.addTab(url: EngineWorld.url("h"), title: "H", in: .today(home))
+      officeTab = try sidebar.addTab(url: EngineWorld.url("w"), title: "W", in: .today(office))
+      work = EngineProfileID(profile)
+      source = ModelSidebarSource(sidebar: sidebar, now: { EngineWorld.now })
+      engine.offersProfiles = offers
+      if opensWork { engine.openProfiles.insert(work) }
+      set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { [engine] in engine.host(of: $0) })
+    }
+
+    func install(_ id: String, _ name: String, in profile: EngineProfileID) {
+      engine.inProfile(profile) {
+        engine.installExtension(InstalledExtension(id: id, name: name), action: ExtensionAction(id: id, name: name))
+      }
+    }
+  }
+
+  private func make(offers: Bool = true, opensWork: Bool = true) throws -> Fixture {
+    let fixture = try Fixture(offers: offers, opensWork: opensWork)
+    sets.append(fixture.set)
+    return fixture
+  }
+
+  // MARK: The panel and the command bar
+
+  func testTheWindowShowsTheExtensionsOfTheProfileInFront() throws {
+    let f = try make()
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.activate(node: f.homeTab)
+    XCTAssertTrue(window.shownExtensions === f.engine)
+    XCTAssertEqual(window.profileOfExtensions, .default)
+    window.activate(node: f.officeTab)
+    XCTAssertTrue(window.shownExtensions === f.engine.extensions(of: f.work))
+    XCTAssertEqual(window.profileOfExtensions, f.work, "Manage Extension... goes there")
+    XCTAssertTrue(window.observedExtensions === window.shownExtensions, "and its changes are heard")
+  }
+
+  /// The product today: the Space has another profile, the engine only Default.
+  func testWithoutProfilesEveryExtensionIsDefaults() throws {
+    let f = try make(offers: false)
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.activate(node: f.officeTab)
+    XCTAssertTrue(window.shownExtensions === f.engine)
+    XCTAssertEqual(window.profileOfExtensions, .default)
+    XCTAssertNil(window.defaultProfileToName, "no text names a profile")
+  }
+
+  /// The question is about an extension of Work; another Space can be in front when it is answered.
+  func testRemoveTakesTheExtensionOfTheProfileItAskedAbout() throws {
+    let f = try make()
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.activate(node: f.homeTab)
+    window.activate(node: f.officeTab)
+    f.install("a", "Notes", in: .default)
+    f.install("a", "Notes", in: f.work)
+    let shown = try XCTUnwrap(window.engineWindow)
+    let action = try XCTUnwrap(window.shownExtensions?.extensionActions(in: shown).first)
+    window.extensionsPanel?.presentRemoveSheet(for: action)
+    let sheet = try XCTUnwrap(window.extensionsPanel?.removeSheet)
+    sheet.onFinish?(false)
+    XCTAssertEqual(f.engine.installedExtensions.map(\.id), ["a"], "Default keeps its own")
+    XCTAssertEqual(f.engine.extensions(of: f.work)?.installedExtensions.map(\.id), [])
+    sheet.dismiss()
+  }
+
+  // MARK: Install messages
+
+  func testAnInstallIsToldInAWindowOfItsProfile() throws {
+    let f = try make()
+    let first = f.set.openWindow(opensFirstTab: false)
+    first.activate(node: f.officeTab)
+    let second = f.set.openWindow(opensFirstTab: false)
+    second.activate(node: f.homeTab)
+    f.install("a", "Notes", in: f.work)
+    XCTAssertEqual(first.toasts.current?.text, "\u{201C}Notes\u{201D} added")
+    XCTAssertNil(second.toasts.current)
+  }
+
+  func testAnInstallNamesItsProfileWhereNoWindowShowsIt() throws {
+    let f = try make()
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.activate(node: f.officeTab)
+    window.activate(node: f.homeTab)
+    f.install("a", "Notes", in: f.work)
+    XCTAssertEqual(window.toasts.current?.text, "\u{201C}Notes\u{201D} added in Work")
+  }
+
+  // MARK: Launch
+
+  func testTheProfilesOfTheSpacesOpenInTheBackground() async throws {
+    let f = try make(opensWork: false)
+    f.engine.heldProfiles = [f.work]
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.activate(node: f.homeTab)
+    var opened: [EngineProfileID] = []
+    f.set.onProfileOpened = { opened.append($0) }
+    f.set.openProfilesOfSpaces()
+    XCTAssertEqual(window.currentNode, f.homeTab, "the launch went on")
+    await suspendUntil("Work is asked for") { f.engine.waitingOpens(of: f.work) == 1 }
+    f.engine.finishOpening(f.work)
+    await suspendUntil("Work is followed") { opened == [f.work] }
+    f.install("a", "Notes", in: f.work)
+    XCTAssertEqual(window.toasts.current?.text, "\u{201C}Notes\u{201D} added in Work")
+  }
+
+  func testAProfileThatDoesNotOpenAtLaunchIsNamed() async throws {
+    let f = try make(opensWork: false)
+    f.engine.failingProfiles = [f.work]
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.activate(node: f.homeTab)
+    f.set.openProfilesOfSpaces()
+    await suspendUntil("the message") { window.toasts.current != nil }
+    XCTAssertEqual(window.toasts.current?.text, "The Work profile didn't open")
+  }
+
+  func testWithoutProfilesTheLaunchOpensNone() async throws {
+    let f = try make(offers: false, opensWork: false)
+    f.set.openProfilesOfSpaces()
+    for _ in 0..<50 { await Task.yield() }
+    XCTAssertEqual(f.engine.profileRequests, [])
+  }
+
+  // MARK: Deleting
+
+  func testTheCopiesForReopenClosedTabOfADeletedProfileClose() throws {
+    let f = try make()
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.activate(node: f.homeTab)
+    window.activate(node: f.officeTab)
+    let page = try XCTUnwrap(window.engineTab(of: f.officeTab))
+    let own = try XCTUnwrap(window.engineTab(of: f.homeTab))
+    let copy = try XCTUnwrap(window.park(page)), kept = try XCTUnwrap(window.park(own))
+    XCTAssertTrue(f.set.beginDeleting(f.work.rawValue))
+    XCTAssertNil(f.engine.snapshot(of: copy))
+    XCTAssertEqual(window.parkedTabs, [kept], "Default's stay")
+    f.set.endDeleting(f.work.rawValue)
+  }
+
+  func testAClosedLittleArktWindowOfADeletedProfileIsForgotten() throws {
+    let f = try make()
+    for profile in [EngineProfileID.default, f.work] {
+      let little = try XCTUnwrap(f.set.openLittleArkt(url: EngineWorld.url("l"), profile: profile))
+      little.closeTab(nil)
+      little.finishMotion()
+    }
+    XCTAssertEqual(f.set.closedLittleArkts.map(\.profile), [.default, f.work], "the case under test")
+    f.set.profileDeleted(f.work.rawValue)
+    XCTAssertEqual(f.set.closedLittleArkts.map(\.profile), [.default])
+  }
+
+  // MARK: Texts
+
+  func testAnIncognitoWindowNamesDefaultWhileThereAreProfiles() {
+    XCTAssertEqual(PageNoticeView.sentence(of: .privateWindow(.incognito, profile: "Default")),
+                   "Open a page and it shows up here. Incognito windows use the Default profile.")
+    XCTAssertEqual(PageNoticeView.sentence(of: .privateWindow(.incognito)), "Open a page and it shows up here.")
+  }
+}

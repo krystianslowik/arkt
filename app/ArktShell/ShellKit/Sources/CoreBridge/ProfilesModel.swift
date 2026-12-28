@@ -56,6 +56,22 @@ public final class ProfilesModel: SettingsProfiles {
       observe: { [source] handler in source.observeProfiles(handler) })
   }
 
+  /// The profiles for Settings > Extensions, its shortcuts and Sites (#610); none to choose while the engine offers
+  /// only Default. `openPage` opens a page in a Space of a profile.
+  public func forSettings(openPage: @escaping @MainActor (URL, EngineProfileID) -> Void) -> SettingsDataProfiles {
+    let lists = forHistory()
+    return SettingsDataProfiles(
+      all: lists.all, front: lists.front,
+      isOpen: { [engine] in $0 == .default || engine.isProfileOpen($0) },
+      open: { [weak windows] in await windows?.openProfile($0) ?? false },
+      extensions: { [engine] in engine.extensions(of: $0) },
+      siteSettings: { [engine] in engine.siteSettings(of: $0) },
+      hasSpace: { [source] profile in
+        source.spaceOrder.contains { source.space($0)?.profile == profile.rawValue }
+      },
+      openPage: openPage, observe: lists.observe)
+  }
+
   private var downloads: (any EngineDownloads)? { engine as? any EngineDownloads }
 
   /// Asks the sidebar itself, on a copy, so there is one rule.
@@ -91,8 +107,9 @@ public final class ProfilesModel: SettingsProfiles {
     guard (try? source.sidebar.checkRemovable(id)) != nil, windows.beginDeleting(id) else { return Task { false } }
     return Task { [self] in
       defer { windows.endDeleting(id) }
-      guard await engine.deleteProfile(EngineProfileID(id)),
-            (try? archive.removeProfile(id)) != nil else { return false }
+      guard await engine.deleteProfile(EngineProfileID(id)) else { return false }
+      windows.profileDeleted(id)
+      guard (try? archive.removeProfile(id)) != nil else { return false }
       times.removeProfile(id)
       return true
     }

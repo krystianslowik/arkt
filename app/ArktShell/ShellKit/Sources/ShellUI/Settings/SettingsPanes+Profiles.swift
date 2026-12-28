@@ -12,7 +12,7 @@ extension SettingsWindowController {
   static let profilesNote = "Each profile keeps its own Favorites, history, cookies, passwords and extensions."
   static let defaultProfileNote = "The default profile can\u{2019}t be deleted. New Spaces start with it."
   static let newProfileTitle = "New Profile"
-  private static let pickerWidth: CGFloat = 208
+  static let pickerWidth: CGFloat = 208
 
   /// What the pane shows; it rebuilds only when this changes.
   struct ProfilesPaneState: Equatable {

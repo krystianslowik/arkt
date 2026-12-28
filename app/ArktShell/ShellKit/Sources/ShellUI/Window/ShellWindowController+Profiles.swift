@@ -32,6 +32,7 @@ extension ShellWindowController {
     guard openingProfiles.insert(profile).inserted else { return true }      // its answer shows this row too
     Task { [weak self, engine] in
       let didOpen = await engine.openProfile(profile)
+      if didOpen { self?.profileMover.didOpen(profile) }
       self?.profileAnswered(profile, didOpen: didOpen)
     }
     return true

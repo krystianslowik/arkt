@@ -22,6 +22,8 @@ public final class ProfileMover {
   var askForSpace: @MainActor (SpaceProfileQuestion, NSWindow?, @escaping @MainActor (Bool) -> Void) -> Void = {
     _, _, answer in answer(false)
   }
+  /// After a profile opened, whoever asked for it.
+  var didOpen: @MainActor (EngineProfileID) -> Void = { _ in }
   private var sheet: DialogSheet?
   /// Where moved pages were, until their rows are shown: a pinned row's own address may be another.
   private var addresses: [NodeID: URL] = [:]
@@ -232,6 +234,7 @@ public final class ProfileMover {
     opening[profile, default: 0] += 1
     Task {
       let isOpen = await engine.openProfile(profile)
+      if isOpen { didOpen(profile) }
       if isOpen { body() } else { onFailure() }
       openingDidEnd(of: profile)
     }
@@ -244,7 +247,9 @@ public final class ProfileMover {
     if profile == .default || engine.isProfileOpen(profile) { return true }
     opening[profile, default: 0] += 1
     defer { openingDidEnd(of: profile) }
-    return await engine.openProfile(profile)
+    let isOpen = await engine.openProfile(profile)
+    if isOpen { didOpen(profile) }
+    return isOpen
   }
 
   private func openingDidEnd(of profile: EngineProfileID) {

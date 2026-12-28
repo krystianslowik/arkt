@@ -86,6 +86,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   /// Settings > Shortcuts > Extension Shortcuts (#597): the model while the engine runs extensions, each command's
   /// controls (kept across rebuilds), and the engine's observation.
   var extensionShortcuts: ExtensionShortcutsModel?
+  /// Default's, which answers for every open profile when an app shortcut is recorded (#610).
+  var extensionOwnersModel: ExtensionShortcutsModel?
   var extensionShortcutControls: [ExtensionCommandID: ExtensionShortcutControls] = [:]
   var extensionCommandsObservation: EngineObservation?
   /// The last value sent to `setExtensionShortcutHandlingSuspended`.
@@ -133,6 +135,8 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   var undeletedProfiles: [String] = []
   /// Settings > Sites (#629), once built.
   var siteSettingsView: SiteSettingsView?
+  /// The profile that Extensions, its shortcuts and Sites show (#610, `SettingsPanes+DataProfile.swift`).
+  var profileChoice = SettingsProfileChoice()
   /// Replaces the view's `onNextTurn` in tests.
   var siteChangesOnNextTurn: (@MainActor (@escaping @MainActor () -> Void) -> Void)?
   /// A reset's question while it shows (#617: all settings, all shortcuts; #629: one site).
@@ -248,9 +252,10 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
 
   /// Shows the window on `pane` (the last pane when nil), or brings it forward when it is open. The first open is
   /// centered on the key window's screen; later opens keep the remembered origin.
-  public func show(pane: SettingsPane? = nil) {
+  public func show(pane: SettingsPane? = nil, profile: EngineProfileID? = nil) {
     guard let window = window as? SettingsWindow else { return }
     let wasVisible = window.isVisible
+    if !wasVisible { beginProfileChoice(profile) } else if let profile { chooseProfile(profile) }
     observeShortcutEditor()
     observeExtensionShortcuts()
     observeInstalledExtensions()
@@ -491,6 +496,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     extensionCommandsObservation = nil
     stopObservingInstalledExtensions()                // #600
     stopObservingProfiles()                           // #611
+    endProfileChoice()
     if let observer = shortcutObserver { services.shortcutEditor?.removeObserver(observer); shortcutObserver = nil }
     rememberPosition()
   }

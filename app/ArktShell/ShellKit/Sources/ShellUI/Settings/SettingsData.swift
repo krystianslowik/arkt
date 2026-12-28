@@ -38,6 +38,8 @@ public struct SettingsServices {
   public var passwordPage: @MainActor () -> URL? = { nil }
   /// The engine's permissions per site (#629): Settings > Sites, shown while it can change a site without a tab.
   public var siteSettings: (any EngineSiteSettings)?
+  /// The profiles of which Extensions, its shortcuts and Sites show one (#610); nil: `extensions` and `siteSettings`.
+  public var dataProfiles: SettingsDataProfiles?
   /// Whether a binding conflicts with a system shortcut (BH-199): the static list of macOS defaults.
   public var isSystemShortcut: @MainActor (ShortcutBinding) -> Bool = { SystemShortcuts.contains($0) }
   /// The Spaces, in sidebar order.

@@ -46,7 +46,12 @@ extension ShellWindowSet {
 
   /// Until `endDeleting`, nothing opens `profile` or takes it for a Space. False while something waits for it to open,
   /// or while it is being deleted already.
-  public func beginDeleting(_ profile: String) -> Bool { profileMover.beginDeleting(EngineProfileID(profile)) }
+  public func beginDeleting(_ profile: String) -> Bool {
+    let id = EngineProfileID(profile)
+    guard profileMover.beginDeleting(id) else { return false }
+    for controller in controllers { controller.closeParkedCopies(of: id) }
+    return true
+  }
 
   public func endDeleting(_ profile: String) { profileMover.endDeleting(EngineProfileID(profile)) }
 

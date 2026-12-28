@@ -134,6 +134,8 @@ public struct BrowserDataImportState: Equatable, Sendable {
   public var isReading = false
   public var notes: [BrowserDataKind: BrowserDataRowNote] = [:]
   public var file: BrowserDataFileStep?
+  /// The profile everything goes into, while there are several (#610); the sheet sets it.
+  public var profileName: String?
   /// How numbers are written; tests pin it.
   public var locale = Locale.current
 

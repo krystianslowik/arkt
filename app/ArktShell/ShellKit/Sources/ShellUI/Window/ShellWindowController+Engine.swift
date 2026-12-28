@@ -390,9 +390,11 @@ extension ShellWindowController {
 
   /// The Extensions control and its panel (#595), only for an engine that runs extensions.
   func wireExtensions() {
-    guard let extensions = engine as? any EngineExtensions else { return }
+    guard engine is any EngineExtensions else { return }
     let button = ExtensionsButton()
-    let panel = ExtensionsPanelController(extensions: extensions, button: button) { [weak self] in self?.engineWindow }
+    let panel = ExtensionsPanelController(extensions: { [weak self] in self?.shownExtensions }, button: button) {
+      [weak self] in self?.engineWindow
+    }
     panel.onManage = { [weak self] extensionID in self?.onManageExtensions?(extensionID) }
     panel.onBrowseWebStore = { [weak self] in self?.open(OnboardingController.Options.chromeWebStore, inNewTab: true) }
     panel.onRemove = { [weak panel] action in panel?.presentRemoveSheet(for: action) }    // #720
@@ -405,9 +407,7 @@ extension ShellWindowController {
     (window as? ShellWindow)?.keyEquivalentHandler = { [weak self] event in self?.takeCycleKey(event) ?? false }
     extensionsButton = button
     extensionsPanel = panel
-    commandBarExtensionsObservation = extensions.observeExtensions { [weak self] event in
-      if case .installedExtensionsChanged = event { self?.commandBarExtensionsCache = nil }
-    }
+    followShownExtensions()
     sidebarController.view.extensionsButton = button
   }
 
@@ -454,6 +454,7 @@ extension ShellWindowController {
 
   /// The window's actions changed, or the engine window came or went: the open panel follows.
   func refreshExtensions() {
+    followShownExtensions()                           // #610: of another profile now, or of one that opened
     commandBarExtensionsCache = nil                   // the command bar asks again on its next keystroke
     extensionsPanel?.refresh()
   }

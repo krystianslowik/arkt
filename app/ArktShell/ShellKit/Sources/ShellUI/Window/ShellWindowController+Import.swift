@@ -6,7 +6,7 @@ extension ShellWindowController {
   @discardableResult
   public func presentBrowserDataImport(source: any BrowserDataImportSource) -> BrowserDataImportSheet? {
     guard let window, window.attachedSheet == nil else { return nil }
-    let sheet = BrowserDataImportSheet(source: source)
+    let sheet = BrowserDataImportSheet(source: source, profileName: defaultProfileToName)
     sheet.begin(on: window)
     return sheet
   }

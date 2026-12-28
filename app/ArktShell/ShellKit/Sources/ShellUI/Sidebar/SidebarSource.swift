@@ -189,6 +189,8 @@ public protocol SidebarSource: AnyObject {
   func space(_ id: SpaceID) -> SidebarSpaceInfo?
   /// What the user calls the profile (#611); nil when the source does not know it. Default: nil.
   func profileName(_ id: String) -> String?
+  /// Whether there is a profile besides Default (#610). Default: false.
+  var hasSeveralProfiles: Bool { get }
   func children(of location: SidebarLocation) -> [NodeID]
   func node(_ id: NodeID) -> SidebarNodeInfo?
   /// The name a split was given (#787), which its row shows instead of the pane titles; nil for a split without one,
@@ -334,6 +336,7 @@ public final class SidebarHub<Event> {
 
 extension SidebarSource {
   public func profileName(_ id: String) -> String? { nil }
+  public var hasSeveralProfiles: Bool { false }
   @discardableResult public func setProfile(_ id: SpaceID, to profile: String) -> Bool { false }
 
   /// The name of a profile in a sentence (#611).

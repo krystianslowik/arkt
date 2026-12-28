@@ -153,6 +153,21 @@ of Default's, also when Default already has 12, as a restore does today. A folde
 sentence is left out. The profile's archive time goes too, and websites that Little Arkt remembered for it (BH-135) use
 Default again.
 
+## Extensions and sites of a profile (#610)
+
+Proposed; nothing of it shows with one profile, or while the engine offers only Default.
+
+- **Settings > Extensions, Extension Shortcuts and Sites** have a "Profile" row with a pop-up (as wide as a Space's
+  picker, at most 208 pt) over what it changes. One choice for the three: it starts at the profile of the Space in front
+  each time Settings opens and stays until it closes. Manage Extension... opens on the window's profile. The default
+  permissions above the list of sites are for all profiles, so they stay over the row.
+- A profile that is not open yet opens when it is chosen; one that is deleted gives way to Default.
+- The Web Store and the page to review permissions open in a Space of the chosen profile. Without such a Space the
+  button is off, and its row says why.
+- **The sidebar's extensions menu and the command bar** show those of the Space in front.
+- **Install message**: in the window used last that shows the profile, else in the window used last, which then names it.
+- **At launch** the profile of every Space opens in the background.
+
 ## Words
 
 | Place | Text |
@@ -168,6 +183,13 @@ Default again.
 | Same, no page open | Its tabs open with the Work profile's sign-ins and cookies. Reading then shows the Work profile's Favorites. |
 | Added, last Space of a profile with an open Favorite | Open pages of the Default profile's Favorites close, and text you typed in them is lost. |
 | Move, no page open | **Move this tab to Personal?** Personal uses the Default profile. The page opens there with the Default profile's sign-ins and cookies. (Several: "The pages open there with that profile's ...") Cancel, **Move** |
+| Chosen profile opens | Opening the Work profile... |
+| It does not open | The Work profile didn’t open. |
+| No Space has it, Extensions | No Space uses the Work profile yet. |
+| Extension added, no window shows the profile | “Notes” added in Work |
+| App shortcut that an extension of another profile has | ... is already used by Open Mail (Mail) in Work. |
+| Import, before it starts | What you import goes into the Default profile. |
+| Incognito window without a page | Open a page and it shows up here. Incognito windows use the Default profile. |
 | Archive time | **Use 24 hours for every profile?** You changed it for Work. All Profiles changes the other 2 as well. All Profiles, Cancel, **Only This Profile** |
 | Same, with Never | **Turn off archiving for every profile?** |
 | Same, one other profile | You changed it for Work. All Profiles changes the other one as well. |
@@ -187,4 +209,4 @@ Default again.
 
 - The question before a page from Little Arkt opens in another profile: `docs/design/little-arkt.md` (BH-135, BH-136).
 - Choosing the profile from a Space's header in the sidebar (BH-038).
-- Private windows, which use no profile of this list.
+- Choosing a profile for an import or an Incognito window: both use Default until they can do more, and say so.
