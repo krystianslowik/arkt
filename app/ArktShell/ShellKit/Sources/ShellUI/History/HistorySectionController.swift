@@ -38,12 +38,17 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
 
   /// Opens a page in a browser window; true: in the background, without leaving the Library.
   public var onOpen: (@MainActor (BrowsingVisit, Bool) -> Void)?
-  /// Shows the Clear browsing data sheet of `shownProfile` on the window; the link is hidden while nil.
-  public var clearBrowsingData: (@MainActor (NSWindow, _ profile: HistoryProfile?) -> Void)? {
-    didSet {
-      clearLink.isHidden = clearBrowsingData == nil
-      view.needsLayout = true
-    }
+  /// What shows the Clear browsing data sheet of a profile (`shownProfile`) on a window; nil, and no link, while that
+  /// cannot be cleared.
+  public var clearBrowsingData: (@MainActor (_ profile: HistoryProfile?) -> (@MainActor (NSWindow) -> Void)?)? {
+    didSet { updateClearLink() }
+  }
+  private func updateClearLink() {
+    let isHidden = clearBrowsingData?(shownProfile) == nil
+    guard clearLink.isHidden != isHidden else { return }
+    clearLink.isHidden = isHidden
+    view.needsLayout = true
+    onKeyViewsChange?()
   }
   /// The profiles to choose from (#101); without them the section shows the history it was made with.
   public var profiles: HistoryProfiles? {
@@ -339,6 +344,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     if history == nil {
       history = found
       observe(found)
+      updateClearLink()                              // the profile is open now
     }
     return history
   }
@@ -356,6 +362,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
     updateProfilePopUp(shown)
     if shown != shownProfile {
       shownProfile = shown
+      updateClearLink()
       onProfileChange?()
     }
     return isOther
@@ -874,7 +881,7 @@ public final class HistorySectionController: NSObject, NSTableViewDataSource, NS
   }
 
   @objc func clearPressed(_ sender: Any?) {
-    if let window { clearBrowsingData?(window, shownProfile) }
+    if let window { clearBrowsingData?(shownProfile)?(window) }
   }
 
   // MARK: Favicons

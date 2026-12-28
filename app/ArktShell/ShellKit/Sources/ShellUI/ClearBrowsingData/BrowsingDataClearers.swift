@@ -34,6 +34,18 @@ public final class BrowsingDataClearers {
     return clearer
   }
 
+  /// For Settings: the profile of the Space in front, asked anew at every use. Nil while the engine cannot clear.
+  public func target(in profiles: HistoryProfiles) -> (@MainActor () -> BrowsingDataTarget)? {
+    guard clearer() != nil else { return nil }
+    return { [self] in
+      let all = profiles.all(), front = profiles.front()
+      guard all.count > 1, let shown = all.first(where: { $0.id == front }) ?? all.first else {
+        return BrowsingDataTarget(clearer: clearer())
+      }
+      return BrowsingDataTarget(clearer: clearer(of: shown.id), profileName: shown.name)
+    }
+  }
+
   /// For the launch, before any tab is restored: when a quit or a crash cut a clearing off, `forget` gets it, so what
   /// the app itself kept of it goes too. How far the engine came is not known; it is not started again. `forget`
   /// returns whether that is saved: if not, the next launch tries again.
@@ -45,12 +57,25 @@ public final class BrowsingDataClearers {
   }
 }
 
+/// What a way in to the sheet clears.
+public struct BrowsingDataTarget {
+  /// Nil: the engine cannot clear this profile.
+  public var clearer: BrowsingDataClearer?
+  /// What the sheet calls the profile; nil while there is one, which nothing names.
+  public var profileName: String?
+
+  public init(clearer: BrowsingDataClearer?, profileName: String? = nil) {
+    self.clearer = clearer; self.profileName = profileName
+  }
+}
+
 extension HistorySectionController {
-  /// The link clears the profile shown; it stays hidden while the engine cannot clear.
+  /// The link clears the profile shown; it stays hidden while the engine cannot clear that one.
   public func clearBrowsingData(with clearers: BrowsingDataClearers) {
     guard clearers.clearer() != nil else { return }
-    clearBrowsingData = { window, profile in
-      clearers.clearer(of: profile?.id ?? .default)?.showSheet(on: window, profileName: profile?.name)
+    clearBrowsingData = { profile in
+      guard let clearer = clearers.clearer(of: profile?.id ?? .default) else { return nil }
+      return { clearer.showSheet(on: $0, profileName: profile?.name) }
     }
   }
 }
