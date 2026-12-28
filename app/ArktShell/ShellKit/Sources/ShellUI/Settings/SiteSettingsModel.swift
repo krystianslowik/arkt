@@ -203,10 +203,10 @@ final class SiteSettingsModel {
       return (names.count == 1 ? last : names.dropLast().joined(separator: ", ") + " and " + last) + " " + words
     }
     func chosen(_ setting: PermissionSetting) -> (SitePermission) -> Bool {
-      { $0.setting == setting && !$0.isDefault && !$0.isBlockedAfterUnansweredQuestions }
+      { $0.setting == setting && !$0.isDefault && !$0.showsAsPaused }
     }
     var groups = [group("allowed", chosen(.allow)), group("set to ask", chosen(.ask)), group("blocked", chosen(.block)),
-                  group("blocked for a week", \.isBlockedAfterUnansweredQuestions)].compactMap(\.self)
+                  group("blocked for a week", \.showsAsPaused)].compactMap(\.self)
     if let video = autoPictureInPicture, !video.isDefault {
       groups.append("Auto Picture in Picture \(video.isOn ? "on" : "off")")
     }

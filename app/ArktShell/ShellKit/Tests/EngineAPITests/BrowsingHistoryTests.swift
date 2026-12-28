@@ -277,6 +277,30 @@ struct InMemoryBrowsingHistoryTests {
     #expect(try await engine.browsingHistory(of: work)?.count(matching: .init()) == 0)
   }
 
+  /// A load is a visit once its page is there, in the history of the window's profile; one that was given up is none.
+  @Test func aHeldLoadIsAVisitOfItsProfileOnceItCommits() async throws {
+    let engine = InMemoryEngine()
+    engine.offersBrowsingHistory = true
+    engine.holdsCommits = true
+    let work = EngineProfileID("work")
+    #expect(await engine.openProfile(work))
+    let window = try #require(engine.createWindow(host: StubWindowHost(), profile: work))
+    let tab = engine.createTab(url: try #require(URL(string: "https://a.example/")), in: window)
+    engine.finishLoad(tab, title: "First")
+    let history = try #require(engine.browsingHistory(of: work))
+    #expect(try await history.count(matching: .init()) == 1)
+
+    engine.navigate(tab, to: try #require(URL(string: "https://given-up.example/")))
+    engine.cancelLoad(tab)
+    let page = try #require(URL(string: "https://b.example/"))
+    engine.navigate(tab, to: page)
+    #expect(try await history.count(matching: .init()) == 1, "nothing before the commit")
+    engine.commitLoad(tab)
+    #expect(try await history.visits(matching: .init(), after: nil, limit: 9).visits.map(\.url).contains(page))
+    #expect(try await history.count(matching: .init()) == 2)
+    #expect(try await engine.pageHistory.count(matching: .init()) == 0, "none of it in Default")
+  }
+
   @Test func importedVisitsAreListedOnce() async throws {
     let engine = InMemoryEngine()
     let batch = [EngineImportContract.historyEntry("https://a.example/", title: "A")]

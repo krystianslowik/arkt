@@ -125,6 +125,8 @@ public struct SitePermission: Equatable, Sendable, Identifiable {
   /// `setting` is Block then, and `isDefault` says what it would say without the pause. Any choice ends it, Block too,
   /// which then lasts; so does a reset. It ends by itself without an event.
   public var isBlockedAfterUnansweredQuestions: Bool
+  /// The words of the pause go with it: never beside a setting something else decides, whatever an engine reports.
+  public var showsAsPaused: Bool { isBlockedAfterUnansweredQuestions && !isManaged }
 
   public var id: SitePermissionKind { kind }
   /// A reset of the site changes it. What a policy or an extension decides outlives a reset.

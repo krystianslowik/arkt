@@ -123,6 +123,13 @@ struct SiteSettingsModelTests {
     #expect(SiteSettingsModel.summary([camera]) == "Camera blocked for a week")
   }
 
+  /// What a policy decides is said as it is, though an engine reports a pause with it.
+  @Test func aManagedPermissionIsNotSaidToBePaused() {
+    let camera = SitePermission(kind: .camera, title: "Camera", setting: .allow, isDefault: false, isManaged: true,
+                                isBlockedAfterUnansweredQuestions: true)
+    #expect(SiteSettingsModel.summary([camera]) == "Camera allowed")
+  }
+
   @Test func aPauseAloneCanBeReset() {
     let engine = InMemoryEngine()
     engine.pausePermission(.camera, forOrigin: Self.guide)

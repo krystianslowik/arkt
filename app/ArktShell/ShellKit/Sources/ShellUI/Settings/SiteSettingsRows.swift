@@ -242,8 +242,7 @@ final class SitePermissionSettingRow: SiteSettingRow {
   }
 
   private static func shown(_ permission: SitePermission) -> String {
-    permission.isBlockedAfterUnansweredQuestions && !permission.isManaged
-      ? PageInfoModel.pausedTitle : PageInfoModel.title(of: permission.setting)
+    permission.showsAsPaused ? PageInfoModel.pausedTitle : PageInfoModel.title(of: permission.setting)
   }
 
   func show(_ permission: SitePermission) {
