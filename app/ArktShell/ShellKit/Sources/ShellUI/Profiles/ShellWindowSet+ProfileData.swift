@@ -13,7 +13,7 @@ extension ShellWindowSet {
       Task { [weak self] in
         guard let self, await !profileMover.open(profile), profileMover.exists(profile),
               !controllers.contains(where: { $0.saysThatProfileFailed(profile) }) else { return }
-        let name = sidebar.shownProfileName(profile.rawValue)
+        let name = sidebar.toastProfileName(profile.rawValue)
         primaryRegular?.toasts.show(Toast(text: "The \(name) profile didn't open", kind: .error))
       }
     }

@@ -345,6 +345,14 @@ extension SidebarSource {
     return id == "default" ? "Default" : "other"
   }
 
+  /// The same for a toast, which has one line and is cut at its end: what happened stands after the name, so a long name
+  /// is cut instead (#610).
+  func toastProfileName(_ id: String) -> String {
+    let name = shownProfileName(id), limit = 24
+    guard name.count > limit else { return name }
+    return name.prefix(limit - 1).trimmingCharacters(in: .whitespaces) + "..."
+  }
+
   /// Compatibility for sources that do not support node icons.
   public func nodeIcon(_ id: NodeID) -> SpaceIconInfo? { nil }
   public func setNodeIcon(_ id: NodeID, to icon: SpaceIconInfo?) {}

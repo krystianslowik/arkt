@@ -250,10 +250,13 @@ final class ProfileScreenshotTests: XCTestCase {
       await suspendUntil("the note") { controller.visibleTexts().contains { $0.contains("didn\u{2019}t open") } }
     }
     try act(controller)
-    // The profile's part of Shortcuts stands at the end of a long pane.
-    if pane == .shortcuts, name != "data-shortcut-owner" { controller.setShortcutSearch("") }
-    let view: NSView = pane == .shortcuts ? try XCTUnwrap(controller.builtPane(pane)) : try XCTUnwrap(window.contentView)
-    try write(view, name, flavor)
+    if pane == .shortcuts, let built = controller.builtPane(pane) {
+      // The profile's part stands at the end of a long pane, the question about a key under its row.
+      let message = SettingsWindowController.view("settings.shortcuts.conflict.message", in: built)
+      let end = NSRect(x: 0, y: built.bounds.maxY - 1, width: 1, height: 1)
+      if let message { message.scrollToVisible(message.bounds.insetBy(dx: 0, dy: -120)) } else { built.scrollToVisible(end) }
+    }
+    try write(try XCTUnwrap(window.contentView), name, flavor)
   }
 
   /// The messages in a window, the Incognito window and the import, each naming a profile.

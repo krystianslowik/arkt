@@ -9,7 +9,7 @@ extension ShellWindowSet {
   /// The same for a page that opens, where nothing was to move.
   func openProfile(_ profile: EngineProfileID, onFailure: @escaping @MainActor () -> Void,
                    then body: @escaping @MainActor () -> Void) {
-    let name = sidebar.shownProfileName(profile.rawValue)
+    let name = sidebar.toastProfileName(profile.rawValue)
     profileMover.open(profile, onFailure: { [weak self] in
       self?.primaryRegular?.toasts.show(Toast(text: "The \(name) profile didn't open", kind: .error))
       onFailure()
@@ -18,7 +18,7 @@ extension ShellWindowSet {
 
   /// Opens `profile`, then runs `body`; an error toast when it does not open, so nothing moved.
   func openProfile(_ profile: EngineProfileID, then body: @escaping @MainActor () -> Void) {
-    let name = sidebar.shownProfileName(profile.rawValue)
+    let name = sidebar.toastProfileName(profile.rawValue)
     profileMover.open(profile, onFailure: { [weak self] in
       self?.primaryRegular?.toasts.show(Toast(text: ProfileMover.failure(of: name), kind: .error))
     }, then: body)

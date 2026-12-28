@@ -154,6 +154,18 @@ final class ProfileExtensionsWindowTests: XCTestCase {
     XCTAssertEqual(window.toasts.current?.text, "The Work profile didn't open")
   }
 
+  /// The message has one line, and what happened stands at its end.
+  func testALongProfileNameLeavesRoomForWhatHappened() async throws {
+    let f = try make(opensWork: false)
+    try f.source.mutate { try $0.renameProfile(f.work.rawValue, to: "Research and long reading for the whole year") }
+    f.engine.failingProfiles = [f.work]
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.activate(node: f.homeTab)
+    f.set.openProfilesOfSpaces()
+    await suspendUntil("the message") { window.toasts.current != nil }
+    XCTAssertEqual(window.toasts.current?.text, "The Research and long readi... profile didn't open")
+  }
+
   func testWithoutProfilesTheLaunchOpensNone() async throws {
     let f = try make(offers: false, opensWork: false)
     f.set.openProfilesOfSpaces()
