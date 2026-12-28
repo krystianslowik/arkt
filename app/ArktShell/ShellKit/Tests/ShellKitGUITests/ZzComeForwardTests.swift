@@ -143,19 +143,29 @@ final class ZzComeForwardTests: XCTestCase {
   private func expectInFront(_ window: NSWindow, _ what: String = "") {
     wait("Arkt is active \(what)") { NSRunningApplication.current.isActive }
     guard !comes({ frontWindow() == window.windowNumber }) else { return }
-    // Now and then a window stayed behind the app that was active before. What is said here tells why.
-    let before = "\(windowsFrontToBack()); active \(NSApp.isActive), key \(window.isKeyWindow)"
-    window.orderFront(nil)
-    let helped = comes { frontWindow() == window.windowNumber }
+    // Now and then a window stayed behind the app that was active before, although Arkt was active and ordering it
+    // front again did not help. What is said here tells which step does.
+    let before = "\(windowsFrontToBack()); active \(NSApp.isActive), key \(window.isKeyWindow), "
+      + "macOS has Arkt in front \(NSWorkspace.shared.frontmostApplication == .current)"
+    let steps: [(String, () -> Void)] = [
+      ("ordered front again", { window.orderFront(nil) }),
+      ("activated again", { NSApp.comeForward() }),
+      ("ordered front regardless", { window.orderFrontRegardless() }),
+    ]
+    let helped = steps.first { step in
+      step.1()
+      return comes { frontWindow() == window.windowNumber }
+    }
     XCTFail("the window is in front \(what): window \(window.windowNumber) behind \(before); "
-      + "ordered front once more: \(helped ? "in front" : "still behind")")
+      + "what helped: \(helped?.0 ?? "nothing")")
   }
 
-  /// The ordinary windows on screen, as "owner number".
+  /// The ordinary windows on screen, as "owner number". Other apps are not named: they are those of whoever runs this.
   private func windowsFrontToBack() -> [String] {
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
     return (list as? [[String: Any]] ?? []).filter { $0[kCGWindowLayer as String] as? Int == 0 }.map {
-      "\($0[kCGWindowOwnerName as String] as? String ?? "?") \($0[kCGWindowNumber as String] as? Int ?? 0)"
+      let isArkt = $0[kCGWindowOwnerPID as String] as? Int32 == ProcessInfo.processInfo.processIdentifier
+      return "\(isArkt ? "Arkt" : "another app") \($0[kCGWindowNumber as String] as? Int ?? 0)"
     }
   }
 
