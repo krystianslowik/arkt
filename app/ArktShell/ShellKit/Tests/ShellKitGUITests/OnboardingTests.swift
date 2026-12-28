@@ -412,6 +412,35 @@ final class OnboardingTests: XCTestCase {
     XCTAssertTrue(onboarding.view.bounds.contains(onboarding.view.skipButton.frame))
   }
 
+  func testWelcomeToArktLeavesABigWindowAlone() throws {
+    let visible = try XCTUnwrap(NSScreen.main?.visibleFrame)
+    let frames = [NSRect(x: visible.maxX - 200, y: visible.minY - 100, width: 1120, height: 720),     // partly off screen
+                  NSRect(x: visible.minX - 50, y: visible.minY, width: visible.width + 300, height: 720)]   // too wide
+    for frame in frames {
+      let window = makeWindowWithProfiles()
+      window.window?.setFrame(frame, display: false)
+      let before = try XCTUnwrap(window.window?.frame)
+      _ = atProfilesStep(window, mode: .reentry)
+      XCTAssertEqual(window.window?.frame, before)
+    }
+  }
+
+  func testTheWindowGrownForTheWelcomeGoesBackUnlessTheUserMovedIt() throws {
+    for userMovesIt in [false, true] {
+      let window = makeWindowWithProfiles(height: 420, width: 640)
+      let before = try XCTUnwrap(window.window?.frame)
+      _ = atProfilesStep(window, mode: .reentry)
+      var grown = try XCTUnwrap(window.window?.frame)
+      XCTAssertNotEqual(grown, before)
+      if userMovesIt {
+        grown.origin.x += 40
+        window.window?.setFrame(grown, display: false)
+      }
+      window.onboardingDidFinish()
+      XCTAssertEqual(window.window?.frame, userMovesIt ? grown : before, "moved: \(userMovesIt)")
+    }
+  }
+
   // MARK: - The tour's keys (#1021)
 
   /// The tip on screen names the keys the commands have when it shows, in its text and for VoiceOver.

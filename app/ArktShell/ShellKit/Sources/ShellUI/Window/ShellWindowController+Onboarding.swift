@@ -14,7 +14,7 @@ extension ShellWindowController {
   public func presentOnboarding(services: any OnboardingServices, options: OnboardingController.Options,
                                 stage: (any OnboardingStage)? = nil) -> OnboardingController {
     if let onboarding { return onboarding }
-    fitWindowForOnboarding()                         // Help > Welcome to Arkt too: a small window cannot hold a step
+    if options.mode == .firstRun { fitWindowForOnboarding() } else { growWindowForWelcome() }
     // The particle field when Metal runs it; the no-particle stage of section 7.4 otherwise.
     let stage = stage ?? MetalOnboardingStage.make() ?? CoreAnimationOnboardingStage()
     let controller = OnboardingController(window: self, services: services, options: options, stage: stage)
@@ -38,8 +38,28 @@ extension ShellWindowController {
     window.setFrame(frame, display: false)
   }
 
+  /// Help > Welcome to Arkt over a window too small to hold a step grows it for as long as it shows. A window big
+  /// enough is left alone, wherever it is.
+  private func growWindowForWelcome() {
+    guard let window else { return }
+    let before = window.frame
+    let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? before
+    guard before.width < min(Self.onboardingMinimumSize.width, visible.width)
+      || before.height < min(Self.onboardingMinimumSize.height, visible.height) else { return }
+    fitWindowForOnboarding()
+    onboardingGrowth = (from: before, to: window.frame)
+  }
+
+  /// Back to the frame from before the welcome, unless the user moved or resized the window since.
+  func restoreWindowAfterWelcome() {
+    defer { onboardingGrowth = nil }
+    guard let window, let growth = onboardingGrowth, window.frame == growth.to else { return }
+    window.setFrame(growth.from, display: true)
+  }
+
   func onboardingDidFinish() {
     onboarding = nil
+    restoreWindowAfterWelcome()
     firstPage?.changed()                             // #1050: the app starts imports again
   }
 
