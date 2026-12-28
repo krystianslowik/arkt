@@ -249,6 +249,22 @@ final class ProfileExtensionsWindowTests: XCTestCase {
     XCTAssertEqual(window.currentSpace, f.office, "without a Space nothing changes")
   }
 
+  /// The engine opens an extension's page only in a window of the profile, so an empty Space gets one, in front.
+  func testAnEmptySpaceGetsAnEngineWindowForAnExtensionsPage() throws {
+    let f = try make()
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.activate(node: f.homeTab)
+    f.source.removeNode(f.officeTab)
+    let shown = try XCTUnwrap(f.set.showSpace(of: f.work))
+    XCTAssertEqual(window.currentSpace, f.office)
+    XCTAssertEqual(f.engine.profile(of: shown), f.work)
+    XCTAssertEqual(window.engineWindow, shown)
+    XCTAssertEqual(f.set.showSpace(of: f.work), shown, "the same one again")
+    XCTAssertTrue(f.set.beginDeleting(f.work.rawValue))
+    XCTAssertFalse(f.engine.windowIDs.contains(shown), "nothing opened in it, and it would keep the profile")
+    f.set.endDeleting(f.work.rawValue)
+  }
+
   func testWithoutProfilesTheLaunchOpensNone() async throws {
     let f = try make(offers: false, opensWork: false)
     f.set.openProfilesOfSpaces()

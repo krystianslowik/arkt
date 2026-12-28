@@ -92,7 +92,8 @@ extension ShellWindowSet {
   }
 
   /// Brings a Space of `profile` to the front, in the window that shows one or the window used last, and gives the
-  /// engine window there. Nil, and nothing happens, when no Space has the profile; nil too for a Space without a page.
+  /// engine window there, made now for a Space without a page: the engine opens an extension's page only in a window of
+  /// the profile. Nil, and nothing happens, when no Space has the profile; nil too while it is not open.
   @discardableResult
   public func showSpace(of profile: EngineProfileID) -> EngineWindowID? {
     guard sidebar.spaceOrder.contains(where: { sidebar.space($0)?.profile == profile.rawValue }) else { return nil }
@@ -102,7 +103,8 @@ extension ShellWindowSet {
     if let space = window.sidebarController.space(for: profile.rawValue), space != window.currentSpace {
       window.sidebarController.showSpace(space)
     }
-    return window.engineWindow.flatMap { engine.profile(of: $0) == profile ? $0 : nil }
+    guard window.frontProfile == profile else { return nil }
+    return window.ensureEngineWindow(in: window.frontSlot)
   }
 
   // MARK: Deleting
