@@ -70,6 +70,8 @@ public struct SidebarMenuEntry: Equatable, Sendable {
   /// An Option-held alternate of the item before it (`NSMenuItem.isAlternate`).
   public var isAlternate: Bool
   public var submenu: [SidebarMenuEntry]?
+  /// A heading over the items below it: not an item to choose.
+  public var isHeader = false
 
   public var isSeparator: Bool { title.isEmpty && action == nil && submenu == nil }
 
@@ -85,6 +87,12 @@ public struct SidebarMenuEntry: Equatable, Sendable {
     self.isEnabled = isEnabled && (action != nil || submenu != nil)
     self.isAlternate = isAlternate
     self.submenu = submenu
+  }
+
+  static func header(_ title: String) -> SidebarMenuEntry {
+    var entry = SidebarMenuEntry(title: title, action: nil, isEnabled: false)
+    entry.isHeader = true
+    return entry
   }
 
   /// An item that is shown but not built yet (a Favorite's Back to Pinned URL): disabled, as the settings
@@ -161,6 +169,10 @@ public enum SidebarContextMenu {
     for entry in entries {
       if entry.isSeparator {
         menu.addItem(.separator())
+        continue
+      }
+      if entry.isHeader {
+        menu.addItem(.sectionHeader(title: entry.title))
         continue
       }
       let binding = entry.command.flatMap { ShortcutCatalog.menuBinding(for: $0, in: shortcuts) }

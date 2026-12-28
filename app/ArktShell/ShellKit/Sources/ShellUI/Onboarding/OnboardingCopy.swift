@@ -186,6 +186,8 @@ public enum OnboardingCopy {
 
   // MARK: Spaces and profiles, only when the engine offers profiles
 
+  /// Make it yours, in place of `themeLedeFresh`.
+  public static let themeLedeProfiles = "A Space is a set of tabs. You can make more, for other topics."
   public static let profilesEyebrow = "Spaces and profiles"
   /// One sentence a line: the break is kept.
   public static let profilesTitle = "Spaces hold tabs.\nProfiles hold accounts."
@@ -303,7 +305,7 @@ public enum OnboardingCopy {
      doneTitle, doneLede, doneLedeReentry, startBrowsing, backToBrowsing, skipTitle, skipMessage, skipConfirm,
      cancel, importStartedAnnouncement, importFinishedAnnouncement, finishedAnnouncement,
      finishedReentryAnnouncement, progress(2, of: 6), stepValue(2, of: 6)]
-      + [profilesEyebrow, profilesTitle, profilesLede, profilesPicture, profilesSharedTitle, profilesSharedNote,
+      + [themeLedeProfiles, profilesEyebrow, profilesTitle, profilesLede, profilesPicture, profilesSharedTitle, profilesSharedNote,
          profilesSecondTitle, profilesSecondNote, profilesMailLabel]
       + profilesSpaceNames + profilesTabs.flatMap { $0 } + profilesAddresses
       + (1...OnboardingStep.tipCount).map(tipEyebrow)

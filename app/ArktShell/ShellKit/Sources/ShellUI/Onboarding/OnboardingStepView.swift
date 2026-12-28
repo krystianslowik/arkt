@@ -235,6 +235,7 @@ final class OnboardingStepView: NSView {
         y = place(nameField, y: y, size: NSSize(width: 640, height: nameField.lineHeight + 14))
       }
       y += 12
+      if content.lede == OnboardingCopy.themeLedeProfiles { ledeLabel.maxWidth = columnWidth }          // one line
       y = place(ledeLabel, y: y, size: ledeLabel.textSize)
       y += 20
       if let swatches, let segment {

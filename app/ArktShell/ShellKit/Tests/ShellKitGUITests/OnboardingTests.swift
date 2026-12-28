@@ -347,6 +347,36 @@ final class OnboardingTests: XCTestCase {
     XCTAssertEqual(onboarding.flow.step, .defaultBrowser)
   }
 
+  /// The first Space's step says what a Space is, on one line, only when there are profiles to tell it from.
+  func testTheFirstSpaceStepSaysWhatASpaceIs() throws {
+    for offers in [true, false] {
+      let window = offers ? makeWindowWithProfiles(height: 680, width: 1000) : makeWindow(height: 680)
+      let services = FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false)
+      let onboarding = present(window, services, stage: CoreAnimationOnboardingStage())
+      onboarding.performPrimary()
+      let step = try stepView(onboarding)
+      step.layoutSubtreeIfNeeded()
+      XCTAssertEqual(step.content.lede, offers ? "A Space is a set of tabs. You can make more, for other topics."
+        : "Pick a look. You can change it later.")
+      let line = BrandType.Role.note.style(compact: step.compact)
+      XCTAssertLessThan(step.ledeLabel.frame.height, 2 * (line.lineHeight ?? 0))
+      XCTAssertLessThanOrEqual(try XCTUnwrap(step.primaryButton).frame.maxY, onboarding.view.skipButton.frame.minY)
+    }
+  }
+
+  /// Under Reduce Motion the picture only fades in.
+  func testTheProfilesPictureDoesNotMoveUnderReduceMotion() throws {
+    let onboarding = atProfilesStep(makeWindowWithProfiles())
+    let step = try stepView(onboarding)
+    let layer = try XCTUnwrap(step.picture?.layer)
+    for reduceMotion in [false, true] {
+      layer.removeAllAnimations()
+      step.reveal(reduceMotion: reduceMotion, firstReveal: false)
+      XCTAssertNotNil(layer.animation(forKey: "opacity"))
+      XCTAssertEqual(layer.animation(forKey: "transform") == nil, reduceMotion)
+    }
+  }
+
   func testWelcomeToArktShowsTheProfilesStep() {
     let window = makeWindowWithProfiles()
     let services = FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false)

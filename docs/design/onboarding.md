@@ -299,7 +299,11 @@ confirmed Skip setup also drops it. The Space is created (fresh) or updated (imp
 
 ### 6.3b Spaces and profiles
 
-Only when the engine offers profiles, right after Make it yours, in Help > Welcome to Arkt too.
+When the engine offers profiles, Make it yours without an import says "A Space is a set of tabs. You can make more,
+for other topics." on one line in place of its own lede, and the Profile submenu of a Space's menu has the heading
+"Websites see you as".
+
+The step itself is shown only when the engine offers profiles, right after Make it yours, in Help > Welcome to Arkt too.
 
 ![Spaces and profiles](../../design/onboarding/screens/33-profiles-light.png)
 

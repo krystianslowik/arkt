@@ -326,7 +326,8 @@ public final class OnboardingController {
                               isEnabled: phase != .counting && phase != .importing),
                    stageLabel: counts.kinds.isEmpty ? C.markLabel : nil)
     case .theme:
-      let lede = importedSpace != nil ? C.themeLedeImported : C.themeLedeFresh
+      let fresh = flow.conditions.offersProfiles ? C.themeLedeProfiles : C.themeLedeFresh
+      let lede = importedSpace != nil ? C.themeLedeImported : fresh
       return .init(step: step, eyebrow: C.themeEyebrow, title: theme?.resolvedName ?? "", titleRole: .nameField,
                    lede: lede, ledeRole: .note, extra: .theme,
                    secondary: B(title: C.skip, identifier: AXID.Onboarding.skip),

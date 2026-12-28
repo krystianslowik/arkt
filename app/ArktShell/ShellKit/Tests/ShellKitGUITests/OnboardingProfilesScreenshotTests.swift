@@ -35,23 +35,29 @@ final class OnboardingProfilesScreenshotTests: XCTestCase {
           RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         }
         onboarding.performPrimary()
+        RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        try write(onboarding.view, "step-first-space\(suffix)", flavor, folder)
         onboarding.performPrimary()
         XCTAssertEqual(onboarding.flow.step, .spaceProfiles)
         // The step before this one leaves in 200 ms and the new one's buttons settle.
         RunLoop.main.run(until: Date().addingTimeInterval(1.5))
         onboarding.view.stepView?.showAtRest()
-        let view = onboarding.view
-        view.layoutSubtreeIfNeeded()
-        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2),
-                                                    pixelsHigh: Int(view.bounds.height * 2), bitsPerSample: 8,
-                                                    samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                                                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-        bitmap.size = view.bounds.size
-        view.cacheDisplay(in: view.bounds, to: bitmap)
-        let name = "step-profiles\(suffix)-\(flavor == .dark ? "dark" : "light").png"
-        try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
-          .write(to: folder.appendingPathComponent(name))
+        try write(onboarding.view, "step-profiles\(suffix)", flavor, folder)
       }
     }
+  }
+
+  private func write(_ view: OnboardingView, _ name: String, _ flavor: ThemeFlavor, _ folder: URL) throws {
+    view.stepView?.showAtRest()
+    view.layoutSubtreeIfNeeded()
+    let size = view.bounds.size
+    let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2),
+                                                pixelsHigh: Int(size.height * 2), bitsPerSample: 8,
+                                                samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+    bitmap.size = size
+    view.cacheDisplay(in: view.bounds, to: bitmap)
+    try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+      .write(to: folder.appendingPathComponent("\(name)-\(flavor == .dark ? "dark" : "light").png"))
   }
 }

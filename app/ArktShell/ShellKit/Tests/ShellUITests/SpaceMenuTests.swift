@@ -46,9 +46,10 @@ struct SpaceMenuTests {
     #expect(Array(titles(state)[3...6]) == ["", "Rename", "Profile", ""])
     #expect(disabled(state).isEmpty)
     let choices = try #require(SpaceMenu.entries(for: space, state: state).first { $0.title == "Profile" }?.submenu)
-    #expect(choices.map(\.title) == ["Default", "Work"])
-    #expect(choices.map(\.isSelected) == [false, true])
-    #expect(choices.map(\.action) == [.space(.setProfile("default"), space), .space(.setProfile("w"), space)])
+    #expect(choices.map(\.title) == ["Websites see you as", "Default", "Work"])
+    #expect(choices.map(\.isHeader) == [true, false, false])
+    #expect(choices.map(\.isSelected) == [false, false, true])
+    #expect(choices.map(\.action) == [nil, .space(.setProfile("default"), space), .space(.setProfile("w"), space)])
     state.canChangeProfile = false
     #expect(disabled(state) == ["Profile"])
   }

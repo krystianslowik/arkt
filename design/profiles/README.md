@@ -197,6 +197,7 @@ the earlier sentences.
 
 | Place | Text |
 |---|---|
+| Heading in a Space's Profile submenu | Websites see you as |
 | Note under Spaces | Spaces with the same profile share sign-ins. Change a Space's name, icon and theme from its header in the sidebar. |
 | Same, one profile | A Space is a set of tabs. Yours all use one profile. Change a Space's name, icon and theme from its header in the sidebar. |
 | Note under Profiles | A profile is who you are to websites: sign-ins, history, extensions and Favorites. |

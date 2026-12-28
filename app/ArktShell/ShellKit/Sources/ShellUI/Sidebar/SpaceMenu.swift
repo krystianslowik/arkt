@@ -52,6 +52,9 @@ public struct SpaceMenuState: Equatable, Sendable {
 /// that one.
 @MainActor
 public enum SpaceMenu {
+  /// Over the profiles: what choosing one changes.
+  static let profileHeading = "Websites see you as"
+
   public static func entries(for space: SpaceID, state: SpaceMenuState) -> [SidebarMenuEntry] {
     func item(_ title: String, _ action: SpaceMenuAction, key: ShortcutActionID? = nil,
               isEnabled: Bool = true) -> SidebarMenuEntry {
@@ -67,7 +70,7 @@ public enum SpaceMenu {
         choice.isSelected = profile.isCurrent
         return choice
       }
-      items.append(SidebarMenuEntry(title: "Profile", action: nil, isEnabled: state.canChangeProfile, submenu: choices))
+      items.append(SidebarMenuEntry(title: "Profile", action: nil, isEnabled: state.canChangeProfile, submenu: [.header(profileHeading)] + choices))
     }
     items.append(.separator)
     if let isCollapsed = state.isPinnedCollapsed {
