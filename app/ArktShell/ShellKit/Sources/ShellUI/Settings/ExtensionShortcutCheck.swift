@@ -58,6 +58,7 @@ public final class ExtensionShortcutChecks {
   private let engine: any EngineClient
   private let editor: ShortcutEditorModel
   private var checks: [EngineProfileID: ExtensionShortcutCheck] = [:]
+  var profiles: Set<EngineProfileID> { Set(checks.keys) }
 
   /// Takes the two handlers of `windows`, and starts with the profiles that are open.
   public init(windows: ShellWindowSet, engine: any EngineClient, editor: ShortcutEditorModel) {

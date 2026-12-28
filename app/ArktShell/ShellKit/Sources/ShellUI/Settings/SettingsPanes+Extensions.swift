@@ -343,9 +343,13 @@ extension SettingsWindowController {
     let id = info.id
     var actions: [NSView] = []
     if info.hasOptionsPage, info.isEnabled {
-      actions.append(pill(.extensions, "options.\(id)", "Options...") { [weak self] in
-        self?.shownExtensions?.openExtensionOptionsPage(id)
-      })
+      let options = pill(.extensions, "options.\(id)", "Options...") { [weak self] in self?.openExtensionOptions(id) }
+      if let reason = reasonForNoPage {                 // also in words beside the Web Store's button
+        options.isEnabled = false
+        options.toolTip = reason
+        options.setAccessibilityHelpWithCell(reason)
+      }
+      actions.append(options)
     }
     if hasCommands {
       let link = ArchiveLinkButton(style: .secondary, title: "Keyboard Shortcuts...", fontSize: 13)
@@ -548,13 +552,13 @@ extension SettingsWindowController {
     guard info.canUninstall, extensionRemoveSheet == nil, let window, window.attachedSheet == nil else { return }
     let action = ExtensionAction(id: info.id, name: info.name, iconPNG: info.iconPNG, canUninstall: true,
                                  canReportAbuse: info.origin == .webStore)
-    let sheet = ExtensionRemoveSheet(action: action)
+    let sheet = ExtensionRemoveSheet(action: action, reasonForNoReport: reasonForNoPage)
     let extensionID = info.id
     sheet.onFinish = { [weak self] reportAbuse in
       guard let self else { return }
       self.extensionRemoveSheet = nil
       guard let reportAbuse else { return }
-      self.shownExtensions?.uninstallExtension(extensionID, reportAbuse: reportAbuse, in: nil)
+      self.uninstallExtension(extensionID, reportAbuse: reportAbuse)
     }
     extensionRemoveSheet = sheet
     sheet.begin(on: window)

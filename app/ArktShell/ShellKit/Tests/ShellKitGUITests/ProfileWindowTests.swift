@@ -1185,6 +1185,7 @@ final class ProfileWindowTests: XCTestCase {
       XCTAssertFalse(host.window.isVisible)
       waitUntil("the engine's window closed") { f.engine.windowIDs == windows }
     }
+    XCTAssertEqual(f.window.toasts.current?.text, "The Work profile didn't open")
     XCTAssertEqual(f.set.controllers.count, shown)
     XCTAssertTrue(f.set.littleArkts.isEmpty)
     XCTAssertEqual(f.set.openedProfiles, [.default])

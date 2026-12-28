@@ -183,6 +183,72 @@ final class ProfileExtensionsWindowTests: XCTestCase {
     XCTAssertEqual(window.toasts.current?.text, "The Research and long readi... profile didn't open")
   }
 
+  /// Once for several at once, in a regular window even when a private one is in front.
+  func testRefusedWindowsAreToldOnceAndNeverInAPrivateWindow() throws {
+    let f = try make(opensWork: false)
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.activate(node: f.homeTab)
+    let privately = f.set.openWindow(opensFirstTab: false)
+    privately.makeIncognito()
+    let request = EngineWindowRequest(kind: .page, profile: f.work, initialURL: EngineWorld.url("a"))
+    _ = f.set.host(for: request)
+    let first = try XCTUnwrap(window.toasts.current)
+    XCTAssertEqual(first.text, "The Work profile didn't open")
+    XCTAssertFalse(f.set.tellThatWindowWasRefused(f.work), "the window says it already")
+    XCTAssertNil(privately.toasts.current)
+    window.toasts.dismiss()
+    XCTAssertNil(window.toasts.current)
+    _ = f.set.host(for: request)
+    XCTAssertEqual(window.toasts.current?.text, first.text, "a later one is told again")
+  }
+
+  // MARK: Following
+
+  /// The engine can open a profile itself, before anything here asks for it.
+  func testAProfileThatIsOpenAlreadyIsFollowed() async throws {
+    let launched = try make()
+    launched.set.openProfilesOfSpaces()
+    await suspendUntil("the launch") { launched.set.openedProfiles.contains(launched.work) }
+    let read = try make()
+    XCTAssertFalse(read.set.openedProfiles.contains(read.work))
+    let isOpen = await read.set.openProfile(read.work)
+    XCTAssertTrue(isOpen)
+    XCTAssertTrue(read.set.openedProfiles.contains(read.work))
+    let moved = try make()
+    moved.set.openProfile(moved.work, onFailure: {}, then: {})
+    XCTAssertTrue(moved.set.openedProfiles.contains(moved.work))
+  }
+
+  func testAProfileIsFollowedWhenTheWindowThatAskedIsGone() async throws {
+    let f = try make(opensWork: false)
+    f.engine.heldProfiles = [f.work]
+    weak var asked: ShellWindowController?
+    autoreleasepool {
+      let window = f.set.openWindow(opensFirstTab: false)
+      window.activate(node: f.officeTab)
+      asked = window
+    }
+    await suspendUntil("the question to the engine") { f.engine.waitingOpens(of: f.work) == 1 }
+    autoreleasepool { asked?.close() }
+    f.engine.finishOpening(f.work)
+    await suspendUntil("the profile followed") { f.set.openedProfiles.contains(f.work) }
+  }
+
+  // MARK: The Space of a profile
+
+  func testASpaceOfTheProfileComesToTheFront() throws {
+    let f = try make()
+    let window = f.set.openWindow(opensFirstTab: false)
+    window.activate(node: f.officeTab)
+    window.activate(node: f.homeTab)
+    let shown = try XCTUnwrap(f.set.showSpace(of: f.work))
+    XCTAssertEqual(window.currentSpace, f.office)
+    XCTAssertEqual(shown, window.engineWindow)
+    XCTAssertEqual(f.engine.profile(of: shown), f.work)
+    XCTAssertNil(f.set.showSpace(of: EngineProfileID("none")))
+    XCTAssertEqual(window.currentSpace, f.office, "without a Space nothing changes")
+  }
+
   func testWithoutProfilesTheLaunchOpensNone() async throws {
     let f = try make(offers: false, opensWork: false)
     f.set.openProfilesOfSpaces()

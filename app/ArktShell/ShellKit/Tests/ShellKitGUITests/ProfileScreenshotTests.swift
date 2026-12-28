@@ -236,7 +236,7 @@ final class ProfileScreenshotTests: XCTestCase {
     services.dataProfiles = SettingsDataProfiles(
       all: { all }, front: { front }, isOpen: { engine.isProfileOpen($0) }, open: { await engine.openProfile($0) },
       extensions: { engine.extensions(of: $0) }, siteSettings: { engine.siteSettings(of: $0) },
-      hasSpace: { _ in hasSpace }, openPage: { _, _ in }, observe: { _ in SidebarObservation {} })
+      hasSpace: { _ in hasSpace }, openPage: { _, _ in }, showSpace: { _ in nil }, observe: { _ in SidebarObservation {} })
     let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
     let window = try XCTUnwrap(controller.window)
     window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)

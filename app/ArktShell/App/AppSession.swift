@@ -303,7 +303,7 @@ final class AppSession {
     window.onManageExtensions = { [weak self, weak window] id in                               // #600, #610
       self?.showSettings(pane: .extensions, extensionID: id, profile: window?.profileOfExtensions)
     }
-      window.onEditShortcut = { [weak self] id in self?.editShortcut(id) }                       // BH-195, #441
+    window.onEditShortcut = { [weak self] id in self?.editShortcut(id) }                         // BH-195, #441
     window.onTabHidden = { [weak self] id in self?.source.markInactive([id], at: .now) }       // decision 10
     window.onFaviconChanged = { [weak self] id, data in
       self?.faviconWriter?.record(data, for: id)

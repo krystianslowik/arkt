@@ -553,11 +553,13 @@ public final class ShellWindowSet {
   /// request gets a new window in the
   /// opener's Space, else the primary window's, with the requested frame. A request for a page of a blank or
   /// incognito window, or one the engine keeps off the record, gets a private window instead (#669).
-  /// A window of a profile that is not open is refused (#610): its page would get the sign-ins of another one.
+  /// A window of a profile that is not open is refused (#610), and a message says so: its page
+  /// would get the sign-ins of another one.
   public func host(for request: EngineWindowRequest) -> any EngineWindowHosting {
     if engine.offersProfiles, !engine.isProfileOpen(request.profile) {
       let refusal = RefusedWindowHost()
       refusedHosts.append(refusal)
+      tellThatWindowWasRefused(request.profile)
       return refusal
     }
     if let presentation = privatePresentation(for: request) { return makePrivate(presentation, for: request) }

@@ -9,14 +9,32 @@ extension ShellWindowSet {
   public func openProfilesOfSpaces() {
     guard engine.offersProfiles else { return }
     let profiles = Set(sidebar.spaceOrder.compactMap { sidebar.space($0)?.profile }).map { EngineProfileID($0) }
-    for profile in profiles where !engine.isProfileOpen(profile) {
+    for profile in profiles {
       Task { [weak self] in
         guard let self, await !profileMover.open(profile), profileMover.exists(profile),
               !controllers.contains(where: { $0.saysThatProfileFailed(profile) }) else { return }
-        let name = sidebar.toastProfileName(profile.rawValue)
-        primaryRegular?.toasts.show(Toast(text: "The \(name) profile didn't open", kind: .error))
+        tellThatProfileFailed(profile)
       }
     }
+  }
+
+  /// In the window used last, never a private one; nowhere without one.
+  func tellThatProfileFailed(_ profile: EngineProfileID) {
+    primaryRegular?.toasts.show(failureToast(of: profile))
+  }
+
+  /// The engine asked for a window of a profile that is not open. Several at once are told once: not again, and
+  /// false, while a window still says it.
+  @discardableResult
+  func tellThatWindowWasRefused(_ profile: EngineProfileID) -> Bool {
+    let text = failureToast(of: profile).text
+    guard !controllers.contains(where: { $0.toasts.current?.text == text }) else { return false }
+    tellThatProfileFailed(profile)
+    return true
+  }
+
+  private func failureToast(of profile: EngineProfileID) -> Toast {
+    Toast(text: "The \(sidebar.toastProfileName(profile.rawValue)) profile didn't open", kind: .error)
   }
 
   // MARK: Following a profile
@@ -71,6 +89,20 @@ extension ShellWindowSet {
       window.openInNewTab(url)
     }
     return true
+  }
+
+  /// Brings a Space of `profile` to the front, in the window that shows one or the window used last, and gives the
+  /// engine window there. Nil, and nothing happens, when no Space has the profile; nil too for a Space without a page.
+  @discardableResult
+  public func showSpace(of profile: EngineProfileID) -> EngineWindowID? {
+    guard sidebar.spaceOrder.contains(where: { sidebar.space($0)?.profile == profile.rawValue }) else { return nil }
+    let showing = controllers.filter { !$0.isPrivateWindow && $0.profileOfExtensions == profile }
+    let window = mostRecent(of: showing) ?? primaryRegular ?? openWindow(opensFirstTab: false)
+    window.showWindow(nil)
+    if let space = window.sidebarController.space(for: profile.rawValue), space != window.currentSpace {
+      window.sidebarController.showSpace(space)
+    }
+    return window.engineWindow.flatMap { engine.profile(of: $0) == profile ? $0 : nil }
   }
 
   // MARK: Deleting

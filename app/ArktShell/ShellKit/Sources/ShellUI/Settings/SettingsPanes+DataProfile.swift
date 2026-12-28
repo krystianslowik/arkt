@@ -158,6 +158,20 @@ extension SettingsWindowController {
     return Self.noSpaceNote(profileChoice.name)
   }
 
+  /// The engine opens the options in its last active window, so a Space of the profile comes to the front first.
+  func openExtensionOptions(_ extensionID: String) {
+    guard reasonForNoPage == nil else { return }
+    if let data = choosableProfiles { _ = data.showSpace(profileChoice.chosen) }
+    shownExtensions?.openExtensionOptionsPage(extensionID)
+  }
+
+  /// The same for the report page of the Web Store. Without a Space the extension goes, and nothing is reported.
+  func uninstallExtension(_ extensionID: String, reportAbuse: Bool) {
+    let reports = reportAbuse && reasonForNoPage == nil
+    let window = reports ? choosableProfiles?.showSpace(profileChoice.chosen) : nil
+    shownExtensions?.uninstallExtension(extensionID, reportAbuse: reports, in: window)
+  }
+
   func openWebStore() {
     guard let data = choosableProfiles else {
       services.openWebStore?()

@@ -712,7 +712,35 @@ final class ProfilesSettingsTests: XCTestCase {
     XCTAssertEqual(window.currentSpace, f.office)
   }
 
-  /// Arkt keeps its keys in every profile that opened, and a deleted one is let go (#1033).
+  /// A page kept for Reopen Closed Tab holds a window of its profile open, which the engine would not delete.
+  func testADeletedProfileLeavesNoKeptPageAndNoKeysBehind() async throws {
+    let f = try make(), work = EngineProfileID(f.work)
+    let suite = "dev.arkt.tests.deleted.\(UUID().uuidString)"
+    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let editor = ShortcutEditorModel(catalog: [], defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+    let checks = ExtensionShortcutChecks(windows: f.set, engine: f.engine, editor: editor)
+    let window = f.set.openWindow(opensFirstTab: false)
+    let tab = try XCTUnwrap(f.source.children(of: .today(f.office)).first)
+    window.activate(node: tab)
+    let copy = try XCTUnwrap(window.park(try XCTUnwrap(window.engineTab(of: tab))))
+    window.activate(node: try XCTUnwrap(f.source.children(of: .today(f.home)).first))
+    try f.source.mutate { $0.removeSpace(f.office) }
+    let kept = try XCTUnwrap(f.engine.snapshot(of: copy)?.window)
+    XCTAssertEqual(f.engine.tabIDs.filter { f.engine.snapshot(of: $0)?.window == kept }, [copy], "fixture: only the copy")
+    XCTAssertTrue(checks.profiles.contains(work))
+
+    let deletion = f.model.delete(f.work)
+    XCTAssertNil(f.engine.snapshot(of: copy), "before the engine is asked")
+    f.engine.engineCloseWindow(kept, reason: .lastTabClosed)         // as Chromium does with its last tab
+    let isGone = await deletion.value
+    XCTAssertTrue(isGone)
+    XCTAssertEqual(f.engine.deletedProfiles, [work])
+    XCTAssertEqual(window.parkedTabs, [])
+    XCTAssertEqual(checks.profiles, [.default])
+    XCTAssertFalse(f.set.openedProfiles.contains(work))
+  }
+
+  /// Arkt keeps its keys in every profile that is open, also one that opened later (#1033).
   func testArktKeepsItsKeysInEveryOpenProfile() async throws {
     let f = try make(), work = EngineProfileID(f.work)
     f.engine.openProfiles.remove(work)

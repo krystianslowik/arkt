@@ -17,6 +17,9 @@ public struct SettingsDataProfiles {
   public var hasSpace: (EngineProfileID) -> Bool
   /// Opens a page in a Space of the profile.
   public var openPage: (URL, EngineProfileID) -> Void
+  /// Brings a Space of the profile to the front, for a page the engine opens itself in its last active window. The
+  /// engine window there; nil when the Space has none yet.
+  public var showSpace: (EngineProfileID) -> EngineWindowID?
   /// Calls the handler after `all` may have changed.
   public var observe: (@escaping @MainActor () -> Void) -> SidebarObservation
 
@@ -25,9 +28,11 @@ public struct SettingsDataProfiles {
               extensions: @escaping (EngineProfileID) -> (any EngineExtensions)?,
               siteSettings: @escaping (EngineProfileID) -> (any EngineSiteSettings)?,
               hasSpace: @escaping (EngineProfileID) -> Bool, openPage: @escaping (URL, EngineProfileID) -> Void,
+              showSpace: @escaping (EngineProfileID) -> EngineWindowID?,
               observe: @escaping (@escaping @MainActor () -> Void) -> SidebarObservation) {
     self.all = all; self.front = front; self.isOpen = isOpen; self.open = open; self.extensions = extensions
-    self.siteSettings = siteSettings; self.hasSpace = hasSpace; self.openPage = openPage; self.observe = observe
+    self.siteSettings = siteSettings; self.hasSpace = hasSpace; self.openPage = openPage; self.showSpace = showSpace
+    self.observe = observe
   }
 }
 

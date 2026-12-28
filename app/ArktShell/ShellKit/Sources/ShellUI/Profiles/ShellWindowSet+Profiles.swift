@@ -9,9 +9,8 @@ extension ShellWindowSet {
   /// The same for a page that opens, where nothing was to move.
   func openProfile(_ profile: EngineProfileID, onFailure: @escaping @MainActor () -> Void,
                    then body: @escaping @MainActor () -> Void) {
-    let name = sidebar.toastProfileName(profile.rawValue)
     profileMover.open(profile, onFailure: { [weak self] in
-      self?.primaryRegular?.toasts.show(Toast(text: "The \(name) profile didn't open", kind: .error))
+      self?.tellThatProfileFailed(profile)
       onFailure()
     }, then: body)
   }
@@ -49,6 +48,7 @@ extension ShellWindowSet {
   public func beginDeleting(_ profile: String) -> Bool {
     let id = EngineProfileID(profile)
     guard profileMover.beginDeleting(id) else { return false }
+    // Before the engine is asked: a page kept for Reopen Closed Tab keeps a window of the profile open.
     for controller in controllers { controller.closeParkedCopies(of: id) }
     return true
   }

@@ -375,6 +375,7 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
     chrome.titleLabel.stringValue = pane.title
     (window as? SettingsWindow)?.paneTitle = pane.title
     if pane == .privacy { refreshPasswords() }
+    if pane == .extensions { refreshExtensionsPane() }          // a Space changed its profile in Spaces (#610)
     let view = paneView(pane)
     paneContainer.subviews.filter { $0 !== view }.forEach { $0.removeFromSuperview() }
     if view.superview !== paneContainer { paneContainer.addSubview(view) }

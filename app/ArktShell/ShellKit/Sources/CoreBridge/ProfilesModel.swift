@@ -70,7 +70,8 @@ public final class ProfilesModel: SettingsProfiles {
       hasSpace: { [source] profile in
         source.spaceOrder.contains { source.space($0)?.profile == profile.rawValue }
       },
-      openPage: { [weak windows] in windows?.openInBrowserTab($0, of: $1) }, observe: lists.observe)
+      openPage: { [weak windows] in windows?.openInBrowserTab($0, of: $1) },
+      showSpace: { [weak windows] in windows?.showSpace(of: $0) }, observe: lists.observe)
   }
 
   private var downloads: (any EngineDownloads)? { engine as? any EngineDownloads }
@@ -102,7 +103,9 @@ public final class ProfilesModel: SettingsProfiles {
     windows.changeProfile(of: space, to: id, on: window, done: done)
   }
 
-  /// The engine first: when it fails, nothing has changed. After it the profile is empty, so a quit in between loses
+  /// The engine first: when it fails, the profile and its data are as before. Only Reopen Closed Tab has let go of the
+  /// pages it kept for it by then, so those tabs come back without their back and forward lists: such a page keeps a
+  /// window of the profile open, and the engine deletes none that has one. After it the profile is empty, so a quit in between loses
   /// nothing more. False at once while a change waits for the profile to open.
   public func delete(_ id: String) -> Task<Bool, Never> {
     guard (try? source.sidebar.checkRemovable(id)) != nil, windows.beginDeleting(id) else { return Task { false } }

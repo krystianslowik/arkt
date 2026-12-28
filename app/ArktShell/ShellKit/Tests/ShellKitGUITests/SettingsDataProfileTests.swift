@@ -18,6 +18,7 @@ final class SettingsDataProfileTests: XCTestCase {
   private var front = EngineProfileID.default
   private var withoutSpace: Set<EngineProfileID> = []
   private var opened: [String] = []
+  private var shownWindow: EngineWindowID?
   private var changed: (@MainActor () -> Void)?
 
   override func setUp() async throws {
@@ -72,6 +73,10 @@ final class SettingsDataProfileTests: XCTestCase {
       extensions: { [engine] in engine.extensions(of: $0) }, siteSettings: { [engine] in engine.siteSettings(of: $0) },
       hasSpace: { [unowned self] in !withoutSpace.contains($0) },
       openPage: { [weak self] _, profile in self?.opened.append(profile.rawValue) },
+      showSpace: { [weak self] profile in
+        self?.opened.append("space \(profile.rawValue)")
+        return self?.shownWindow
+      },
       observe: { [unowned self] handler in
         changed = handler
         return SidebarObservation { [weak self] in self?.changed = nil }
@@ -192,6 +197,81 @@ final class SettingsDataProfileTests: XCTestCase {
   }
 
   // MARK: Not open, deleted
+
+  /// The engine opens the options and the report page in its last active window: that has to be one of the profile.
+  func testOptionsAndReportAbuseBringASpaceOfTheProfileToTheFront() throws {
+    engine.inProfile(work) { engine.setInstalledExtensions([Self.fromStore]) }
+    shownWindow = engine.createWindow(host: StubWindowHost(), profile: work)
+    let controller = make()
+    controller.show(extensionID: "mail", profile: work)
+    try press("options.mail", in: controller)
+    XCTAssertEqual(opened, ["space \(work.rawValue)"])
+    XCTAssertEqual(engine.inProfile(work) { engine.openedOptionsPages }, ["mail"])
+    XCTAssertEqual(engine.openedOptionsPages, [])
+
+    try press("remove.mail", in: controller)
+    let sheet = try XCTUnwrap(controller.extensionRemoveSheet)
+    XCTAssertEqual(sheet.sheet.view.checkbox?.isEnabled, true)
+    sheet.onFinish?(true)
+    XCTAssertEqual(opened.count, 2)
+    XCTAssertEqual(engine.inProfile(work) { engine.uninstalledExtensions },
+                   [ExtensionUninstall(extensionID: "mail", reportAbuse: true, window: shownWindow)])
+    sheet.dismiss()
+  }
+
+  func testRemovingWithoutAReportShowsNoSpace() throws {
+    engine.inProfile(work) { engine.setInstalledExtensions([Self.fromStore]) }
+    let controller = make()
+    controller.show(extensionID: "mail", profile: work)
+    try press("remove.mail", in: controller)
+    let sheet = try XCTUnwrap(controller.extensionRemoveSheet)
+    sheet.onFinish?(false)
+    XCTAssertEqual(opened, [])
+    XCTAssertEqual(engine.extensions(of: work)?.installedExtensions, [])
+    sheet.dismiss()
+  }
+
+  func testWithoutASpaceOptionsAndReportAbuseSayWhy() throws {
+    engine.inProfile(work) { engine.setInstalledExtensions([Self.fromStore]) }
+    withoutSpace = [work]
+    let reason = "No Space uses the Work profile yet."
+    let controller = make()
+    controller.show(extensionID: "mail", profile: work)
+    let options = try button("options.mail", in: controller)
+    XCTAssertFalse(options.isEnabled)
+    XCTAssertEqual(options.toolTip, reason)
+    controller.show(pane: .spaces)
+    withoutSpace = []
+    controller.show(pane: .extensions)
+    XCTAssertTrue(try button("options.mail", in: controller).isEnabled, "a Space took the profile")
+    withoutSpace = [work]
+    controller.openExtensionOptions("mail")
+    XCTAssertEqual(engine.inProfile(work) { engine.openedOptionsPages }, [])
+
+    try press("remove.mail", in: controller)
+    let sheet = try XCTUnwrap(controller.extensionRemoveSheet)
+    XCTAssertEqual(sheet.sheet.view.checkbox?.isEnabled, false)
+    XCTAssertEqual(sheet.sheet.view.checkbox?.toolTip, reason)
+    XCTAssertEqual(ExtensionRemoveSheet.content(
+      for: ExtensionAction(id: "mail", name: "Mail", canReportAbuse: true), reasonForNoReport: reason).paragraphs,
+                   [.init(reason)])
+    sheet.onFinish?(true)                             // the last Space went while the question was open
+    XCTAssertEqual(engine.inProfile(work) { engine.uninstalledExtensions.map(\.reportAbuse) }, [false])
+    XCTAssertEqual(opened, [])
+    sheet.dismiss()
+  }
+
+  private static let fromStore = InstalledExtensionInfo(id: "mail", name: "Mail", version: "1.0", origin: .webStore,
+                                                        hasOptionsPage: true)
+
+  private func button(_ name: String, in controller: SettingsWindowController) throws -> NSButton {
+    let root = try XCTUnwrap(controller.window?.contentView)
+    return try XCTUnwrap(SettingsWindowController.view(AXID.Settings.control("extensions", name), in: root) as? NSButton)
+  }
+
+  private func press(_ name: String, in controller: SettingsWindowController) throws {
+    try button(name, in: controller).performClick(nil)
+  }
 
   func testAProfileThatIsNotOpenIsOpenedAndShown() async {
     engine.heldProfiles = [old]

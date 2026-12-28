@@ -111,7 +111,8 @@ final class DialogSheetView: NSView {
     if let inputView { addSubview(inputView) }
     if let listField { addSubview(listField) }
     if let checkbox, let box = content.checkbox {
-      checkbox.set(isOn: box.isOn, isEnabled: true, animated: false)
+      checkbox.set(isOn: box.isOn, isEnabled: box.unavailable == nil, animated: false)
+      checkbox.toolTip = box.unavailable
       checkbox.setAccessibilityLabel(box.title)
       checkbox.setAccessibilityIdentifier(AXID.Dialog.checkbox)
       addSubview(checkbox)
@@ -120,6 +121,7 @@ final class DialogSheetView: NSView {
       checkboxTitleLabel.font = ShellType.body.font
       checkboxTitleLabel.isSelectable = false
       checkboxTitleLabel.passesMouseThrough = true
+      if content.checkbox?.unavailable != nil { checkboxTitleLabel.alphaValue = SettingsTokens.disabledControlAlpha }
       checkboxTitleLabel.hideFromAccessibility()
       addSubview(checkboxTitleLabel)
     }

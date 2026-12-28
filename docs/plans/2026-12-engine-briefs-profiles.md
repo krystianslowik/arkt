@@ -504,8 +504,6 @@ The shell's half is built: `EngineClient.browsingHistory(of:)`, contract rule 42
   contract rule 42. Settings shows one profile at a time in Extensions, Extension Shortcuts and Sites; the window's
   panel and the command bar use the one in front. A key an app command records is asked about in every open profile, as
   the same key can belong to an extension in each. The engine's half has to follow.
-- **Archive entries of Little Arkt.** `ArchiveCoordinator.archiveLittleArkt` keeps no profile, so a page of Work that is
-  restored from the Archive opens with the sign-ins of the Space it goes to. Reopen Closed Tab does know the profile.
 - **Bookmarks.** The command bar must ask for those of the profile in front (#639).
 
 ### 4.5 Part 2: smoke
