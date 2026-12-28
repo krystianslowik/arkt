@@ -55,9 +55,12 @@ enum Waits {
   }
 
   /// Watches that `condition` still holds after a second, for checks that something did not happen (no tab added, no
-  /// second request, a control that stays disabled). An absence has no event to wait for, so the pass is an inverted
-  /// expectation that runs out; it looks after one second. On a busy machine that look can come too late to count, so
-  /// there is one more at the end.
+  /// second request, a control that stays disabled). An absence has no event to wait for, so an inverted expectation
+  /// runs out before each of the two looks, after one second and half a second later.
+  ///
+  /// The looks are not inside a waiter: one whose time runs out interrupts the query it is in, which fails the test
+  /// with "Failed to resolve remote element ... Interrupted by waiter" although nothing changed. Reading the labels of
+  /// seven rows takes most of a second in CI.
   @discardableResult
   static func stays(
     _ what: @autoclosure () -> String,
@@ -66,12 +69,14 @@ enum Waits {
     _ condition: @escaping @MainActor () -> Bool
   ) -> Bool {
     if let run = test?.testRun, run.totalFailureCount > 0 { return false }
-    let predicate = NSPredicate { _, _ in MainActor.assumeIsolated { !condition() } }
-    let broken = XCTNSPredicateExpectation(predicate: predicate, object: nil)
-    broken.isInverted = true
-    guard XCTWaiter().wait(for: [broken], timeout: 1.5) == .completed, condition() else {
-      XCTFail("did not stay: \(what())", file: file, line: line)
-      return false
+    for pause in [1, 0.5] {
+      let nothing = XCTestExpectation(description: "nothing")
+      nothing.isInverted = true
+      _ = XCTWaiter().wait(for: [nothing], timeout: pause)
+      guard condition() else {
+        XCTFail("did not stay: \(what())", file: file, line: line)
+        return false
+      }
     }
     return true
   }
