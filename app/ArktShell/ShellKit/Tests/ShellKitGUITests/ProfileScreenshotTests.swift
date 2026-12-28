@@ -1,13 +1,13 @@
 import AppKit
 import CoreBridge
 import EngineAPI
-import EngineAPITestSupport
+@testable import EngineAPITestSupport
 import SidebarModel
 import XCTest
 @testable import ShellUI
 
 /// Light and dark 2x shots of a window whose Space has another profile (#101): the profile that does not open, and the
-/// questions before a move. Skipped unless `ARKT_PROFILE_SHOTS_DIR` names a folder; writes `<state>-<light|dark>.png`
+/// questions before a move, Settings, and what names a profile elsewhere (#610). Skipped unless `ARKT_PROFILE_SHOTS_DIR` names a folder; writes `<state>-<light|dark>.png`
 /// there. Invented pages, no engine and no network.
 @MainActor
 final class ProfileScreenshotTests: XCTestCase {
@@ -165,6 +165,195 @@ final class ProfileScreenshotTests: XCTestCase {
     waitUntil("the notice shows") { controller.profileWait?.hasFailed == true }
     try write(controller.rootView, name, flavor)
   }
+
+  // MARK: Extensions, sites and passwords of a profile (#610)
+
+  private static let work = EngineProfileID("work")
+  private static let longName = "Research and long reading for the whole of next year"
+
+  func testDataShots() async throws {
+    for flavor in [ThemeFlavor.light, .dark] {
+      for (suffix, name) in [("", "Work"), ("-long", Self.longName)] {
+        for pane in [SettingsPane.extensions, .shortcuts, .sites, .privacy] {
+          try await data("data-\(pane.rawValue)\(suffix)", flavor, pane, name: name)
+        }
+        try await data("data-failed\(suffix)", flavor, .extensions, name: name) { $0.failingProfiles = [Self.work] }
+        try await data("data-store\(suffix)", flavor, .extensions, name: name, hasSpace: false) {
+          $0.setInstalledExtensions([])
+        }
+      }
+      try await data("data-opening", flavor, .extensions, name: "Work") { $0.heldProfiles = [Self.work] }
+      try await data("data-failed-shortcuts", flavor, .shortcuts, name: "Work") { $0.failingProfiles = [Self.work] }
+      try await data("data-failed-sites", flavor, .sites, name: "Work") { $0.failingProfiles = [Self.work] }
+      try await data("data-privacy-one", flavor, .privacy, name: "Work", several: false)
+      try await data("data-shortcut-owner", flavor, .shortcuts, name: "Work", front: .default) { _ in
+      } then: { controller in
+        let window = try XCTUnwrap(controller.window), root = try XCTUnwrap(window.contentView)
+        let record = SettingsWindowController.view("settings.shortcuts.record.copyCurrentURL", in: root)
+        try XCTUnwrap(record as? NSButton).performClick(nil)
+        window.sendEvent(try XCTUnwrap(NSEvent.keyEvent(
+          with: .keyDown, location: .zero, modifierFlags: [.control, .shift], timestamp: 0,
+          windowNumber: window.windowNumber, context: nil, characters: "m", charactersIgnoringModifiers: "m",
+          isARepeat: false, keyCode: 46)))
+      }
+    }
+  }
+
+  private func data(_ name: String, _ flavor: ThemeFlavor, _ pane: SettingsPane, name profile: String,
+                    hasSpace: Bool = true, several: Bool = true, front: EngineProfileID = ProfileScreenshotTests.work,
+                    prepare: (InMemoryEngine) -> Void = { _ in },
+                    then act: (SettingsWindowController) throws -> Void = { _ in }) async throws {
+    let engine = InMemoryEngine()
+    engine.offersProfiles = true
+    engine.inProfile(Self.work) {
+      engine.setInstalledExtensions(["Mail", "Quiet Reader", "Tab Counter"].map {
+        InstalledExtensionInfo(id: $0.lowercased(), name: $0, version: "2.4.1")
+      })
+      engine.setExtensionCommands([ExtensionCommand(
+        id: ExtensionCommandID(extensionID: "mail", name: "open"), extensionName: "Mail", description: "Open Mail",
+        shortcut: ExtensionShortcut(key: .letter(.m), modifiers: [.control, .shift]))])
+      for site in ["https://office.example", "https://calls.example"] {
+        engine.setPermission(.camera, to: .block, forOrigin: site)
+      }
+      prepare(engine)
+    }
+    let opensAtOnce = !engine.heldProfiles.contains(Self.work) && !engine.failingProfiles.contains(Self.work)
+    if opensAtOnce { engine.openProfiles.insert(Self.work) }
+    let suite = "dev.arkt.tests.profileShots.\(UUID().uuidString)"
+    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    var services = SettingsServices()
+    services.shortcutsMenu = { menu }
+    services.shortcutEditor = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
+    services.isSystemShortcut = { _ in false }
+    services.extensions = engine
+    services.siteSettings = engine
+    services.passwordPage = { URL(string: "https://example.com/passwords") }
+    services.openInBrowser = { _ in }
+    services.openWebStore = {}
+    let all = several ? [HistoryProfile(id: .default, name: "Default"), HistoryProfile(id: Self.work, name: profile)] : []
+    services.dataProfiles = SettingsDataProfiles(
+      all: { all }, front: { front }, isOpen: { engine.isProfileOpen($0) }, open: { await engine.openProfile($0) },
+      extensions: { engine.extensions(of: $0) }, siteSettings: { engine.siteSettings(of: $0) },
+      hasSpace: { _ in hasSpace }, openPage: { _, _ in }, observe: { _ in SidebarObservation {} })
+    let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
+    let window = try XCTUnwrap(controller.window)
+    window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
+    window.stayUnderTheDesktop()
+    controller.show(pane: pane)
+    defer {
+      engine.finishOpening(Self.work, succeeds: false)
+      window.close()
+    }
+    if engine.failingProfiles.contains(Self.work) {
+      await suspendUntil("the note") { controller.visibleTexts().contains { $0.contains("didn\u{2019}t open") } }
+    }
+    try act(controller)
+    // The profile's part of Shortcuts stands at the end of a long pane.
+    if pane == .shortcuts, name != "data-shortcut-owner" { controller.setShortcutSearch("") }
+    let view: NSView = pane == .shortcuts ? try XCTUnwrap(controller.builtPane(pane)) : try XCTUnwrap(window.contentView)
+    try write(view, name, flavor)
+  }
+
+  /// The messages in a window, the Incognito window and the import, each naming a profile.
+  func testMessageShots() async throws {
+    for flavor in [ThemeFlavor.light, .dark] {
+      for (suffix, name) in [("", "Work"), ("-long", Self.longName)] {
+        try await message("message-added\(suffix)", flavor, profile: name) { engine, _ in
+          engine.inProfile(Self.workID(engine)) {
+            engine.installExtension(InstalledExtension(id: "notes", name: "Notes"),
+                                    action: ExtensionAction(id: "notes", name: "Notes"))
+          }
+        }
+        try await message("message-not-open\(suffix)", flavor, profile: name, fails: true) { _, set in
+          set.openProfilesOfSpaces()
+        }
+        try importSheet("import\(suffix)", flavor, profile: suffix.isEmpty ? "Default" : name)
+      }
+      try incognito("incognito", flavor, profile: "Default")
+      try incognito("incognito-long", flavor, profile: Self.longName)
+    }
+  }
+
+  private static func workID(_ engine: InMemoryEngine) -> EngineProfileID {
+    engine.openProfiles.first { $0 != .default } ?? .default
+  }
+
+  private func message(_ name: String, _ flavor: ThemeFlavor, profile: String, fails: Bool = false,
+                       act: (InMemoryEngine, ShellWindowSet) -> Void) async throws {
+    var sidebar = SidebarModel.Sidebar()
+    let id = EngineProfileID(try sidebar.addProfile(name: profile))
+    let home = sidebar.addSpace(title: "Personal")
+    sidebar.addSpace(title: "Office", profile: id.rawValue)
+    let row = try sidebar.addTab(url: URL(string: "https://example.com/list")!, title: "Reading list", in: .today(home))
+    let engine = InMemoryEngine()
+    engine.offersProfiles = true
+    if fails { engine.failingProfiles = [id] } else { engine.openProfiles.insert(id) }
+    let source = ModelSidebarSource(sidebar: sidebar, now: { .now })
+    source.setTheme(home, to: SpaceThemeCatalog.defaultFamily.theme(flavor))
+    let set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { engine.host(of: $0) })
+    set.configure = { controller in
+      controller.window?.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
+      controller.window?.stayUnderTheDesktop()
+    }
+    let controller = set.openWindow(opensFirstTab: false)
+    defer { set.closeAllForTesting() }
+    controller.window?.setContentSize(NSSize(width: 960, height: 600))
+    controller.activate(node: row)
+    set.followExtensions(of: id)
+    act(engine, set)
+    await suspendUntil("the message") { controller.toasts.current != nil }
+    settle(0.8)                                       // the toast has come in
+    try write(controller.rootView, name, flavor)
+  }
+
+  private func incognito(_ name: String, _ flavor: ThemeFlavor, profile: String) throws {
+    var sidebar = SidebarModel.Sidebar()
+    _ = try sidebar.addProfile(name: "Work")
+    if profile != "Default" { try sidebar.renameProfile("default", to: profile) }
+    sidebar.addSpace(title: "Personal")
+    let engine = InMemoryEngine()
+    engine.offersProfiles = true
+    let controller = ShellWindowController(engine: engine, sidebar: ModelSidebarSource(sidebar: sidebar, now: { .now }))
+    self.controller?.close()
+    self.controller = controller
+    controller.makeIncognito()
+    let window = try XCTUnwrap(controller.window)
+    window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
+    window.setContentSize(NSSize(width: 960, height: 600))
+    window.stayUnderTheDesktop()
+    controller.showWindow(nil)
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.5))
+    try write(controller.rootView, name, flavor)
+  }
+
+  private final class ImportSource: BrowserDataImportSource {
+    let state = BrowserDataImportState(
+      phase: .consent, counts: BrowserDataCounts(items: [.history: 18_400, .passwords: 212], spaces: 4),
+      selection: [.spacesAndTabs, .history, .passwords], locale: Locale(identifier: "en_US"))
+    var onChange: (@MainActor () -> Void)?
+    var onFinish: (@MainActor (BrowserDataImportOutcome) -> Void)?
+    func start() {}
+    func setSelected(_ kind: BrowserDataKind, _ isOn: Bool) {}
+    func beginImport() {}
+    func cancel() {}
+    func retry() {}
+    func finish() {}
+  }
+
+  private func importSheet(_ name: String, _ flavor: ThemeFlavor, profile: String) throws {
+    let sheet = BrowserDataImportSheet(source: ImportSource(), profileName: profile, reduceMotion: true)
+    let window = try XCTUnwrap(sheet.window)
+    window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
+    window.stayUnderTheDesktop()
+    window.orderFront(nil)
+    defer { window.close() }
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
+    try write(try XCTUnwrap(window.contentView), name, flavor)
+  }
+
+  private func settle(_ seconds: TimeInterval) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
 
   private func question(_ name: String, _ flavor: ThemeFlavor, tabs: Int, isOpen: Bool,
                         destination: String = "Personal", profile: String = "Default") throws {

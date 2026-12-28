@@ -22,13 +22,15 @@ struct ProfileObjectsTests {
   @Test func eachReportsOnlyItsOwnEvents() throws {
     let engine = make()
     let ofWork = try #require(engine.extensions(of: work))
+    engine.setInstalledExtensions([info("a", "Notes")])
+    engine.inProfile(work) { engine.setInstalledExtensions([info("a", "Notes")]) }
     var heard: [String] = []
     let first = engine.observeExtensions { _ in heard.append("default") }
     let second = ofWork.observeExtensions { _ in heard.append("work") }
-    engine.setExtensionDeveloperModeEnabled(true)
+    _ = engine.setExtensionEnabled("a", enabled: false)
     #expect(!heard.isEmpty && !heard.contains("work"))
     heard = []
-    ofWork.setExtensionDeveloperModeEnabled(true)
+    _ = ofWork.setExtensionEnabled("a", enabled: false)
     #expect(!heard.isEmpty && !heard.contains("default"))
     first.cancel()
     second.cancel()

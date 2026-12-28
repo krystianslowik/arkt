@@ -161,7 +161,13 @@ Proposed; nothing of it shows with one profile, or while the engine offers only 
   picker, at most 208 pt) over what it changes. One choice for the three: it starts at the profile of the Space in front
   each time Settings opens and stays until it closes. Manage Extension... opens on the window's profile. The default
   permissions above the list of sites are for all profiles, so they stay over the row.
-- A profile that is not open yet opens when it is chosen; one that is deleted gives way to Default.
+- A profile that is not open yet opens when it is chosen; one that is deleted gives way to Default. One that does not
+  open says so, with **Try Again** below; the keyboard then moves to the pop-up, and VoiceOver hears how it ended.
+- **Saved passwords** open in the profile of the Space in front of the window used last, and the row names it.
+- **Little Arkt in the Archive**: a page keeps its profile. Restored, it goes to the current Space when that has the
+  profile, else to the first one that has. A page of a deleted profile, and one from before profiles, is Default's;
+  without a Space of its profile it goes to the current one.
+- **A window the engine asks for** in a profile that is not open does not open, instead of opening in Default.
 - The Web Store and the page to review permissions open in a Space of the chosen profile. Without such a Space the
   button is off, and its row says why.
 - **The sidebar's extensions menu and the command bar** show those of the Space in front.
@@ -184,7 +190,8 @@ Proposed; nothing of it shows with one profile, or while the engine offers only 
 | Added, last Space of a profile with an open Favorite | Open pages of the Default profile's Favorites close, and text you typed in them is lost. |
 | Move, no page open | **Move this tab to Personal?** Personal uses the Default profile. The page opens there with the Default profile's sign-ins and cookies. (Several: "The pages open there with that profile's ...") Cancel, **Move** |
 | Chosen profile opens | Opening the Work profile... |
-| It does not open | The Work profile didn’t open. |
+| It does not open | The Work profile didn’t open. **Try Again** |
+| Saved passwords | Opens the Work profile’s list in a tab. macOS asks before a password is shown. |
 | No Space has it, Extensions | No Space uses the Work profile yet. |
 | Extension added, no window shows the profile | “Notes” added in Work |
 | App shortcut that an extension of another profile has | ... is already used by Open Mail (Mail) in Work. |
