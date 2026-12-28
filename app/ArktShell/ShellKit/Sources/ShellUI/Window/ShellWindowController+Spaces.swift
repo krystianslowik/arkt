@@ -163,7 +163,7 @@ extension ShellWindowController {
     pager.pages.lazy.compactMap { $0 as? SpacePageView }.first { $0.spaceID == space }
   }
 
-  /// The Space `offset` places from `space` among this profile's Spaces, if any.
+  /// The Space `offset` places from `space` in sidebar order, if any.
   func neighbour(of space: SpaceID, by offset: Int) -> SpaceID? {
     let spaces = sidebarController.spaces
     guard let index = spaces.firstIndex(of: space), spaces.indices.contains(index + offset) else { return nil }

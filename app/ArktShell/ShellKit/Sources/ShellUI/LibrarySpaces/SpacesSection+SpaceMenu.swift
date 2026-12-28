@@ -32,7 +32,7 @@ extension SpacesSectionController {
     case .rename: column(of: space)?.beginRename()
     case .delete: delete(space)
     case .newTab, .newFolder, .newSpace:                      // these show their Space: a window comes to the front
-      guard menuState(of: space).canAdd, let window = window(for: space) ?? openBrowserWindow?() else { return }
+      guard let window = window(for: space) ?? openBrowserWindow?() else { return }
       window.showWindow(nil)
       window.perform(action, on: space)
     case .clearToday: clearToday(space)
@@ -46,7 +46,7 @@ extension SpacesSectionController {
 
   private var regularWindows: [ShellWindowController] { browserWindows?() ?? [] }
 
-  /// The browser window used last, else any other, that has this Space: a window lacks the ones of other profiles.
+  /// The browser window used last, else any other, that has this Space.
   private func window(for space: SpaceID) -> ShellWindowController? {
     ([browserWindow?()].compactMap { $0 } + regularWindows).first { $0.sidebarController.spaces.contains(space) }
   }
@@ -81,8 +81,6 @@ extension SpacesSectionController {
     var state = SpaceMenuState()
     let today = source.children(of: .today(space))
     state.isPinnedCollapsed = nil
-    // A window opened now shows the Spaces of the default profile.
-    state.canAdd = regularWindows.isEmpty && source.space(space)?.profile == "default"
     state.hasTabs = !tabs(of: space).isEmpty
     state.canClearToday = !today.isEmpty && onArchive != nil
     state.canMoveLeft = neighbour(of: space, by: -1) != nil
@@ -112,8 +110,7 @@ extension SpacesSectionController {
   }
 
   private func neighbour(of space: SpaceID, by offset: Int) -> SpaceID? {
-    let profile = source.space(space)?.profile
-    let spaces = source.spaceOrder.filter { source.space($0)?.profile == profile }
+    let spaces = source.spaceOrder.filter { source.space($0) != nil }
     guard let index = spaces.firstIndex(of: space), spaces.indices.contains(index + offset) else { return nil }
     return spaces[index + offset]
   }
@@ -131,7 +128,11 @@ extension SpacesSectionController {
     guard let window = board.window, window.attachedSheet == nil, onRemoveSpace != nil,
           let info = source.space(space) else { return }
     let pinned = source.children(of: .pinned(space)), today = source.children(of: .today(space))
-    let prompt = SpaceRemovalPrompt(space: space, title: info.title, hasItems: !(pinned + today).isEmpty)
+    let closes = profileMover?.profileLosingItsLastSpace(space).flatMap {
+      profileMover?.openFavorites(of: $0).isEmpty == false ? source.shownProfileName($0) : nil
+    }
+    let prompt = SpaceRemovalPrompt(space: space, title: info.title, hasItems: !(pinned + today).isEmpty,
+                                    closesFavoritesOf: closes)
     let sheet = DialogSheet(content: prompt.dialogContent(
       pinnedTabs: SidebarShare.tabs(in: pinned, of: source).count,
       todayTabs: SidebarShare.tabs(in: today, of: source).count,
@@ -139,7 +140,10 @@ extension SpacesSectionController {
     sheet.onAnswer = { [weak self] answer in
       guard let self else { return }
       spaceRemovalSheet = nil
-      if answer == .primary, source.space(space) != nil { onRemoveSpace?(space) }
+      guard answer == .primary, source.space(space) != nil else { return }
+      let profile = profileMover?.profileLosingItsLastSpace(space)
+      onRemoveSpace?(space)
+      if let profile, source.space(space) == nil { profileMover?.closeFavorites(of: profile) }
     }
     spaceRemovalSheet = sheet
     sheet.begin(on: window)

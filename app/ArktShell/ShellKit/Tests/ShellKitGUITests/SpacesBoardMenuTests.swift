@@ -270,8 +270,8 @@ final class SpacesBoardMenuTests: XCTestCase {
 
   // MARK: Another profile
 
-  /// No window shows a Space of another profile here: what needs one is off, and the rest works all the same.
-  func testASpaceOfAnotherProfileHasNoItemWithoutEffect() throws {
+  /// A window shows the Spaces of every profile (#611), so no item of such a Space is off for its profile.
+  func testASpaceOfAnotherProfileHasTheSameItems() throws {
     var sidebar = SidebarModel.Sidebar()
     let mine = sidebar.addSpace(title: "Mine")
     let client = sidebar.addSpace(title: "Client", profile: "client")
@@ -282,10 +282,10 @@ final class SpacesBoardMenuTests: XCTestCase {
     openBoard(sidebar)
     keepArchive()
     let window = set.openWindow(opensFirstTab: false)
-    XCTAssertEqual(window.sidebarController.spaces, [mine])
+    XCTAssertEqual(window.sidebarController.spaces, [mine, client, late])
+    window.linkPasteboard = pasteboard
 
-    XCTAssertEqual(try disabled(client),
-                   ["New Tab", "New Folder", "New Space", "Profile", "Reset Pinned Tabs", "Move Left"])
+    XCTAssertEqual(try disabled(client), ["Profile", "Reset Pinned Tabs"])
     try choose("Copy All Links", of: client)
     XCTAssertEqual(pasteboard.string(forType: .string), "https://example.com/client")
     try choose("Clear Today Tabs", of: client)
@@ -296,16 +296,16 @@ final class SpacesBoardMenuTests: XCTestCase {
     XCTAssertEqual(source.spaceOrder, [mine, late, client])
   }
 
-  /// A window opened now shows the default profile, so New Tab would land in another Space.
-  func testWithoutAWindowASpaceOfAnotherProfileTakesNothingNew() throws {
+  /// The window opened for it shows the Spaces of every profile.
+  func testWithoutAWindowASpaceOfAnotherProfileTakesANewTabToo() throws {
     var sidebar = SidebarModel.Sidebar()
     home = sidebar.addSpace(title: "Mine")
     let client = sidebar.addSpace(title: "Client", profile: "client")
     closeBoard()
     openBoard(sidebar)
     XCTAssertTrue(set.controllers.isEmpty)
-    XCTAssertEqual(try disabled(client).prefix(3), ["New Tab", "New Folder", "New Space"])
-    XCTAssertFalse(try disabled(home).contains("New Tab"))
+    XCTAssertFalse(try disabled(client).contains("New Tab"))
+    XCTAssertFalse(try disabled(client).contains("Move Left"), "the Space of another profile is a neighbour")
   }
 
   // MARK: Two windows
