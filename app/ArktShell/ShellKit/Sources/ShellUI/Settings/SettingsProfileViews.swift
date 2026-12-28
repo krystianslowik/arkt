@@ -285,8 +285,8 @@ final class SettingsProfileBlock: SettingsBlockView {
     /// Delete Profile..., with the reason beside it while it is off.
     case delete(ArchiveLinkButton, reason: String?)
     case note(String)
-    /// A new profile: the name's problem, then the two buttons.
-    case create(cancel: NSButton, create: NSButton)
+    /// A new profile: what it is for, then the name's problem beside the two buttons.
+    case create(note: String, cancel: NSButton, create: NSButton)
   }
 
   let monogram: SettingsProfileMonogram
@@ -316,7 +316,7 @@ final class SettingsProfileBlock: SettingsBlockView {
     footerText = switch footer {
     case .delete(_, let reason): reason.map { settingsLabel($0, size: 12) }
     case .note(let text): settingsLabel(text, size: 12)
-    case .create: nil
+    case .create(let note, _, _): settingsLabel(note, size: 12)
     }
     super.init(frame: .zero)
     wantsLayer = true
@@ -329,7 +329,7 @@ final class SettingsProfileBlock: SettingsBlockView {
     switch footer {
     case .delete(let button, _): addSubview(button)
     case .note: break
-    case .create(let cancel, let create): [cancel, create].forEach(addSubview)
+    case .create(_, let cancel, let create): [cancel, create].forEach(addSubview)
     }
     if let footerText { addSubview(footerText) }
     problem.isHidden = true
@@ -374,7 +374,8 @@ final class SettingsProfileBlock: SettingsBlockView {
     let arrow = chevron.intrinsicContentSize
     place(chevron, x: end - arrow.width, y: 0, width: arrow.width, height: arrow.height, in: Self.firstLine)
     var y = Self.firstLine
-    if case .create(let cancel, let create) = footer {
+    if case .create(_, let cancel, let create) = footer {
+      if let footerText { y += text(footerText, x: Self.textX, y: y, to: end, atLeast: 22) }
       let group = ButtonGroup(cancel: cancel, action: create), height = create.intrinsicContentSize.height
       let full = text(problem, x: Self.textX, y: y, to: end - group.rowWidth - Self.gap, atLeast: height)
       if apply { group.placeRow(in: NSRect(x: edge, y: y, width: end - edge, height: full), at: .trailing) }

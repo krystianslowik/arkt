@@ -222,6 +222,16 @@ final class OnboardingTests: XCTestCase {
     return controller
   }
 
+  private func makeWindowWithProfiles(height: CGFloat = 720, width: CGFloat = 1120) -> ShellWindowController {
+    let engine = InMemoryEngine()
+    engine.offersProfiles = true
+    let controller = ShellWindowController(engine: engine, sidebar: StubSidebar())
+    windows.append(controller)
+    controller.window?.setFrame(NSRect(x: 0, y: 0, width: width, height: height), display: false)
+    controller.rootView.layoutSubtreeIfNeeded()
+    return controller
+  }
+
   private func present(_ window: ShellWindowController, _ services: FakeOnboardingServices,
                        mode: OnboardingMode = .firstRun, resume: OnboardingFlow.Snapshot? = nil,
                        extensions: Bool = false, stage: (any OnboardingStage)? = nil) -> OnboardingController {
@@ -274,6 +284,74 @@ final class OnboardingTests: XCTestCase {
       for child in element.accessibilityChildren() ?? [] { strings += accessibilityStrings(child) }
     }
     return strings
+  }
+
+  // MARK: - Spaces and profiles
+
+  private func atProfilesStep(_ window: ShellWindowController,
+                              mode: OnboardingMode = .firstRun) -> OnboardingController {
+    let services = FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false)
+    let onboarding = present(window, services, mode: mode, stage: CoreAnimationOnboardingStage())
+    onboarding.performPrimary()                                                  // Welcome
+    onboarding.performPrimary()                                                  // Make it yours
+    onboarding.view.layoutSubtreeIfNeeded()
+    return onboarding
+  }
+
+  /// Both heights of section 4: the headline is one sentence a line, and nothing meets the footer.
+  func testTheProfilesStepFitsTheWindow() throws {
+    for (width, height) in [(1120.0, 720.0), (1000.0, 680.0), (1440.0, 900.0)] {
+      let window = makeWindowWithProfiles(height: height, width: width)
+      let onboarding = atProfilesStep(window)
+      XCTAssertEqual(onboarding.flow.step, .spaceProfiles)
+      let step = try stepView(onboarding)
+      step.layoutSubtreeIfNeeded()
+      let style = BrandType.Role.stepTitle.style(compact: step.compact)
+      XCTAssertEqual(step.title.textSize.height, ceil(2 * (style.lineHeight ?? 0)), "two lines at \(width)")
+      let picture = try XCTUnwrap(step.picture)
+      let button = try XCTUnwrap(step.primaryButton)
+      XCTAssertNil(step.secondaryButton)
+      XCTAssertGreaterThan(picture.frame.height, 180, "\(width) x \(height)")
+      XCTAssertLessThanOrEqual(picture.frame.maxY, step.title.frame.minY)
+      XCTAssertLessThanOrEqual(step.title.frame.maxY, step.ledeLabel.frame.minY)
+      XCTAssertLessThanOrEqual(step.ledeLabel.frame.maxY, button.frame.minY)
+      XCTAssertLessThanOrEqual(button.frame.maxY, onboarding.view.skipButton.frame.minY, "\(width) x \(height)")
+    }
+  }
+
+  /// VoiceOver hears the picture as one sentence, then the headline and the text; Tab goes Continue, Back, Skip setup.
+  func testTheProfilesStepReadsAndTabs() throws {
+    let onboarding = atProfilesStep(makeWindowWithProfiles())
+    let step = try stepView(onboarding)
+    let spoken = accessibilityStrings(step)
+    XCTAssertEqual(spoken.filter { $0 == OnboardingCopy.profilesPicture }.count, 1)
+    XCTAssertTrue(spoken.contains("Spaces hold tabs. Profiles hold accounts."))
+    XCTAssertFalse(spoken.contains("Weekend recipes"), "the drawing's words are not read")
+    let button = try XCTUnwrap(step.primaryButton)
+    XCTAssertEqual(step.keyViews, [button])
+    XCTAssertTrue(button.nextKeyView === onboarding.view.backButton)
+  }
+
+  func testTheProfilesStepKeepsOneSpaceOnBackAndIgnoresEscape() throws {
+    let window = makeWindowWithProfiles()
+    let onboarding = atProfilesStep(window)
+    let spaces = window.sidebar.spaceOrder.count
+    onboarding.performEscape()
+    XCTAssertEqual(onboarding.flow.step, .spaceProfiles)
+    onboarding.performBack()
+    XCTAssertEqual(onboarding.flow.step, .theme)
+    onboarding.performPrimary()
+    XCTAssertEqual(onboarding.flow.step, .spaceProfiles)
+    XCTAssertEqual(window.sidebar.spaceOrder.count, spaces)
+    onboarding.performPrimary()
+    XCTAssertEqual(onboarding.flow.step, .defaultBrowser)
+  }
+
+  func testWelcomeToArktShowsTheProfilesStep() {
+    let window = makeWindowWithProfiles()
+    let services = FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false)
+    let onboarding = present(window, services, mode: .reentry)
+    XCTAssertTrue(onboarding.flow.kinds.contains(.spaceProfiles))
   }
 
   // MARK: - The tour's keys (#1021)

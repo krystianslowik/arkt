@@ -7,9 +7,13 @@ import AppKit
 /// The pane shows what `SettingsProfiles` reports and rebuilds when that changes. Text being typed and the keyboard
 /// focus stay.
 extension SettingsWindowController {
-  static let profileSpacesNote = "Pick the profile each Space uses. Its name, icon and theme are in its header in the "
-    + "sidebar."
-  static let profilesNote = "Each profile keeps its own Favorites, history, cookies, passwords and extensions."
+  private static let headerNote = "Change a Space\u{2019}s name, icon and theme from its header in the sidebar."
+  static let oneProfileSpacesNote = "A Space is a set of tabs. Yours all use one profile. " + headerNote
+  static let profileSpacesNote = "Spaces with the same profile share sign-ins. " + headerNote
+  static let profilesNote = "A profile is who you are to websites: sign-ins, history, extensions and Favorites."
+  static let oneProfileNote = profilesNote + " One is enough, unless you have a second account."
+  static let newProfileNote = "For a second account, such as work mail. It starts empty: no sign-ins, extensions "
+    + "or Favorites."
   static let defaultProfileNote = "The default profile can\u{2019}t be deleted. New Spaces start with it."
   static let newProfileTitle = "New Profile"
   static let pickerWidth: CGFloat = 208
@@ -107,8 +111,7 @@ extension SettingsWindowController {
     var blocks: [SettingsBlockView] = []
     if !state.spaces.isEmpty {
       blocks.append(section("Spaces", state.spaces.map { spaceRow($0, state, picks: hasSeveral) },
-                            note: hasSeveral ? Self.profileSpacesNote
-                              : "Change a Space\u{2019}s name, icon and theme from its header in the sidebar."))
+                            note: hasSeveral ? Self.profileSpacesNote : Self.oneProfileSpacesNote))
     }
     if let rows = services.archiveRows {
       blocks.append(section("Archive", archiveRows(rows, showsTabs: !hasSeveral)))
@@ -117,7 +120,7 @@ extension SettingsWindowController {
       profile.id == state.expanded ? openProfile(profile, state, showsTime: hasSeveral) : closedProfile(profile, state)
     }
     blocks.append(section("Profiles", rows + [state.isNaming ? newProfileBlock(state) : newProfileRow()],
-                          note: Self.profilesNote))
+                          note: hasSeveral ? Self.profilesNote : Self.oneProfileNote))
     return blocks
   }
 
@@ -248,7 +251,8 @@ extension SettingsWindowController {
     create.disabledOpacity = Float(SettingsTokens.disabledControlAlpha)
     let monogram = SettingsProfileMonogram(name: field.original, color: Self.nextColor(state.profiles))
     let details = SettingsProfileBlock(monogram: monogram, name: field, close: nil, lines: [],
-                                       footer: .create(cancel: cancel, create: create))
+                                       footer: .create(note: Self.newProfileNote, cancel: cancel,
+                                                       create: create))
     details.setAccessibilityElement(true)
     details.setAccessibilityRole(.group)
     details.setAccessibilityLabel(Self.newProfileTitle)

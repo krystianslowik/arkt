@@ -127,7 +127,8 @@ public final class OnboardingController {
     self.services = services
     let conditions = OnboardingFlow.Conditions(
       arc: .checking, isDefaultBrowser: services.isDefaultBrowser(),
-      includesExtensions: options.includesExtensions, mode: options.mode)
+      includesExtensions: options.includesExtensions, mode: options.mode,
+      offersProfiles: window.engine.offersProfiles)
     let resumed = options.resume.map { OnboardingFlow(resuming: $0, conditions: conditions) }
     var options = options
     if let resumed, resumed.step != .welcome {
@@ -330,6 +331,11 @@ public final class OnboardingController {
                    lede: lede, ledeRole: .note, extra: .theme,
                    secondary: B(title: C.skip, identifier: AXID.Onboarding.skip),
                    primary: B(title: C.continueButton, identifier: AXID.Onboarding.continueButton))
+    case .spaceProfiles:
+      return .init(step: step, eyebrow: C.profilesEyebrow, title: C.profilesTitle, titleRole: .stepTitle,
+                   lede: C.profilesLede, extra: .profiles,
+                   primary: B(title: C.continueButton, identifier: AXID.Onboarding.continueButton),
+                   stageLabel: C.profilesPicture)
     case .defaultBrowser:
       let isPrompting = lock.isPromptingDefault
       return .init(step: step, eyebrow: nil, title: C.defaultTitle, titleRole: .stepTitle,
@@ -393,6 +399,7 @@ public final class OnboardingController {
       let preview = stepView.preview.map { stepView.convert($0.frame, to: view) } ?? rect
       return .theme(preview: preview, theme: theme?.resolvedTheme ?? SpaceThemeCatalog.defaultFamily.light,
                     origin: nil)
+    case .spaceProfiles: return .none
     case .defaultBrowser: return .defaultBrowser(mark: mark(150))
     case .extensions: return .extensions(mark: mark(104), rings: rect)
     case .tour(let tip): return .tour(tip: tip, stage: rect)

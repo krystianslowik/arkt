@@ -158,6 +158,13 @@ struct OnboardingCopyTests {
     #expect(C.cancel == "Cancel")
   }
 
+  @Test func theProfilesStepNamesSpacesAndProfilesWithoutSayingItTwice() {
+    #expect(C.profilesTitle == "Spaces hold tabs.\nProfiles hold accounts.")
+    #expect(C.profilesLede == "Several Spaces can share one profile. Most people need only one.")
+    #expect(C.profilesPicture.hasSuffix(".") && !C.profilesPicture.dropLast().contains("."), "one sentence")
+    #expect(C.allStaticStrings.contains(C.profilesPicture) && C.allStaticStrings.contains(C.profilesLede))
+  }
+
   /// Decision 9: no visible string or accessibility label names Arc.
   @Test @MainActor func noStringNamesArc() throws {
     let word = try Regex("\\bArc\\b")

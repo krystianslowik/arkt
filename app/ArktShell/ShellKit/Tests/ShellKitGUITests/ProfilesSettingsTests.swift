@@ -203,6 +203,24 @@ final class ProfilesSettingsTests: XCTestCase {
     XCTAssertFalse(f.texts.contains("Profiles"))
   }
 
+  func testTheNotesSayWhatAProfileIsAndWhereASpaceIsNamed() throws {
+    let header = "Change a Space\u{2019}s name, icon and theme from its header in the sidebar."
+    let one = try make(onlyDefault: true)
+    XCTAssertTrue(one.texts.contains("A Space is a set of tabs. Yours all use one profile. " + header))
+    XCTAssertTrue(one.texts.contains("A profile is who you are to websites: sign-ins, history, extensions and "
+      + "Favorites. One is enough, unless you have a second account."))
+    let several = try make()
+    XCTAssertTrue(several.texts.contains("Spaces with the same profile share sign-ins. " + header))
+    XCTAssertTrue(several.texts.contains(
+      "A profile is who you are to websites: sign-ins, history, extensions and Favorites."))
+    let note = "For a second account, such as work mail. It starts empty: no sign-ins, extensions or Favorites."
+    XCTAssertFalse(several.texts.contains(note))
+    try several.press("newProfile")
+    XCTAssertTrue(several.texts.contains(note))
+    let without = try make(offers: false)
+    XCTAssertFalse(without.texts.contains { $0.contains("profile share") || $0.contains("who you are") })
+  }
+
   func testOneProfileHasNoPickersAndKeepsTheArchiveRow() throws {
     let f = try make(onlyDefault: true)
     XCTAssertFalse(f.has("profileOf.\(f.home.uuidString)"))

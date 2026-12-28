@@ -259,8 +259,9 @@ final class WordRevealTitle: NSView {
     cached = nil
     rendered = false
     needsLayout = true
-    setAccessibilityLabel(text)
-    setAccessibilityValue(text)
+    let spoken = text.replacingOccurrences(of: "\n", with: " ")
+    setAccessibilityLabel(spoken)
+    setAccessibilityValue(spoken)
   }
 
   private var style: BrandType.Style { role.style(compact: compact) }
@@ -272,21 +273,27 @@ final class WordRevealTitle: NSView {
   /// Greedy lines of words, each line centred; positions are in the view's flipped coordinates.
   private var layoutResult: (size: NSSize, words: [(text: String, frame: CGRect)]) {
     if let cached { return cached }
-    let words = text.split(separator: " ").map(String.init)
+    let paragraphs = text.split(separator: "\n").map { $0.split(separator: " ").map(String.init) }
     let lineHeight = style.lineHeight ?? style.size
     let space = BrandTextRenderer.measure(attributed("a a"), maxWidth: 10_000).width
       - 2 * BrandTextRenderer.measure(attributed("a"), maxWidth: 10_000).width
     var lines: [[(String, CGFloat)]] = [[]]
     var lineWidth: CGFloat = 0
-    for word in words {
-      let width = BrandTextRenderer.measure(attributed(word), maxWidth: 10_000).width
-      let needed = lines[lines.count - 1].isEmpty ? width : lineWidth + space + width
-      if needed > maxWidth, !lines[lines.count - 1].isEmpty {
-        lines.append([(word, width)])
-        lineWidth = width
-      } else {
-        lines[lines.count - 1].append((word, width))
-        lineWidth = needed
+    for words in paragraphs {                          // a newline always starts a line
+      if !lines[lines.count - 1].isEmpty {
+        lines.append([])
+        lineWidth = 0
+      }
+      for word in words {
+        let width = BrandTextRenderer.measure(attributed(word), maxWidth: 10_000).width
+        let needed = lines[lines.count - 1].isEmpty ? width : lineWidth + space + width
+        if needed > maxWidth, !lines[lines.count - 1].isEmpty {
+          lines.append([(word, width)])
+          lineWidth = width
+        } else {
+          lines[lines.count - 1].append((word, width))
+          lineWidth = needed
+        }
       }
     }
     let widths = lines.map { line in line.map(\.1).reduce(0, +) + space * CGFloat(max(line.count - 1, 0)) }

@@ -184,6 +184,29 @@ public enum OnboardingCopy {
   public static let notNow = "Not now"
   public static let makeDefault = "Make default"
 
+  // MARK: Spaces and profiles, only when the engine offers profiles
+
+  public static let profilesEyebrow = "Spaces and profiles"
+  /// One sentence a line: the break is kept.
+  public static let profilesTitle = "Spaces hold tabs.\nProfiles hold accounts."
+  public static let profilesLede = "Several Spaces can share one profile. Most people need only one."
+  /// The picture for VoiceOver.
+  public static let profilesPicture =
+    "The Spaces Personal and Reading share one profile, Default, with the same accounts and Favorites, while the "
+    + "Space Work has a second profile, Work, only for a second account."
+  public static let profilesSharedTitle = "One profile: Default"
+  public static let profilesSharedNote = "Same accounts, same Favorites"
+  public static let profilesSecondTitle = "Second profile: Work"
+  public static let profilesSecondNote = "Only for a second account"
+  public static let profilesSpaceNames = ["Personal", "Reading", "Work"]
+  public static let profilesTabs = [
+    ["Weekend recipes", "Tram timetable", "Bread at home"],
+    ["Field guide to lichens", "Atlas of mosses", "Old town walks"],
+    ["Release checklist", "Design review", "Team calendar"],
+  ]
+  public static let profilesMailLabel = "Mail"
+  public static let profilesAddresses = ["sam@example.com", "sam@work.example"]
+
   // MARK: Extensions (6.5)
 
   public static let extensionsTitle = "Your extensions work here."
@@ -280,6 +303,9 @@ public enum OnboardingCopy {
      doneTitle, doneLede, doneLedeReentry, startBrowsing, backToBrowsing, skipTitle, skipMessage, skipConfirm,
      cancel, importStartedAnnouncement, importFinishedAnnouncement, finishedAnnouncement,
      finishedReentryAnnouncement, progress(2, of: 6), stepValue(2, of: 6)]
+      + [profilesEyebrow, profilesTitle, profilesLede, profilesPicture, profilesSharedTitle, profilesSharedNote,
+         profilesSecondTitle, profilesSecondNote, profilesMailLabel]
+      + profilesSpaceNames + profilesTabs.flatMap { $0 } + profilesAddresses
       + (1...OnboardingStep.tipCount).map(tipEyebrow)
       + tips(keys: TourKeys()).flatMap { [$0.title, $0.lede] + $0.keys + [$0.stageLabel].compactMap { $0 } }
       + SpaceThemeCatalog.families.map(\.title)
