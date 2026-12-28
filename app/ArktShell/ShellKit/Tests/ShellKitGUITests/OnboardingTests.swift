@@ -288,10 +288,16 @@ final class OnboardingTests: XCTestCase {
 
   // MARK: - Spaces and profiles
 
-  private func atProfilesStep(_ window: ShellWindowController,
-                              mode: OnboardingMode = .firstRun) -> OnboardingController {
+  /// `resized`: the size the user gave the window after the flow opened it.
+  private func atProfilesStep(_ window: ShellWindowController, mode: OnboardingMode = .firstRun,
+                              resized: NSSize? = nil) -> OnboardingController {
     let services = FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false)
     let onboarding = present(window, services, mode: mode, stage: CoreAnimationOnboardingStage())
+    if let resized {
+      window.window?.setFrame(NSRect(origin: .zero, size: resized), display: false)
+      window.rootView.layoutSubtreeIfNeeded()
+      onboarding.view.layoutSubtreeIfNeeded()
+    }
     onboarding.performPrimary()                                                  // Welcome
     onboarding.performPrimary()                                                  // Make it yours
     onboarding.view.layoutSubtreeIfNeeded()
@@ -300,9 +306,10 @@ final class OnboardingTests: XCTestCase {
 
   /// Both heights of section 4: the headline is one sentence a line, and nothing meets the footer.
   func testTheProfilesStepFitsTheWindow() throws {
-    for (width, height) in [(1120.0, 720.0), (1000.0, 680.0), (1440.0, 900.0)] {
+    for (width, height) in [(1120.0, 720.0), (1000.0, 680.0), (1000.0, 620.0), (1440.0, 900.0)] {
       let window = makeWindowWithProfiles(height: height, width: width)
-      let onboarding = atProfilesStep(window)
+      let onboarding = atProfilesStep(window, resized: NSSize(width: width, height: height))
+      XCTAssertEqual(onboarding.view.bounds.height, height, accuracy: 1)
       XCTAssertEqual(onboarding.flow.step, .spaceProfiles)
       let step = try stepView(onboarding)
       step.layoutSubtreeIfNeeded()
@@ -330,6 +337,7 @@ final class OnboardingTests: XCTestCase {
     XCTAssertEqual(spoken.filter { $0 == OnboardingCopy.profilesPicture }.count, 1)
     XCTAssertTrue(spoken.contains("Spaces hold tabs. Profiles hold accounts."))
     XCTAssertFalse(spoken.contains("Weekend recipes"), "the drawing's words are not read")
+    XCTAssertTrue(step.voiceOverStart === step.stageElement, "moving forward from there meets the headline")
     let button = try XCTUnwrap(step.primaryButton)
     XCTAssertEqual(step.keyViews, [button])
     XCTAssertTrue(button.nextKeyView === onboarding.view.backButton)
@@ -386,6 +394,22 @@ final class OnboardingTests: XCTestCase {
     let services = FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false)
     let onboarding = present(window, services, mode: .reentry)
     XCTAssertTrue(onboarding.flow.kinds.contains(.spaceProfiles))
+  }
+
+  /// Help > Welcome to Arkt over a window at its smallest: it grows as on the first run, so every step's buttons show.
+  func testWelcomeToArktGrowsASmallWindow() throws {
+    let window = makeWindowWithProfiles(height: 420, width: 640)
+    let onboarding = atProfilesStep(window, mode: .reentry)
+    let frame = try XCTUnwrap(window.window?.frame)
+    let visible = try XCTUnwrap((window.window?.screen ?? NSScreen.main)?.visibleFrame)
+    XCTAssertGreaterThanOrEqual(frame.width, min(ShellWindowController.onboardingMinimumSize.width, visible.width))
+    XCTAssertGreaterThanOrEqual(frame.height, min(ShellWindowController.onboardingMinimumSize.height, visible.height))
+    let step = try stepView(onboarding)
+    step.layoutSubtreeIfNeeded()
+    let button = try XCTUnwrap(step.primaryButton)
+    XCTAssertLessThanOrEqual(button.frame.maxY, onboarding.view.skipButton.frame.minY)
+    XCTAssertTrue(onboarding.view.bounds.contains(onboarding.view.backButton.frame))
+    XCTAssertTrue(onboarding.view.bounds.contains(onboarding.view.skipButton.frame))
   }
 
   // MARK: - The tour's keys (#1021)

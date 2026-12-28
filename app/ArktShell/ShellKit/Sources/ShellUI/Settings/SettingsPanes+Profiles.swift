@@ -11,6 +11,7 @@ extension SettingsWindowController {
   /// The pane of an engine without profiles: one set of sign-ins.
   static let sharedSpacesNote = "A Space is a set of tabs. All your Spaces share your sign-ins. " + headerNote
   static let oneProfileSpacesNote = "A Space is a set of tabs. Yours all use one profile. " + headerNote
+  static let onlySpaceNote = "A Space is a set of tabs. Yours uses one profile. " + headerNote
   static let profileSpacesNote = "Spaces with the same profile share sign-ins. " + headerNote
   static let profilesNote = "A profile is who you are to websites: sign-ins, history, extensions and Favorites."
   static let oneProfileNote = profilesNote + " One is enough, unless you have a second account."
@@ -113,7 +114,8 @@ extension SettingsWindowController {
     var blocks: [SettingsBlockView] = []
     if !state.spaces.isEmpty {
       blocks.append(section("Spaces", state.spaces.map { spaceRow($0, state, picks: hasSeveral) },
-                            note: hasSeveral ? Self.profileSpacesNote : Self.oneProfileSpacesNote))
+                            note: hasSeveral ? Self.profileSpacesNote
+                              : state.spaces.count == 1 ? Self.onlySpaceNote : Self.oneProfileSpacesNote))
     }
     if let rows = services.archiveRows {
       blocks.append(section("Archive", archiveRows(rows, showsTabs: !hasSeveral)))

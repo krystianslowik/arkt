@@ -201,6 +201,7 @@ the earlier sentences.
 | Note under Spaces, engine without profiles | A Space is a set of tabs. All your Spaces share your sign-ins. Change a Space's name, icon and theme from its header in the sidebar. |
 | Note under Spaces | Spaces with the same profile share sign-ins. Change a Space's name, icon and theme from its header in the sidebar. |
 | Same, one profile | A Space is a set of tabs. Yours all use one profile. Change a Space's name, icon and theme from its header in the sidebar. |
+| Same, one profile and one Space | A Space is a set of tabs. Yours uses one profile. Change a Space's name, icon and theme from its header in the sidebar. |
 | Note under Profiles | A profile is who you are to websites: sign-ins, history, extensions and Favorites. |
 | Same, one profile | The same, then: One is enough, unless you have a second account. |
 | Under the name of a new profile | For a second account, such as work mail. It starts empty: no sign-ins, extensions or Favorites. |

@@ -14,7 +14,7 @@ extension ShellWindowController {
   public func presentOnboarding(services: any OnboardingServices, options: OnboardingController.Options,
                                 stage: (any OnboardingStage)? = nil) -> OnboardingController {
     if let onboarding { return onboarding }
-    if options.mode == .firstRun { fitWindowForOnboarding() }
+    fitWindowForOnboarding()                         // Help > Welcome to Arkt too: a small window cannot hold a step
     // The particle field when Metal runs it; the no-particle stage of section 7.4 otherwise.
     let stage = stage ?? MetalOnboardingStage.make() ?? CoreAnimationOnboardingStage()
     let controller = OnboardingController(window: self, services: services, options: options, stage: stage)
@@ -25,9 +25,9 @@ extension ShellWindowController {
   }
 
   /// Grows the window to at least `onboardingMinimumSize`, never past the screen's visible frame, keeping it centred
-  /// where it was.
+  /// where it was. A full-screen window has its size.
   func fitWindowForOnboarding() {
-    guard let window else { return }
+    guard let window, !window.styleMask.contains(.fullScreen) else { return }
     let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
     var frame = window.frame
     let width = min(max(frame.width, Self.onboardingMinimumSize.width), visible.width)

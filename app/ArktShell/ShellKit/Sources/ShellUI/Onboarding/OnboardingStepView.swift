@@ -27,6 +27,8 @@ final class OnboardingStepView: NSView {
     var lede: String?
     var ledeRole: BrandType.Role = .lede
     var ledeEmphasis: [String] = []
+    /// The lede runs the width of the column, not its 40 characters.
+    var ledeOnOneLine = false
     var ledeIdentifier = AXID.Onboarding.lede
     var extra: Extra = .none
     var secondary: Button?
@@ -160,6 +162,9 @@ final class OnboardingStepView: NSView {
     return order
   }
 
+  /// Where VoiceOver starts: the title, or on the profiles step the picture, which is read before it.
+  var voiceOverStart: NSView { content.step == .spaceProfiles ? stageElement : title }
+
   /// Controls in Tab order.
   var keyViews: [NSView] {
     var views: [NSView] = []
@@ -239,7 +244,7 @@ final class OnboardingStepView: NSView {
         y = place(nameField, y: y, size: NSSize(width: 640, height: nameField.lineHeight + 14))
       }
       y += 12
-      if content.lede != OnboardingCopy.themeLedeImported { ledeLabel.maxWidth = columnWidth }          // one line
+      if content.ledeOnOneLine { ledeLabel.maxWidth = columnWidth }
       y = place(ledeLabel, y: y, size: ledeLabel.textSize)
       y += 20
       if let swatches, let segment {

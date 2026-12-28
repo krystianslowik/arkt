@@ -265,7 +265,7 @@ public final class OnboardingController {
     saveProgress()
     view.window?.makeFirstResponder(view)
     NSAccessibility.post(element: view, notification: .layoutChanged,
-                         userInfo: [.uiElements: [stepView.title]])
+                         userInfo: [.uiElements: [stepView.voiceOverStart]])
     DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { ShellSignposts.signposter.endInterval("onboarding.step", signpost) }
   }
 
@@ -329,7 +329,7 @@ public final class OnboardingController {
       let fresh = flow.conditions.offersProfiles ? C.themeLedeProfiles : C.themeLedeFresh
       let lede = importedSpace != nil ? C.themeLedeImported : fresh
       return .init(step: step, eyebrow: C.themeEyebrow, title: theme?.resolvedName ?? "", titleRole: .nameField,
-                   lede: lede, ledeRole: .note, extra: .theme,
+                   lede: lede, ledeRole: .note, ledeOnOneLine: importedSpace == nil, extra: .theme,
                    secondary: B(title: C.skip, identifier: AXID.Onboarding.skip),
                    primary: B(title: C.continueButton, identifier: AXID.Onboarding.continueButton))
     case .spaceProfiles:

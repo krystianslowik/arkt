@@ -45,12 +45,12 @@ final class ProfilesSettingsTests: XCTestCase {
     private(set) var showsSheets: @MainActor () -> Void = {}
     private let suite = "dev.arkt.tests.profiles.\(UUID().uuidString)"
 
-    init(offers: Bool = true, onlyDefault: Bool = false) throws {
+    init(offers: Bool = true, onlyDefault: Bool = false, oneSpace: Bool = false) throws {
       var sidebar = SidebarModel.Sidebar()
       work = onlyDefault ? "" : try sidebar.addProfile(name: "Work")
       old = onlyDefault ? "" : try sidebar.addProfile(name: "Old")
       home = sidebar.addSpace(title: "Home")
-      office = sidebar.addSpace(title: "Office", profile: onlyDefault ? "default" : work)
+      office = oneSpace ? home : sidebar.addSpace(title: "Office", profile: onlyDefault ? "default" : work)
       try sidebar.addTab(url: EngineWorld.url("h"), title: "H", in: .today(home))
       try sidebar.addTab(url: EngineWorld.url("w"), title: "W", in: .today(office))
       source = ModelSidebarSource(sidebar: sidebar, now: { EngineWorld.now })
@@ -153,8 +153,8 @@ final class ProfilesSettingsTests: XCTestCase {
     var focused: String? { (settings.window?.firstResponder as? NSView)?.accessibilityIdentifier() }
   }
 
-  private func make(offers: Bool = true, onlyDefault: Bool = false) throws -> Fixture {
-    let fixture = try Fixture(offers: offers, onlyDefault: onlyDefault)
+  private func make(offers: Bool = true, onlyDefault: Bool = false, oneSpace: Bool = false) throws -> Fixture {
+    let fixture = try Fixture(offers: offers, onlyDefault: onlyDefault, oneSpace: oneSpace)
     fixtures.append(fixture)
     return fixture
   }
@@ -209,6 +209,8 @@ final class ProfilesSettingsTests: XCTestCase {
     XCTAssertTrue(one.texts.contains("A Space is a set of tabs. Yours all use one profile. " + header))
     XCTAssertTrue(one.texts.contains("A profile is who you are to websites: sign-ins, history, extensions and "
       + "Favorites. One is enough, unless you have a second account."))
+    let single = try make(onlyDefault: true, oneSpace: true)
+    XCTAssertTrue(single.texts.contains("A Space is a set of tabs. Yours uses one profile. " + header))
     let several = try make()
     XCTAssertTrue(several.texts.contains("Spaces with the same profile share sign-ins. " + header))
     XCTAssertTrue(several.texts.contains(

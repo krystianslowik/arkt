@@ -186,7 +186,7 @@ All sizes in points. Reference window 1120 x 720 pt.
 
 | Element | Spec |
 |---|---|
-| Window | At least 1000 x 680 pt, clamped to the visible frame. Full-size content, transparent title bar, traffic lights over the brand surface at their standard place |
+| Window | At least 1000 x 680 pt, clamped to the visible frame, on the first run and from Help > Welcome to Arkt (a full-screen window keeps its size). Full-size content, transparent title bar, traffic lights over the brand surface at their standard place |
 | Surface | `surfaceBrand` from edge to edge (porcelain, graphite in dark). No card, no sidebar during setup |
 | Column | Centred, text centred. Top padding 58 (Welcome 84) |
 | Eyebrow | First line when the step has one (Import, Make it yours, tour) |
