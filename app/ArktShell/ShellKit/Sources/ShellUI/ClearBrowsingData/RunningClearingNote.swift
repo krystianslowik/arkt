@@ -3,7 +3,7 @@ import Foundation
 
 /// The clearing that runs in each profile, noted in the user defaults until the engine has finished (#637). Quitting
 /// does not wait for a clearing, so a note found at launch says that one was cut off: the engine may have removed what
-/// other records of the app still name. Only the profile's id, the kinds and the start date, nothing of what is cleared.
+/// other records of the app still name. Only the profile's id, the kinds and the start date, nothing of what goes.
 @MainActor
 public final class RunningClearingNote {
   public static let defaultsKey = "runningBrowsingDataClearing"
