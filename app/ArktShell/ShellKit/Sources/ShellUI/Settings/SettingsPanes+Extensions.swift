@@ -221,7 +221,7 @@ extension SettingsWindowController {
     if let reason = state.reasonForNoPage { store.toolTip = reason }
     guard hasList else {
       let empty = SettingsEmptyStateBlock(symbol: "puzzlepiece.extension", title: Self.extensionsEmptyTitle,
-                                          detail: Self.extensionsEmptyDetail, action: store)
+                                          detail: state.reasonForNoPage ?? Self.extensionsEmptyDetail, action: store)
       empty.setAccessibilityIdentifier(AXID.Settings.control("extensions", "empty"))
       return picker + ([[empty], more] as [[SettingsBlockView]]).filter { !$0.isEmpty }
         .map { SettingsSectionView(title: nil, body: SettingsGroupView($0)) }

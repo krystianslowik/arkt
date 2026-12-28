@@ -185,6 +185,8 @@ final class SettingsDataProfileTests: XCTestCase {
     let controller = make()
     controller.show(pane: .extensions, profile: work)
     XCTAssertTrue(controller.visibleTexts().contains("No Space uses the Work profile yet."))
+    engine.inProfile(work) { engine.setInstalledExtensions([]) }
+    XCTAssertTrue(controller.visibleTexts().contains("No Space uses the Work profile yet."), "also in the empty state")
   }
 
   // MARK: Not open, deleted
