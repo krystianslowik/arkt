@@ -311,6 +311,28 @@ struct ArchiverTests {
     #expect(world.sidebar == before)
   }
 
+  /// #610: a Little Arkt page goes to a Space of its profile, the fallback when that is one.
+  @Test func aLittleArktPageGoesToASpaceOfItsProfile() throws {
+    var sidebar = Sidebar()
+    let work = try sidebar.addProfile(name: "Work"), old = try sidebar.addProfile(name: "Old")
+    let trips = sidebar.addSpace(title: "Trips", profile: work), home = sidebar.addSpace(title: "Home")
+    let office = sidebar.addSpace(title: "Office", profile: work)
+    func space(_ profile: ProfileID?, fallback: SpaceID) -> Location {
+      let item = ArchivedItem(reason: .manual, archivedAt: Self.now, source: .littleArc, profile: profile,
+                              snapshot: Self.tab("l"))
+      return Archiver.destination(of: item, in: sidebar, fallbackSpace: fallback).location
+    }
+    #expect(space(work, fallback: home) == .today(trips))
+    #expect(space(work, fallback: office) == .today(office))
+    #expect(space(Profile.defaultID, fallback: office) == .today(home))
+    #expect(space(nil, fallback: office) == .today(office), "an entry without a profile, as ever")
+    #expect(space(old, fallback: office) == .today(office), "no Space has it")
+    try sidebar.removeProfile(old)
+    #expect(space(old, fallback: office) == .today(home), "a deleted one is Default's now")
+    sidebar.removeSpace(home)
+    #expect(space(old, fallback: office) == .today(office), "and no Space has Default")
+  }
+
   /// An invalid subtree (a folder inside a split) fails partway through; nothing of it may remain.
   @Test func failedRestoreLeavesTheSidebarUnchanged() throws {
     var world = try Self.makeWorld()

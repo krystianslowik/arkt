@@ -28,6 +28,37 @@ struct ArchiveStoreTests {
     #expect(try await store.items(limit: 1).items == [new])
   }
 
+  /// #610: in the format every build reads. A build that does not know the profile finds the page as before.
+  @Test func theProfileOfALittleArktPageIsKeptInTheSameFormat() async throws {
+    let database = try ArktDatabase.inMemory()
+    let store = ArchiveStore(database: database)
+    var item = Self.tab("Little", url: "https://example.com/l", source: .littleArc, at: 1)
+    item.profile = "work"
+    #expect(try await store.add([item], onConflict: .replace) == 1)
+    #expect(try await store.items().items == [item])
+    let row = try #require(try await database.writer.read { db in
+      try Row.fetchOne(db, sql: "SELECT format_version, snapshot FROM archived_item").map {
+        (version: $0["format_version"] as Int?, body: $0["snapshot"] as Data?)
+      }
+    })
+    #expect(row.version == 1)
+    #expect(try SidebarStorageFormat.makeDecoder().decode(NodeSnapshot.self, from: try #require(row.body))
+            == item.snapshot)
+  }
+
+  /// A row from before, and one whose profile cannot be read: Default's page, and never a lost one.
+  @Test(arguments: ["", ",\"littleArktProfile\":7"])
+  func aLittleArktRowWithoutAProfileIsRead(_ added: String) async throws {
+    let database = try ArktDatabase.inMemory()
+    let store = ArchiveStore(database: database)
+    let item = Self.tab("Little", url: "https://example.com/l", source: .littleArc, at: 1)
+    _ = try await store.add([item], onConflict: .replace)
+    let plain = String(decoding: try SidebarStorageFormat.makeEncoder().encode(item.snapshot), as: UTF8.self)
+    let body = Data((String(plain.dropLast()) + added + "}").utf8)
+    try await database.writer.write { try $0.execute(sql: "UPDATE archived_item SET snapshot = ?", arguments: [body]) }
+    #expect(try await store.items().items == [item])
+  }
+
   /// #612: neither in the snapshot, nor in the address and search columns, also for a tab inside a folder.
   @Test func aUserNameAndPasswordInAnAddressAreNotWritten() async throws {
     let database = try ArktDatabase.inMemory()
