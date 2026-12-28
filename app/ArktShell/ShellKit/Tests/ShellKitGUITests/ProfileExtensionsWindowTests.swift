@@ -219,7 +219,7 @@ final class ProfileExtensionsWindowTests: XCTestCase {
     XCTAssertTrue(moved.set.openedProfiles.contains(moved.work))
   }
 
-  func testAProfileIsFollowedWhenTheWindowThatAskedIsGone() async throws {
+  func testAProfileIsFollowedAfterTheWindowThatAskedCloses() async throws {
     let f = try make(opensWork: false)
     f.engine.heldProfiles = [f.work]
     weak var asked: ShellWindowController?

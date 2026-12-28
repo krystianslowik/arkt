@@ -168,6 +168,9 @@ Proposed; nothing of it shows with one profile, or while the engine offers only 
   profile, else to the first one that has. A page of a deleted profile, and one from before profiles, is Default's;
   without a Space of its profile it goes to the current one.
 - **A window the engine asks for** in a profile that is not open does not open, instead of opening in Default.
+  The window used last says "The Work profile didn't open", once for several at once and never in a private window.
+- **An extension's own pages.** Options and the Web Store's report page open in a Space of the profile, which comes to
+  the front first. While no Space has the profile, both are off and say so.
 - The Web Store and the page to review permissions open in a Space of the chosen profile. Without such a Space the
   button is off, and its row says why.
 - **The sidebar's extensions menu and the command bar** show those of the Space in front.

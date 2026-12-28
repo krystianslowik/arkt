@@ -105,8 +105,8 @@ public final class ProfilesModel: SettingsProfiles {
 
   /// The engine first: when it fails, the profile and its data are as before. Only Reopen Closed Tab has let go of the
   /// pages it kept for it by then, so those tabs come back without their back and forward lists: such a page keeps a
-  /// window of the profile open, and the engine deletes none that has one. After it the profile is empty, so a quit in between loses
-  /// nothing more. False at once while a change waits for the profile to open.
+  /// window of the profile open, and the engine deletes none that has one. After it the profile is empty, so a quit in
+  /// between loses nothing more. False at once while a change waits for the profile to open.
   public func delete(_ id: String) -> Task<Bool, Never> {
     guard (try? source.sidebar.checkRemovable(id)) != nil, windows.beginDeleting(id) else { return Task { false } }
     return Task { [self] in
