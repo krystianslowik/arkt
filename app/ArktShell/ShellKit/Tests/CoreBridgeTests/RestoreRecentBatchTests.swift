@@ -199,15 +199,18 @@ struct RestoreRecentBatchTests {
     }
   }
 
-  @Test func theRowsOfADeletedProfileAreDefaults() throws {
+  /// Undo never crosses into another profile, not even Default; the Archive's own button takes Default then.
+  @Test func theRowsOfADeletedProfileComeBackOnlyFromTheArchive() throws {
     let world = try World()
     let profile = try world.source.mutate { try $0.addProfile(name: "Client") }
     let old = world.source.mutate { $0.addSpace(title: "Old", profile: profile) }
     let other = try world.source.mutate { try $0.addProfile(name: "Other") }
     let front = world.source.mutate { $0.addSpace(title: "Front", profile: other) }
     let tab = try world.source.addTab(url: World.url, title: "C", in: .today(old), at: nil)
-    world.coordinator.removeSpace(old)
+    world.coordinator.keepsProfilesApart = { true }
+    let entry = try #require(world.coordinator.removeSpace(old).first)
     try world.coordinator.removeProfile(profile)
-    #expect(world.coordinator.restoreRecent([ReturningRow(node: tab)], fallbackSpace: front)[tab]?.space == world.space)
+    #expect(world.coordinator.restoreRecent([ReturningRow(node: tab)], fallbackSpace: front).isEmpty)
+    #expect(try world.coordinator.restore(entry, fallbackSpace: front)?.space == world.space)
   }
 }
