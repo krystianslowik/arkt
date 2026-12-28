@@ -3,15 +3,15 @@ import EngineAPI
 
 /// Clears one profile's browsing data (#637). The app keeps it (`BrowsingDataClearers`), outside the sheet and the
 /// Settings window, so both can close while the engine works; what it is doing and how it ended is read here. One
-/// clearing at a time; another one asked for meanwhile follows it. Quitting does not wait for it: the next launch starts
-/// at `idle`, and `BrowsingDataClearers.finishCutOff` tidies up after it.
+/// clearing at a time; another one asked for meanwhile follows it. Quitting waits for neither: the next launch starts
+/// at `idle`, `BrowsingDataClearers.finishCutOff` tidies up after the one that ran, and one that waited never runs.
 @MainActor
 public final class BrowsingDataClearer {
   enum Status: Equatable {
     case idle
     case clearing
     case cleared(at: Date)
-    /// These could not be removed, by this clearing or by one it followed at once. Until the next try.
+    /// These could not be removed, by this clearing or by one it followed at once, and still stand. Until the next try.
     case failed(Set<ClearableData>)
   }
 
@@ -45,8 +45,9 @@ public final class BrowsingDataClearer {
   private var waiting: [@MainActor (Outcome) -> Void] = []
   /// Asked for while another one runs, in order: each removes what its own sheet said.
   private var queued: [(request: Request, then: @MainActor (Outcome) -> Void)] = []
-  /// What the clearings that ran since the last pause could not remove.
-  private var unresolved: Set<ClearableData> = []
+  /// What the clearings that ran since the last pause could not remove, each with its start date (all time: the
+  /// distant past). A later one that removes the kind from there on, or from earlier, takes it out.
+  private var unresolved: [ClearableData: Date] = [:]
   private var observers: [ObjectIdentifier: @MainActor () -> Void] = [:]
 
   /// Nil while the engine cannot clear: every way in is hidden then.
@@ -79,7 +80,7 @@ public final class BrowsingDataClearer {
   /// Starts a clearing, or has it follow those that run or wait, also when its sheet closes; `then` gets how it ended.
   func clear(_ request: Request, then: @escaping @MainActor (Outcome) -> Void) {
     guard !isClearing else { return queued.append((request, then)) }
-    unresolved = []
+    unresolved = [:]
     run(request, then)
   }
 
@@ -94,9 +95,11 @@ public final class BrowsingDataClearer {
       let waiting = waiting
       self.waiting = []
       running = nil
-      unresolved.formUnion(failed)
-      status = unresolved.isEmpty ? .cleared(at: now()) : .failed(unresolved)
       let removed = kinds.subtracting(failed)
+      let start = request.since ?? .distantPast
+      for kind in failed { unresolved[kind] = min(start, unresolved[kind] ?? start) }
+      unresolved = unresolved.filter { !removed.contains($0.key) || $0.value < start }
+      status = unresolved.isEmpty ? .cleared(at: now()) : .failed(Set(unresolved.keys))
       if !removed.isEmpty { onCleared?(removed, request.since) }
       note[profile] = nil                     // after `onCleared`: until then the app's own records still stand
       waiting.forEach { $0(Outcome(removed: removed, failed: failed)) }
