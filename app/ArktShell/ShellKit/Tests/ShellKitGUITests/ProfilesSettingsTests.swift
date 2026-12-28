@@ -218,6 +218,7 @@ final class ProfilesSettingsTests: XCTestCase {
     try several.press("newProfile")
     XCTAssertTrue(several.texts.contains(note))
     let without = try make(offers: false)
+    XCTAssertTrue(without.texts.contains("A Space is a set of tabs. All your Spaces share your sign-ins. " + header))
     XCTAssertFalse(without.texts.contains { $0.contains("profile share") || $0.contains("who you are") })
   }
 

@@ -161,6 +161,9 @@ struct OnboardingCopyTests {
   @Test func theProfilesStepNamesSpacesAndProfilesWithoutSayingItTwice() {
     #expect(C.profilesTitle == "Spaces hold tabs.\nProfiles hold accounts.")
     #expect(C.profilesLede == "Several Spaces can share one profile. Most people need only one.")
+    #expect(C.themeLedeFresh == "A Space is a set of tabs. You can make more, for other topics.")
+    #expect(!C.themeLedeProfiles.contains("set of tabs"), "the next step's headline says it")
+    #expect(C.themeLedeImported == "It keeps the look it came with. Pick another if you like.")
     #expect(C.profilesPicture.hasSuffix(".") && !C.profilesPicture.dropLast().contains("."), "one sentence")
     #expect(C.allStaticStrings.contains(C.profilesPicture) && C.allStaticStrings.contains(C.profilesLede))
   }

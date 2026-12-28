@@ -333,7 +333,7 @@ public final class OnboardingController {
                    secondary: B(title: C.skip, identifier: AXID.Onboarding.skip),
                    primary: B(title: C.continueButton, identifier: AXID.Onboarding.continueButton))
     case .spaceProfiles:
-      return .init(step: step, eyebrow: C.profilesEyebrow, title: C.profilesTitle, titleRole: .stepTitle,
+      return .init(step: step, eyebrow: C.profilesEyebrow, title: C.profilesTitle, titleRole: .pairTitle,
                    lede: C.profilesLede, extra: .profiles,
                    primary: B(title: C.continueButton, identifier: AXID.Onboarding.continueButton),
                    stageLabel: C.profilesPicture)

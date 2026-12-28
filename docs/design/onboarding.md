@@ -286,7 +286,7 @@ other UI string name no browser: the existing "Import from Arc" menu item is ren
 | Eyebrow | Your first Space |
 | Shape | A true-colour preview of the Space (340 x 196, radius 14): the theme gradient, the sidebar with three Favorites, the Space title and rows, a page. Around it, the field outlines the preview and rises in the margins in the theme's colours (formation `theme`). The window takes a faint wash of the gradient (22 % light, 16 % dark, 12 % with Reduce Transparency) |
 | Name | The headline is the Space name: a text field at display size, placeholder "Space 1" (import path: the imported Space's name), 40 characters at most. A line under it, as wide as the name, takes the text color and widens by 60 when focused. Typing updates the preview's title live |
-| Lede | Fresh: "Pick a look. You can change it later." Import: "It keeps the look it came with. Pick another if you like." |
+| Lede | Fresh: "A Space is a set of tabs. You can make more, for other topics." (with profiles, section 6.3b) Import: "It keeps the look it came with. Pick another if you like." |
 | Theme | Six round swatches, 40 pt, 12 apart (Dune, Mist, Paper, Sage, Blossom, Indigo); on the import path a seventh, "Imported" (the imported Space's own gradient), comes first with a small badge. Selected: a 2 pt `focusRing` ring 5 pt outside. Radio group, arrow keys move the selection. The theme's name sits under the row |
 | Appearance | Segmented pill "Light" / "Dark" beside the swatches: track `brandControlFill`, thumb `surfaceBrand` with a hairline. Starts at the system appearance. Disabled (40 %) while "Imported" is selected |
 | Buttons | Skip, **Continue** |
@@ -299,9 +299,10 @@ confirmed Skip setup also drops it. The Space is created (fresh) or updated (imp
 
 ### 6.3b Spaces and profiles
 
-When the engine offers profiles, Make it yours without an import says "A Space is a set of tabs. You can make more,
-for other topics." on one line in place of its own lede, and the Profile submenu of a Space's menu has the heading
-"Websites see you as".
+Make it yours without an import says "A Space is a set of tabs. You can make more, for other topics." on one line.
+When the engine offers profiles it says "Keep one for each topic. You can add more later." there, as this step's
+headline says what a Space holds, and the Profile submenu of a Space's menu has the heading "Websites see you as".
+After an import the lede is as before.
 
 The step itself is shown only when the engine offers profiles, right after Make it yours, in Help > Welcome to Arkt too.
 
@@ -311,7 +312,7 @@ The step itself is shown only when the engine offers profiles, right after Make 
 |---|---|
 | Eyebrow | Spaces and profiles |
 | Picture | Three Space sidebars with example names, a bracket under Personal and Reading ("One profile: Default", "Same accounts, same Favorites") and one under Work ("Second profile: Work", "Only for a second account"). 760 x 332, scaled down as a whole when the window is short. A still drawing, above the title |
-| Title | Spaces hold tabs. / Profiles hold accounts. (two lines, one sentence each, no halo) |
+| Title | Spaces hold tabs. / Profiles hold accounts. (two lines, one sentence each, no halo; 56 / 50 compact, line height 1.08) |
 | Lede | Several Spaces can share one profile. Most people need only one. |
 | Buttons | **Continue** only; Escape does nothing |
 | Field | No shape: the background field only |

@@ -7,7 +7,9 @@ import AppKit
 /// The pane shows what `SettingsProfiles` reports and rebuilds when that changes. Text being typed and the keyboard
 /// focus stay.
 extension SettingsWindowController {
-  private static let headerNote = "Change a Space\u{2019}s name, icon and theme from its header in the sidebar."
+  static let headerNote = "Change a Space\u{2019}s name, icon and theme from its header in the sidebar."
+  /// The pane of an engine without profiles: one set of sign-ins.
+  static let sharedSpacesNote = "A Space is a set of tabs. All your Spaces share your sign-ins. " + headerNote
   static let oneProfileSpacesNote = "A Space is a set of tabs. Yours all use one profile. " + headerNote
   static let profileSpacesNote = "Spaces with the same profile share sign-ins. " + headerNote
   static let profilesNote = "A profile is who you are to websites: sign-ins, history, extensions and Favorites."

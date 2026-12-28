@@ -237,8 +237,7 @@ extension SettingsWindowController {
     }
     var blocks: [SettingsBlockView] = []
     if !spaceRows.isEmpty {
-      blocks.append(section("Spaces", spaceRows,
-                            note: "Change a Space\u{2019}s name, icon and theme from its header in the sidebar."))
+      blocks.append(section("Spaces", spaceRows, note: Self.sharedSpacesNote))
     }
     if let rows = services.archiveRows { blocks.append(section("Archive", archiveRows(rows))) }
     return blocks

@@ -69,7 +69,7 @@ public enum BrandType {
 
   /// The type table of section 3, with the compact sizes of section 4 (windows below 700 pt tall).
   public enum Role: Sendable, CaseIterable {
-    case welcomeTitle, stepTitle, importTitle, nameField, countLarge, countRow
+    case welcomeTitle, stepTitle, pairTitle, importTitle, nameField, countLarge, countRow
     case lede, welcomeLede, note, eyebrow, spaceEyebrow, countLabel, countLabelLarge
     case button, quiet, progress, option, themeName, previewName, keyCap
     /// The browser data import's Hero entry (#514): headline, row name, detail, count, status, note and progress line.
@@ -88,6 +88,8 @@ public enum BrandType {
       switch self {
       case .welcomeTitle: return display(80, 72)
       case .stepTitle: return display(64, 56)
+      // Two sentences, one a line: a descender over an ascender needs more than the display leading.
+      case .pairTitle: return display(56, 50, leading: 1.08)
       case .importTitle: return display(54, 54)
       case .nameField: return display(64, 56, leading: 1.02)
       case .countLarge:

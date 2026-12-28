@@ -178,7 +178,11 @@ final class OnboardingStepView: NSView {
 
   private var isWelcome: Bool { content.step == .welcome }
   private var isDone: Bool { content.step == .done }
-  private var topPadding: CGFloat { compact ? (isWelcome ? 70 : 46) : (isWelcome ? 84 : 58) }
+  /// The profiles step starts higher: its headline gets the air under the picture.
+  private var topPadding: CGFloat {
+    if content.step == .spaceProfiles { return compact ? 30 : 36 }
+    return compact ? (isWelcome ? 70 : 46) : (isWelcome ? 84 : 58)
+  }
   private var columnWidth: CGFloat { min(bounds.width - 64, 900) }
 
   /// The stage slot's size for this step.
@@ -235,7 +239,7 @@ final class OnboardingStepView: NSView {
         y = place(nameField, y: y, size: NSSize(width: 640, height: nameField.lineHeight + 14))
       }
       y += 12
-      if content.lede == OnboardingCopy.themeLedeProfiles { ledeLabel.maxWidth = columnWidth }          // one line
+      if content.lede != OnboardingCopy.themeLedeImported { ledeLabel.maxWidth = columnWidth }          // one line
       y = place(ledeLabel, y: y, size: ledeLabel.textSize)
       y += 20
       if let swatches, let segment {
@@ -253,7 +257,7 @@ final class OnboardingStepView: NSView {
       y += compact ? 22 : 30
     case .profiles:
       ledeLabel.maxWidth = columnWidth
-      let gaps: CGFloat = compact ? 10 + 12 + 20 : 12 + 14 + 26
+      let gaps: CGFloat = compact ? 22 + 12 + 20 : 30 + 14 + 26
       // The picture takes what the text, the buttons and the footer leave, up to its own size.
       let taken = y + gaps + title.textSize.height + ledeLabel.textSize.height
         + ControlStyle.Size.firstRun.height + 16 + ControlStyle.Size.firstRunFooter.height + 8
@@ -264,7 +268,7 @@ final class OnboardingStepView: NSView {
                          height: size.height)
       picture?.frame = stageRect
       picture?.needsDisplay = true
-      y += size.height + (compact ? 10 : 12)
+      y += size.height + (compact ? 22 : 30)
       y = place(title, y: y, size: title.textSize)
       y += compact ? 12 : 14
       y = place(ledeLabel, y: y, size: ledeLabel.textSize)

@@ -163,7 +163,7 @@ public enum OnboardingCopy {
   // MARK: Make it yours (6.3)
 
   public static let themeEyebrow = "Your first Space"
-  public static let themeLedeFresh = "Pick a look. You can change it later."
+  public static let themeLedeFresh = "A Space is a set of tabs. You can make more, for other topics."
   public static let themeLedeImported = "It keeps the look it came with. Pick another if you like."
   public static let skip = "Skip"
   public static let nameLabel = "Name"
@@ -186,8 +186,8 @@ public enum OnboardingCopy {
 
   // MARK: Spaces and profiles, only when the engine offers profiles
 
-  /// Make it yours, in place of `themeLedeFresh`.
-  public static let themeLedeProfiles = "A Space is a set of tabs. You can make more, for other topics."
+  /// Make it yours, in place of `themeLedeFresh`: the step after it says what a Space holds.
+  public static let themeLedeProfiles = "Keep one for each topic. You can add more later."
   public static let profilesEyebrow = "Spaces and profiles"
   /// One sentence a line: the break is kept.
   public static let profilesTitle = "Spaces hold tabs.\nProfiles hold accounts."

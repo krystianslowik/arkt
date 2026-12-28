@@ -306,13 +306,16 @@ final class OnboardingTests: XCTestCase {
       XCTAssertEqual(onboarding.flow.step, .spaceProfiles)
       let step = try stepView(onboarding)
       step.layoutSubtreeIfNeeded()
-      let style = BrandType.Role.stepTitle.style(compact: step.compact)
+      let style = BrandType.Role.pairTitle.style(compact: step.compact)
       XCTAssertEqual(step.title.textSize.height, ceil(2 * (style.lineHeight ?? 0)), "two lines at \(width)")
+      // A "p" above an "f": the lines are further apart than a descender and an ascender reach.
+      let font = BrandType.font(for: style)
+      XCTAssertGreaterThan(style.lineHeight ?? 0, font.ascender - font.descender - (font.ascender - font.capHeight))
       let picture = try XCTUnwrap(step.picture)
       let button = try XCTUnwrap(step.primaryButton)
       XCTAssertNil(step.secondaryButton)
       XCTAssertGreaterThan(picture.frame.height, 180, "\(width) x \(height)")
-      XCTAssertLessThanOrEqual(picture.frame.maxY, step.title.frame.minY)
+      XCTAssertGreaterThanOrEqual(step.title.frame.minY - picture.frame.maxY, 22, "air under the labels")
       XCTAssertLessThanOrEqual(step.title.frame.maxY, step.ledeLabel.frame.minY)
       XCTAssertLessThanOrEqual(step.ledeLabel.frame.maxY, button.frame.minY)
       XCTAssertLessThanOrEqual(button.frame.maxY, onboarding.view.skipButton.frame.minY, "\(width) x \(height)")
@@ -347,7 +350,8 @@ final class OnboardingTests: XCTestCase {
     XCTAssertEqual(onboarding.flow.step, .defaultBrowser)
   }
 
-  /// The first Space's step says what a Space is, on one line, only when there are profiles to tell it from.
+  /// The first Space's step says what a Space is, on one line; with profiles the step after it says it, and this one
+  /// does not say it twice.
   func testTheFirstSpaceStepSaysWhatASpaceIs() throws {
     for offers in [true, false] {
       let window = offers ? makeWindowWithProfiles(height: 680, width: 1000) : makeWindow(height: 680)
@@ -356,8 +360,8 @@ final class OnboardingTests: XCTestCase {
       onboarding.performPrimary()
       let step = try stepView(onboarding)
       step.layoutSubtreeIfNeeded()
-      XCTAssertEqual(step.content.lede, offers ? "A Space is a set of tabs. You can make more, for other topics."
-        : "Pick a look. You can change it later.")
+      XCTAssertEqual(step.content.lede, offers ? "Keep one for each topic. You can add more later."
+        : "A Space is a set of tabs. You can make more, for other topics.")
       let line = BrandType.Role.note.style(compact: step.compact)
       XCTAssertLessThan(step.ledeLabel.frame.height, 2 * (line.lineHeight ?? 0))
       XCTAssertLessThanOrEqual(try XCTUnwrap(step.primaryButton).frame.maxY, onboarding.view.skipButton.frame.minY)
