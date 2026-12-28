@@ -11,7 +11,7 @@ Everyday chrome: system font, shell tokens. No main button: the only action that
 
 ## The sheet
 
-- A window sheet on Settings or the Library, 440 pt wide, padding 20, with the panel, color and corners of every other
+- A window sheet on Settings or the Library, 440 pt wide, padding 20, panel color, corner 16 on all sides, as every
   window sheet (`DialogFrameView`).
 - **Title**: "Clear browsing data", 15 pt semibold.
 - **Range row** (14 pt below): "Time range" and a pop-up (Last hour, Today, 7 days, 4 weeks, All time); "Profile:
