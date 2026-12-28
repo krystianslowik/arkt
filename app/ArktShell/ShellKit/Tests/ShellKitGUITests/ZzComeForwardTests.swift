@@ -12,6 +12,8 @@ import XCTest
 final class ZzComeForwardTests: XCTestCase {
   private var engine: InMemoryEngine!
   private var set: ShellWindowSet!
+  /// The app that `makeAnotherAppActive` left in front.
+  private var appInFront: pid_t?
 
   override func setUp() async throws {
     _ = NSApplication.shared
@@ -133,6 +135,7 @@ final class ZzComeForwardTests: XCTestCase {
   private func makeAnotherAppActive(hidingArkt: Bool = false) {
     NSApp.hide(nil)
     wait("another app is active") { !NSRunningApplication.current.isActive && NSApp.isHidden }
+    appInFront = NSWorkspace.shared.frontmostApplication?.processIdentifier
     guard !hidingArkt else { return }
     NSApp.unhideWithoutActivation()
     wait("Arkt shows again") { !NSApp.isHidden }
@@ -164,8 +167,10 @@ final class ZzComeForwardTests: XCTestCase {
   private func windowsFrontToBack() -> [String] {
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
     return (list as? [[String: Any]] ?? []).filter { $0[kCGWindowLayer as String] as? Int == 0 }.map {
-      let isArkt = $0[kCGWindowOwnerPID as String] as? Int32 == ProcessInfo.processInfo.processIdentifier
-      return "\(isArkt ? "Arkt" : "another app") \($0[kCGWindowNumber as String] as? Int ?? 0)"
+      let owner = $0[kCGWindowOwnerPID as String] as? pid_t
+      let name = owner == ProcessInfo.processInfo.processIdentifier ? "Arkt"
+        : owner == appInFront ? "the app in front" : "another app"
+      return "\(name) \($0[kCGWindowNumber as String] as? Int ?? 0)"
     }
   }
 
