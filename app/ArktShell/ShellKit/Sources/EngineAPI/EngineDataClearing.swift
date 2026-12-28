@@ -8,8 +8,9 @@ import Foundation
 public enum ClearableData: String, CaseIterable, Hashable, Sendable {
   /// Visited pages, imported ones included.
   case history
-  /// Cookies and what sites store (local storage, databases, service workers), by the date they were created: an old
-  /// sign-in used today is not in today's range.
+  /// Cookies and what sites store (local storage, databases, service workers). In Chromium cookies go by the date they
+  /// were created and databases by their last change: clearing today leaves the old cookies of a site used today, but
+  /// can take what it stores, and a sign-in with it.
   case cookies
   /// Cached images and files.
   case cache
@@ -24,6 +25,7 @@ public struct ClearableDataEstimate: Equatable, Sendable {
   public var includesImportedPages: Bool
   /// Sites with cookies or other stored data.
   public var sites: Int?
+  /// Chromium may only know an upper limit for a range; there is no way to say so here yet.
   public var cacheBytes: Int64?
   public var downloads: Int?
 

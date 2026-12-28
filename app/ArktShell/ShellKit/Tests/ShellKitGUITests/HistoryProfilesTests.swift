@@ -398,6 +398,19 @@ final class HistoryProfilesTests: XCTestCase {
 
   // MARK: Clear browsing data (#637)
 
+  func testTheLinkIsHiddenForAProfileThatCannotBeCleared() async throws {
+    let engine = InMemoryEngine()
+    engine.dataClearing = InMemoryDataClearing()
+    front = work
+    try await open()
+    section.clearBrowsingData(with: BrowsingDataClearers(engine: engine))
+    XCTAssertTrue(section.clearLink.isHidden)
+    await pick(0)
+    XCTAssertFalse(section.clearLink.isHidden)
+    await pick(1)
+    XCTAssertTrue(section.clearLink.isHidden)
+  }
+
   /// The link clears the profile whose history shows, and the sheet names it.
   func testTheLinkClearsTheProfileShown() async throws {
     let engine = InMemoryEngine()

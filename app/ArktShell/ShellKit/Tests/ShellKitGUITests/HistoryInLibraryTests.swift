@@ -791,7 +791,7 @@ final class HistoryInLibraryTests: XCTestCase {
     await open()
     XCTAssertTrue(section.clearLink.isHidden)
     var asked: NSWindow?
-    section.clearBrowsingData = { window, _ in asked = window }
+    section.clearBrowsingData = { _ in { asked = $0 } }
     XCTAssertFalse(section.clearLink.isHidden)
     section.clearLink.performClick(nil)
     XCTAssertTrue(asked === library.window)
@@ -897,7 +897,7 @@ final class HistoryInLibraryTests: XCTestCase {
   func testNothingOverlapsInTheSmallestWindow() async throws {
     visit("a", title: String(repeating: "A long title ", count: 20))
     await open()
-    section.clearBrowsingData = { _, _ in }
+    section.clearBrowsingData = { _ in { _ in } }
     let window = try XCTUnwrap(library.window)
     window.setContentSize(NSSize(width: 640, height: 420))
     section.tableView.selectRowIndexes([1], byExtendingSelection: false)

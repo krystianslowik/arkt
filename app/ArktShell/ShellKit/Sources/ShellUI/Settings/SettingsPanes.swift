@@ -11,7 +11,7 @@ extension SettingsWindowController {
   /// Without "profiles" once the engine has them (#611).
   private func comingLaterText(in pane: SettingsPane) -> String? {
     if pane == .spaces, offeredProfiles != nil { return "choosing where links open." }
-    return Self.comingLater(in: pane, canClearBrowsingData: services.browsingDataClearer != nil)
+    return Self.comingLater(in: pane, canClearBrowsingData: services.browsingDataTarget != nil)
   }
 
   /// What `pane` does not have yet. When a feature arrives, its row appears and its words leave the line; nil: no line.

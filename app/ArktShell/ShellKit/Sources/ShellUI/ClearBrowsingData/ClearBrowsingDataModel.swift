@@ -35,7 +35,6 @@ final class ClearBrowsingDataModel {
   func start() {
     guard let running = clearer.running else { return count(restartingRange: true) }
     since = running.since                  // what is counted and tried again afterwards is that clearing's
-    countNumber += 1                       // a count of the sheet's own range is out of date
     state.follow(running)
     clearer.join(ending())
     onChange?()
@@ -63,9 +62,9 @@ final class ClearBrowsingDataModel {
     onChange?()
   }
 
+  /// While another window's sheet clears, this one waits its turn: it says "cleared" only for its own choices.
   func clear() {
     guard state.canClear else { return }
-    if clearer.running != nil { return start() }       // another window's sheet was faster
     state.phase = .clearing
     onChange?()
     countNumber += 1                       // a count still on its way is out of date
