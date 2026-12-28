@@ -502,25 +502,29 @@ running engine yet.
   paused for an inactive session. (read in source)
 - **Paused or gone:** `MediaStoppedPlaying` comes for a pause, at the end and when the player goes away. Its reason only
   tells the end of the stream from everything else. (read in source) For a muted page our code must find out which it was,
-  or a removed player leaves a "paused" row in the tray. After each stop, ask the page in an isolated world whether
-  something still plays or can go on.
+  or a removed player leaves a "paused" row in the tray. After each stop, ask every frame in an isolated world whether
+  something still plays or can go on: many players sit in a frame of another site. The script has to walk open shadow
+  roots itself.
 - **Which silent players count:** `MediaStartedPlaying` also comes for players without sound, so a looping background video
   would give its page a row. Count a player once it has had sound (`has_audio`). Muting the tab does not change that flag. It
   [turns false](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/third_party/blink/renderer/platform/media/web_media_player_impl.cc#1231) when the page mutes the player or
-  sets its volume to 0. (read in source) A silent video in Picture in Picture needs no rule of ours: the session keeps
+  sets its volume to 0. (read in source) Follow
+  [`MediaMetadataChanged`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/web_contents_observer.h#944)
+  too: a player unmuted while it plays reports its sound only there. (read in source) A silent video in Picture in Picture needs no rule of ours: the session keeps
   its player, also in a muted tab. (read in source)
 - **Commands:** play and pause. `Resume` and [`Suspend`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#739) of the session
   with `SuspendType::kUI` go to the page's own play or pause handler if it has one, otherwise to the players. `Suspend` does
   nothing without an active session. (read in source) So a muted page needs another way to pause. Chromium's session pauses
   a player through `RequestPause` of the player's own interface, inside `content/`. (read in source) No patch is
-  needed for players in the document: the script in the isolated world can pause them. It does not reach
+  needed for players in the document: the same script, in every frame, can pause them. It does not reach
   `new Audio()` outside the document or players in closed shadow roots. (read in source)
 - **Picture in Picture:** "active" is `picture_in_picture_state` of the session's info, which also counts a document in
   Picture in Picture. "Available" needs [exactly one normal player](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#2116) in
   the session, so a page with two videos reports unavailable. (read in source) In a muted tab it is
   therefore unavailable, unless the video is out already; rule 45 allows that. The command is
-  [`EnterPictureInPicture`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#1326) of the session. A page with its own
-  handler gets it as a user action. (read in source)
+  [`EnterPictureInPicture`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#1326) of the session, and
+  [`ExitPictureInPicture`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#1351)
+  for the way back. A page with its own handler gets the first as a user action. (read in source)
 - **Short sounds:** a player of [5 seconds or less](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/media/base/media_content_type.cc#12) is transient. A session with only such players is not
   controllable. (read in source) Leave them out of the tray, and give the contract driver `playVideo` one video with
   sound that is longer than 5 seconds.
