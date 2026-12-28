@@ -12,7 +12,7 @@ synthetic; `long` is a punycode host with 10 permissions and a large data count.
 
 **This extends the page info panel (#582, `design/extensions` `surf-pageinfo`).** Same anchor (below the address
 pill), same 330 pt width, same header and permission pop-ups; it adds Auto Picture in Picture, the data summary,
-Reset site and Site Settings. One panel, not two. Picked over B (tiles and a drill-in) and C (tabs).
+Reset Site and Site Settings. One panel, not two. Picked over B (tiles and a drill-in) and C (tabs).
 
 Everyday chrome. Changes apply at once, so there is no Save or Done and no main button in the panel. Switches are
 graphite when on (porcelain in dark), as in `design/settings`. The only primary is the existing reload infobar's
@@ -29,7 +29,7 @@ Reload (`changed`), raised when a change needs a reload.
 | Rows | 32 pt, padding 0 / 14, 16 pt glyph in `sidebarForeground`, label, trailing control |
 | Site section | Auto Picture in Picture (switch, 32 x 20); Cookies and site data (count and size, chevron, opens the data sheet) |
 | Permissions | every permission with a 22 pt pop-up (Allow, Ask, Block), radius 6, `sidebarItemHovered` |
-| Footer | 1 pt divider above; quiet buttons "Reset site" (leading) and "Site Settings..." (trailing) |
+| Footer | 1 pt divider above; buttons "Site Settings..." (leading) and "Reset Site..." (trailing), in the order of `look-2027`. The pictures still show the older order and "Reset site" |
 
 ## States
 
@@ -39,7 +39,7 @@ Reload (`changed`), raised when a change needs a reload.
 | `insecure` | "Not secure: this site has no encrypted connection" in primary text with a warning glyph (never red) |
 | `long` | a long punycode host truncated; 10 permissions; the list scrolls past 552 pt with the bottom fade |
 | `file` | a local file: "Local files have no site settings." and nothing else; internal pages open nothing (the pill is inert) |
-| `reset` | Reset site asks once: "Reset settings for fieldguide.example?" |
+| `reset` | Reset Site asks once: "Reset settings for fieldguide.example?" |
 | `changed` | after a change that needs a reload: the reload infobar on the card, Reload as the one primary pill |
 
 ## Behavior
@@ -48,10 +48,13 @@ Reload (`changed`), raised when a change needs a reload.
 - Keyboard shortcut: none yet. The proposed Cmd-Option-I is already Developer Tools (`MainMenu.swift`), so it is not
   used; the panel opens from the address pill and through VoiceOver until a free shortcut is chosen.
 - Every change persists per host at once.
-- Reset site asks for confirmation: an alert over the panel, title "Reset settings for fieldguide.example?", body
+- Reset Site asks for confirmation: an alert over the panel, title "Reset settings for fieldguide.example?", body
   "Permissions and Auto Picture in Picture go back to their defaults. Cookies and site data stay.", buttons Cancel and
-  Reset. Reset is a neutral pill with a red title and has no Return key (as Clear Archive and Delete Space); Esc
+  Reset Site. Reset Site is a neutral button with a red title and has no Return key (as Clear Archive and Delete Space); Esc
   cancels.
+  Proposed, waits for the maintainer (#1252): while the engine does not report Auto Picture in Picture, its row is hidden,
+  the body is "Permissions go back to their defaults. Cookies and site data stay.", and focus starts on Cookies and site
+  data.
 - Site Settings opens Settings > Sites filtered to the host.
 
 ## Motion
@@ -75,14 +78,14 @@ Reload (`changed`), raised when a change needs a reload.
 1. Direction: A, page info grown.
 2. Keyboard shortcut: the proposed Cmd-Option-I collides with Developer Tools, so the panel ships without a shortcut
    until a free one is picked.
-3. Reset site asks for confirmation: yes, as drawn in `reset`.
+3. Reset Site asks for confirmation: yes, as drawn in `reset`.
 
 ## The data sheet: cookies and site data of one site (#651)
 
 Opened by the row "Cookies and site data". It is the small sister of the Clear browsing data sheet
 (`../clear-browsing-data/README.md`): same width (440), padding, note, button row and states, without a time range and
 without checkboxes. Prototype: `../look-2027/prototype.html#site-data`, pictures in
-`screens/site-data*-<light|dark>.png`.
+`screens/site-data*-<light|dark>.png`. The point marked with (1) is the designer's choice.
 
 | State | What it shows |
 |---|---|
@@ -100,8 +103,9 @@ without checkboxes. Prototype: `../look-2027/prototype.html#site-data`, pictures
 | Note | "The settings and permissions of this site stay as they are." |
 | Buttons | Cancel (Escape, has the focus) and Clear Data (red title, no Return) |
 
+- **Counting**: until the numbers are there, the panel's row and both rows of the sheet say "Counting..." (1). Clear Data works meanwhile.
 - **No second question**: the sheet itself is the confirmation.
-- **Done**: the sheet closes; the panel's row says "None" the next time it opens. The open page is not reloaded by itself;
+- **Done**: the sheet closes; the panel's row says "None" the next time it opens. No open tab of the site is reloaded by itself;
   the bar "To apply your updated settings to this site, reload this page." appears, as after a permission change.
 - **Long wait** after 10 s: the same text and Close as in `clear-data-long`. After Close the panel's row says "Clearing..." in
   place of the counts and opens nothing, then the new counts. If something stayed, the row says "Could not remove all of it"
@@ -116,5 +120,6 @@ without checkboxes. Prototype: `../look-2027/prototype.html#site-data`, pictures
   localhost, the sheet names the host alone.
 - **Profile**: the tab's own. In a private window that is the private data.
 - **Engine**: it has no call yet to clear one site's data. Until it has one, the row keeps opening the site's settings.
+  The engine also has to report the site's domain; the shell never works it out from the address.
 - **VoiceOver**: sheet "Cookies and site data for fieldguide.example and all addresses under it"; Clear Data has the hint "Removes what this site
   stored. This cannot be undone."

@@ -1,5 +1,9 @@
 # Drag hint and focus ring
 
+> **The gap was decided later** (#735): the ring starts 2 away from the control, 1 in the bars of height 36, on every surface, light and
+> dark. The rule is in [`design/look-2027`](../look-2027/README.md), "Shared values"; it was built with #1196. The screens here
+> still show the ring without a gap.
+
 Two token decisions on one sheet: the drag-hint color (#641) and the chrome focus ring (#642). Prototype:
 [`prototype.html`](prototype.html), `#hint` and `#focus`, with `[&dark][&shot]`. Screens:
 `screens/drag-hint-focus-ring-<hint|focus>-<light|dark>.png` (2x). Each value is drawn on three sample Space themes:

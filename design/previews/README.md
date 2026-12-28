@@ -2,6 +2,9 @@
 
 > **Partly replaced on 2026-12-25** by [`design/look-2027`](../look-2027/README.md): the preview's corner goes from 12
 > to 16. It gets no tail.
+>
+> **Link cards changed on 2026-12-26**: they show only what is already open or known, see "Link cards". The older `link` screen, with a
+> picture of a page that is not open, no longer holds.
 
 Hover previews for pinned and Favorite sites, and link hover cards (#650): a side card with a native list of the
 site's items, read from the open signed-in tab, and a snapshot of the tab when that fails. Prototype:
@@ -24,7 +27,7 @@ B's snapshot is kept only as the fallback.
 | Mail row | 6 pt unread dot, sender (semibold), subject (primary), first line (secondary 12), time (11.5 secondary, tabular) |
 | Calendar row | 3 pt bar in `sidebarForeground`, start and end times (66 pt column), title (semibold), place (12 secondary); next 3 events |
 | Footer | 1 pt `sidebarDivider` above, "Click a row to open it in the tab", 12 secondary |
-| Link card | 300 pt wide: snapshot 150 pt high (radius 8, 1 pt `cardBorder`), title (semibold), description (12 secondary), site glyph and host |
+| Link card | 300 pt wide: picture 150 pt high (radius 8, 1 pt `cardBorder`) when there is one, title (semibold, two lines at most), where it is open or when it was visited (12 secondary), site glyph and host |
 | Snapshot fallback | same card and header ("Updated just now" instead of the count), a 200 pt high picture of the pinned tab, footer "Click to open the tab" |
 
 ## First supported sites
@@ -39,7 +42,7 @@ yet), the card shows the snapshot fallback instead of an error.
 |---|---|
 | `mail` | pointer on the mail Favorite: 12 unread, four messages |
 | `calendar` | pointer on the calendar Favorite: the next three events |
-| `link` | pointer on a link in the page: the link card |
+| `link` | replaced, see "Link cards" |
 | `empty` | no unread mail: "Inbox zero" and "No unread mail" |
 | `long` | 9,999+ unread, a 60-character sender and a 100-character subject, both truncated on one line |
 | `fallback` | the mail reader failed: the card shows a snapshot of the pinned tab |
@@ -54,10 +57,35 @@ yet), the card shows the snapshot fallback instead of an error.
 - Link cards open after 800 ms of hover over a link. Holding Shift shows the card at once, with no delay.
 - The Settings pop-up "Show link previews" has two choices: "After a short pause" (default: 800 ms, or at once with
   Shift) and "Only with Shift".
-- The link snapshot comes from a background render of the link target with no cookies beyond what the page already
-  sends; nothing leaves the Mac.
 - Longest: names and subjects truncate with an ellipsis on one line; counts above 9,999 read "9,999+".
 - Smallest window: the card flips to the left edge of the content card if it would cross the window's trailing edge.
+
+## Link cards
+
+A picture of a page that is not open would mean loading it: requests, scripts, and whatever opening the link sets off. So a link
+card loads nothing (proposed in [`docs/plans/2026-12-engine-briefs-pages.md`](../../docs/plans/2026-12-engine-briefs-pages.md), section
+9.2). The design is in [`design/look-2027/prototype.html`](../look-2027/prototype.html), states `#preview-link*`.
+
+| | Card | State |
+|---|---|---|
+| The page is open in a tab, and there is a picture of it | picture, title, "Open in Work" (the Space), host | `preview-link` |
+| It is open, but there is no picture (a sleeping tab, or the picture is not ready when the card opens) | the same without the picture | `preview-link-no-picture` |
+| It is not open, but in the history | title from the history, "Last visited yesterday", host | `preview-link-visited`, `-long` |
+| Arkt knows nothing about it | **no card**, also with Shift. The address at the bottom of the page already says where the link goes | |
+
+| Picture | No picture |
+|---|---|
+| ![Open tab with a picture](screens/preview-link-light.png) | ![Open tab without a picture](screens/preview-link-no-picture-light.png) |
+| ![Dark](screens/preview-link-dark.png) | ![Visited before](screens/preview-link-visited-dark.png) |
+
+- **No empty frame and no sign for "loading"** where the picture would be. The card opens at its final height and does not grow: a
+  picture that comes later is not put in. A sleeping tab is not woken.
+- The address must be the same without its part after `#`. Otherwise it is another page.
+- Only tabs and history of the window's own profile. A private window knows its own tabs and no history.
+- A click on the link does what it always does. The card is not a button and does not switch to the open tab.
+- VoiceOver: "Link preview, Winter access notes, open in Work, fieldguide.example". The picture is not read.
+- Times, Shift, Settings, place and motion stay as below and above. The copy "Nothing is fetched for a preview." is now true for
+  links too.
 
 ## Settings
 

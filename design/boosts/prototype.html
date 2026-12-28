@@ -835,13 +835,13 @@ function browser(o = {}) {
 /* ---------- This surface ---------- */
 /* ---------- Boosts (#645) ---------- */
 document.head.insertAdjacentHTML('beforeend', `<style>
-:root { --bc-paper: #F4ECDA; --bc-sage: #DCE7DA; --bc-sky: #DCE6F2; --bc-lilac: #E6DEF0; --bc-rose: #F2DEDE; --bc-sand: #E9E1D2; --bc-night: #202321; }
-:root[data-theme="dark"] { --bc-paper: #2B2620; --bc-sage: #232B25; --bc-sky: #222831; --bc-lilac: #2A2530; --bc-rose: #2F2526; --bc-sand: #2A2721; }
+:root { --bc-paper: #F4ECDA; --bc-sage: #DCE7DA; --bc-sky: #DCE6F2; --bc-lilac: #E6DEF0; --bc-rose: #F2DEDE; --bc-sand: #E6D3AE; --bc-night: #202321; --sw-paper: var(--bc-paper); --sw-sage: var(--bc-sage); --sw-sky: var(--bc-sky); --sw-lilac: var(--bc-lilac); --sw-rose: var(--bc-rose); --sw-sand: var(--bc-sand); }
+:root[data-theme="dark"] { --bc-paper: #38352E; --bc-sage: #20342A; --bc-sky: #1F3046; --bc-lilac: #332A48; --bc-rose: #43282D; --bc-sand: #45341A; --sw-paper: #B8AC92; --sw-sage: #5F8468; --sw-sky: #567BA3; --sw-lilac: #8169A6; --sw-rose: #A6686E; --sw-sand: #8A7446; }
 /* Boost page colors follow the appearance (BoostTokens.pageColor*, light and dark values). Text follows the color. */
 .site.tinted { --text: #202321; --text-2: rgba(32,35,33,0.64); --page-ink: rgba(32,35,33,0.10); --page-ink-2: rgba(32,35,33,0.18); --divider: rgba(32,35,33,0.10); }
 :root[data-theme="dark"] .site.tinted, .site.onnight { --text: #FAF9F5; --text-2: rgba(250,249,245,0.68); --page-ink: rgba(250,249,245,0.10); --page-ink-2: rgba(250,249,245,0.20); --divider: rgba(250,249,245,0.10); }
 </style>`);
-const SW = [['none', ''], ['paper', 'var(--bc-paper)'], ['sage', 'var(--bc-sage)'], ['sky', 'var(--bc-sky)'], ['lilac', 'var(--bc-lilac)'], ['rose', 'var(--bc-rose)'], ['sand', 'var(--bc-sand)'], ['night', 'var(--bc-night)']];
+const SW = [['none', ''], ['paper', 'var(--sw-paper)'], ['sage', 'var(--sw-sage)'], ['sky', 'var(--sw-sky)'], ['lilac', 'var(--sw-lilac)'], ['rose', 'var(--sw-rose)'], ['sand', 'var(--sw-sand)'], ['night', 'var(--bc-night)']];
 const swatches = (on = 1, n = 8) => `<div class="sw" role="radiogroup" aria-label="Page color">${SW.slice(0, n).map(([nm, c], i) => `<i class="${nm === 'none' ? 'none' : ''}${i === on ? ' on' : ''}" style="${c ? 'background:' + c : ''}" role="radio" aria-checked="${i === on}" aria-label="${nm === 'none' ? 'Site colors' : nm}"></i>`).join('')}</div>`;
 const fonts = (on = 2) => `<div class="segf" role="radiogroup" aria-label="Font">${[['Aa', 'Site', 'inherit'], ['Aa', 'Sans', '-apple-system,sans-serif'], ['Aa', 'Serif', 'ui-serif,Georgia,serif'], ['Aa', 'Mono', 'ui-monospace,Menlo,monospace']].map(([a, n, f], i) => `<span class="${i === on ? 'on' : ''}" role="radio" aria-checked="${i === on}"><b style="font-family:${f}">${a}</b>${n}</span>`).join('')}</div>`;
 const tgl = (on = true, label = 'Boost on') => `<button class="tg" role="switch" aria-checked="${on}" aria-label="${label}"><i></i></button>`;

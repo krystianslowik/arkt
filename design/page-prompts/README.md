@@ -35,6 +35,8 @@ without content. The points marked with (1) are the designer's choice.
   sentence is around it where there is one. The message a server sends with an HTTP sign-in is not shown. (1)
 - **It belongs to its tab.** In a tab that is not in front it waits until one goes there. Navigating away or closing the tab
   cancels it. While the page is in full screen, cards wait; a sheet ends full screen first, so that the address is in sight. (1)
+- **The offer to save or update a password stays when the page changes**, because a sign-in is usually followed by a redirect. It
+  still names the site where the password was typed, also when the page goes on to another site. Closing the tab ends it.
 - **Input protection**: every button and every row is off for the first 0.5 s on screen, as in permission questions.
 - **Escape** cancels when the card or sheet has the keyboard. The page gets the same answer as for a dismissal in Chromium.
 - **Return** works only where there is a main button. Where a page could profit from a quick Return (paying, opening an app, a
@@ -52,6 +54,7 @@ without content. The points marked with (1) are the designer's choice.
 | `prompt-password-update` | the site | Update the saved password? | User name with a menu when several are saved, New password | Update; close button |
 | `prompt-device` | the site "wants to connect to" | A USB device | list | Cancel, Connect |
 | `prompt-device-searching` | as above | A Bluetooth device | "Looking for devices..." | Cancel, Connect (off) |
+| `prompt-device-blocked` | as above | A Bluetooth device | "macOS blocks Bluetooth for Arkt", how to allow it | Cancel, Open System Settings |
 | `prompt-account` | the site | Sign in with accounts.example? | accounts, what is shared | Continue (off until one is chosen); close button |
 | `prompt-macos` | "meet.example can't use your camera" | macOS blocks the camera for Arkt | Turn on Arkt under Camera in System Settings, then try again. | Not Now, Open System Settings |
 | `prompt-disk` | the site | This Mac is almost full | This site keeps 3.8 GB on it. | Site Data...; close button |
@@ -88,7 +91,14 @@ without content. The points marked with (1) are the designer's choice.
 - Nothing is chosen at first, and Connect is off until a row is. New devices are added at the
   end, so that no row moves under the pointer.
 - A device without a name shows "Unknown device" and its numbers. After a search without result: "No devices found" and Search
-  Again in the list's place. With Bluetooth off: "Bluetooth is off" and Open System Settings.
+  Again in the list's place.
+- Without Bluetooth nothing can be connected, so Open System Settings stands in the place of Connect, without Return. The card
+  stays open and searches again when the engine says that Bluetooth is there. (1)
+  - Bluetooth off: "Bluetooth is off". The button opens Bluetooth in System Settings.
+  - macOS doesn't allow it (`prompt-device-blocked`): "macOS blocks Bluetooth for Arkt", below it "Turn on Arkt under Privacy &
+    Security > Bluetooth in System Settings, then try again." The button opens that list.
+
+![macOS blocks Bluetooth, light](screens/prompt-device-blocked-light.png)
 
 **Almost full disk**: Site Data... opens the data sheet of this site (design of #651). Once per site and launch. (1)
 
@@ -149,6 +159,18 @@ without a certificate (read in Chromium's source). "Show Certificate" opens the 
 Return. In both, the sentence on what is shared stands before Continue and comes from the engine. A saved account for the site ("account
 chooser", #632) uses the sheet without that sentence.
 
+**The site's links**: when the site gives its privacy policy and terms, the engine's sentence is followed by "See this site's
+privacy policy and terms of service." With one of them it names only that one, with none it is left out, and also when nothing new is
+shared. They are the links of the site one signs in to, not of the service.
+
+- Arkt writes this sentence and gets only the two addresses, https only. It has the color of the text around it, and the links are
+  underlined. (1)
+- A click opens the page in a new tab in front, private from a private window. The card or sheet waits in its own tab, with the
+  chosen account, and starts its 0.5 s of protection again when one comes back. A click answers nothing. From Little Arkt the
+  page opens in a main window, from a private one in a new private window. (1)
+- With the keyboard the links come between the list and the buttons, and Return on a link opens it. VoiceOver reads "privacy
+  policy, link" and "terms of service, link".
+
 ![An offer that comes by itself](screens/prompt-account-light.png)
 
 **Paying**
@@ -174,14 +196,15 @@ Weekend recipes, Atlas of mosses and 2 more." A tab of a private window is never
 
 ![In a split view](screens/sheet-split-light.png)
 
-A sheet taller than the page scrolls between its title and its buttons.
+A sheet taller than the page scrolls between its title and its buttons. While there is more below, the last 12 points of the
+scrolling part fade out, as in the page info panel, so no line looks cut off.
 
 ## Settings
 
 ![Passwords in Settings](screens/settings-passwords-light.png)
 
 One row in Privacy: "Saved passwords", "Opens the list in a tab. macOS asks before a password is shown.", Open. It opens Chromium's
-password page, as decided in #632. The list of sites and user names itself is visible without being asked.
+password page, as decided in #632. A list of our own, for later, is drawn in [`design/passwords`](../passwords/README.md). The list of sites and user names itself is visible without being asked.
 
 ## Motion and VoiceOver
 

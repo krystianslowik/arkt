@@ -103,6 +103,15 @@ STATES['commands-long'] = { q: 'se', top: [], g: [
   ['History', [W('hist', ICO.clock, 'Seabirds of the coast: a guide to 140 species with calls, nests and flight pictures', 'birds.example.com/sea', 'Yesterday'), W('hist', ICO.clock, 'Seed catalogue', 'garden.example.com/seed', 'Monday'), W('hist', ICO.clock, 'Serif or sans', 'type.example.com/serif', 'Sunday')]],
   ['Extensions', [W('ext', ICO.puzzle, 'Selection Notes', 'Saves the selected text of any page with its address and a note of your own'), W('ext', ICO.puzzle, 'Session Box', 'Keeps sets of tabs'), W('ext', ICO.puzzle, 'SEO Lens', 'Shows titles and headings')]],
   ['Search', [LIT('se'), { k: 'sugg', ic: ICO.search, t: 'seasonal vegetables' }, { k: 'sugg', ic: ICO.search, t: 'sea temperature today' }]]] };
+/* Right to left (#1001). rtl: the interface language is written right to left, the bar mirrors. rtl-titles: only the pages are. */
+const AR = q => ({ q, top: [], g: [
+  ['Tabs', [W('tab', fav('f-lin', '\u062e'), '\u062e\u0631\u064a\u0637\u0629 \u0627\u0644\u0642\u0637\u0627\u0631\u0627\u062a', 'trains.example.com/map', ''), W('tab', fav('f-doc', 'A'), 'Atlas \u062e\u0631\u064a\u0637\u0629', 'atlas.example.com', '')]],
+  ['Folders', [W('fold', ICO.folder, '\u062e\u0631\u0627\u0626\u0637 \u0627\u0644\u0631\u062d\u0644\u0629', '6 tabs')]],
+  ['History', [W('hist', ICO.clock, '\u062e\u0628\u0632 \u0627\u0644\u0628\u064a\u062a', 'bread.example.com/recipes/home', 'Yesterday'),
+    W('hist', ICO.clock, '\u062e\u0637\u0629 \u0637\u0648\u064a\u0644\u0629 \u0644\u0631\u062d\u0644\u0629 \u0628\u0627\u0644\u0642\u0637\u0627\u0631 \u0645\u0646 \u0627\u0644\u0634\u0645\u0627\u0644 \u0625\u0644\u0649 \u0627\u0644\u062c\u0646\u0648\u0628 \u0645\u0639 \u062e\u0631\u0627\u0626\u0637 \u0648\u0635\u0648\u0631 \u0648\u0645\u0648\u0627\u0639\u064a\u062f \u0644\u0643\u0644 \u064a\u0648\u0645 \u0645\u0646 \u0623\u064a\u0627\u0645 \u0627\u0644\u0623\u0633\u0628\u0648\u0639 \u0648\u0642\u0627\u0626\u0645\u0629 \u0628\u0627\u0644\u0645\u0637\u0627\u0639\u0645 \u0648\u0627\u0644\u0641\u0646\u0627\u062f\u0642', 'travel.example.com/plan', 'Monday')]],
+  ['Search', [LIT(q)]]] });
+STATES.rtl = AR('\u062e'); STATES['rtl-hover'] = { ...AR('\u062e'), at: 3 }; STATES['rtl-titles'] = AR('\u062e');
+STATES['rtl-commands'] = { q: 'split', top: [], g: [SPLIT, ['Search', [LIT('split')]]] };
 /* The lookup: a flat list, at most 8 rows, no groups. */
 const FIND = q => ({ k: 'sugg', ic: ICO.search, t: q, u: 'Search' });
 STATES.lookup = { q: 'git-scm.com/book', top: [GO('git-scm.com/book'), FIND('git-scm.com/book'), R.git, R.hbook, R.cheat], g: [] };

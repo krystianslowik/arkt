@@ -61,7 +61,7 @@ In points.
 | Bar | the shared bar: 36 high, corner 12, `bar` shadow, at most 560 wide or the screen's width minus 48; padding 12 leading, 14 trailing, gap 8 |
 | Place | in full screen centered on the screen, not on the page, 16 below the top, and below the camera housing on a Mac that has one. In a normal window centered on the page, 16 below its top |
 | Text | 13, one line; the site's name semibold |
-| Key | "esc", 22 high, corner 6, 11 medium, fill step 1; the filling part is step 3, from the leading edge |
+| Key | "esc", 20 high like every key cap, corner 6, 11 medium, fill step 1; the filling part is step 3, from the leading edge |
 | Icon | 16, only in the page hints: `globe`, `cursorarrow` |
 | Time | 4 s (1), or until full screen ends. While Esc is held it stays; when the key is let go early, it goes after 1 s |
 

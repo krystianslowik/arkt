@@ -55,6 +55,39 @@ says is said again below it.
 
 `screens/<state>-<light|dark>.png`, 2x.
 
+## Proposed: Allow in Incognito (#558)
+
+**A proposal; nothing here is approved yet.** No extension runs in an Incognito window until it is allowed there, one by
+one. The switch is a line of its own in the opened block. It is built together with Incognito windows that keep nothing
+(#557), not before.
+
+Drawn in the current look: [`design/look-2027/prototype.html`](../look-2027/prototype.html), states
+`#extensions-incognito-<state>[&dark]`. Screens: `screens/extensions-incognito-<state>-<light|dark>.png`.
+
+| State | What it shows |
+|---|---|
+| `off` | how every extension starts, also after an install or an import |
+| `on` | allowed; the text stays the same |
+| `hidden` | the extension cannot run in Incognito, so the line is left out and the block is as picked |
+| `panel` | the Extensions panel of an Incognito window with nothing allowed |
+
+| Part | Value |
+|---|---|
+| Place | under the second line, above the actions; 12 above and 12 below |
+| Label | "Allow in Incognito", 13 medium `primaryText`, at the text edge of the block |
+| Text | 12 `secondaryText`, at most 440 wide: "When on, it can see and record the pages you open in Incognito windows. Arkt can’t prevent that." |
+| Switch | the normal one, under the row's switch, centered on label and text |
+| Panel | "No extensions in Incognito", 13 medium, and "Allow them in Settings > Extensions.", 12; Manage Extensions... opens that pane |
+
+- Turning it on asks nothing: the warning is always there. When the change fails, the switch goes back.
+- The line stays while the extension itself is off, and keeps its choice. (1)
+- With some extensions allowed, the panel lists only those. (1)
+- It says nothing about Blank windows: extensions run there as in any window.
+- Keyboard: the switch comes after the row's switch and before the actions.
+- VoiceOver: "Allow <name> in Incognito", help "Changing this restarts the extension".
+
+(1) Chosen while drawing.
+
 ## Considered
 
 Kept in [`directions/`](directions/) because they explain the pick: `directions/prototype.html` (hash `#<a|b|c>-<state>`

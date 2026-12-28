@@ -21,7 +21,8 @@ Right-click and Ctrl-click both open the menu (the existing Ctrl-click branch in
 tabs and folders, which return nil today, get menus for the first time. The menu opens at the click point,
 top-leading corner there, flipping up near the window's bottom edge (AppKit's own placement). Right-clicking an
 unselected row selects that row alone before the menu opens (open question OQ10). The URL pill keeps its own
-one-item menu (show/hide Toolbar, BH-031) and is out of scope here.
+one-item menu (show/hide Toolbar, BH-031) and is out of scope here. The menu of a Space (its name, its dot, its column on the
+board) is in [`design/space-menu`](../space-menu/README.md).
 
 | Target | Menu | Prototype state |
 |---|---|---|
@@ -167,6 +168,13 @@ shows, or the saved one while the tab has no page, as Copy Link does. Other link
 left out. With no link left, an empty folder for example, the item is disabled. On a Favorite that is a split the item
 is Share Split View (`design/favorite-split-tile`).
 
+**In the menu bar** (#1171): File > **Share**, right after Save Page As... and before Print... (the place is ours). No key;
+Settings > Shortcuts lists it, so the user can give it one. It shares one thing: the page of the current tab, in a split the page of
+the pane with the focus. It is off without a page, or when the page has no http or https link. The share sheet opens at the tab's
+row or Favorite tile; when that is not on screen (sidebar hidden, scrolled away, closed folder), at the top edge of the page, in the middle. With an
+open Peek it shares the Peek's page, as Copy URL does, at the top edge of the Peek. It works in a private window
+too: the user asks for it, and only the link leaves the window.
+
 ## 4. Double-click behaviors
 
 ### 4.1 Rename (BH-026, GS-004)
@@ -223,7 +231,8 @@ Transparency come free. What this design fixes is structure: item titles and ord
 = false` with explicit enabled rules, key equivalents mirroring the menu bar, and hidden Option-alternates
 where Arc has them. Nothing in the menus is custom-drawn: no custom item views (`NSMenuItem.view` stays nil), no
 attributed titles, no brand colors, fonts or highlight; any item icon is a plain `NSMenuItem.image`. The
-highlight is the system accent, never mustard. For illustration only, the prototype imitates the menus with these
+highlight is the system accent, never mustard. The one exception is the first row of the Space's menu
+([`design/space-menu`](../space-menu/README.md)). For illustration only, the prototype imitates the menus with these
 native metrics (pt): item height 22, font 14, leading inset 12, key column trailing inset 12, separator 1 pt
 inset 12 with 5 pt above and below, min width 220, radius 8, surface white at 0.97 (dark #2D2D30 at 0.97), highlight the system accent,
 disabled text at 0.35.
