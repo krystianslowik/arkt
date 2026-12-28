@@ -112,7 +112,8 @@ The cards of pinned sites and Favorites. Link cards are not built yet.
 - **View > Show Preview** (Cmd-Option-P) works on the sidebar row or tile with the keyboard focus. Arrows choose an item,
   Return opens it, Esc gives the keyboard back.
 - An empty calendar says "Nothing planned" and "No events coming up" (1).
-- The switches are in Settings > General, after the links (1), and off until someone turns them on: a card shows the
-  mail to anyone who sees the screen. Links have none until the link cards ship.
+- The switches are in Settings > General, after the links (1), and both are on from the start (the maintainer's choice,
+  2026-12-28). Someone who never touched them gets them on; a saved "off" stays off. A card shows the mail to anyone who
+  sees the screen, so who does not want that turns it off. Links have no switch until the link cards ship.
 
 (1) Chosen while building; not in the drawing above.

@@ -76,6 +76,20 @@ struct AppSettingsTests {
     #expect(reread.lastPane == .shortcuts)
   }
 
+  /// Site previews are on for a new user and for one who never touched the switches; a saved "off" stays off (#650).
+  @Test func sitePreviewsAreOnUntilSomeoneTurnsThemOff() throws {
+    let suite = try Suite()
+    let settings = AppSettings(defaults: suite.defaults)
+    #expect(settings.showsSitePreviews(.mail) && settings.showsSitePreviews(.calendar))
+    #expect(suite.defaults.object(forKey: "gmailPreviewEnabled") == nil, "reading writes nothing")
+    settings.setShowsSitePreviews(false, .mail)
+    let reread = AppSettings(defaults: suite.defaults)
+    #expect(!reread.showsSitePreviews(.mail))
+    #expect(reread.showsSitePreviews(.calendar), "each kind has its own switch")
+    suite.defaults.set(false, forKey: "calendarPreviewEnabled")       // saved by a version that had it off
+    #expect(!AppSettings(defaults: suite.defaults).showsSitePreviews(.calendar))
+  }
+
   /// The Toolbar keys are unchanged, so existing users keep their values.
   @Test func toolbarKeysAreUnchanged() throws {
     let suite = try Suite()
@@ -169,7 +183,7 @@ struct AppSettingsTests {
     settings.capturesOnHeldDrag = true
     settings.sendsCrashReports = true
     settings.playsReorderHaptics = false
-    for kind in SitePreviewKind.allCases { settings.setShowsSitePreviews(true, kind) }
+    for kind in SitePreviewKind.allCases { settings.setShowsSitePreviews(false, kind) }
     settings.websiteColorScheme = .dark
     settings.downloadLocation = DownloadLocationSetting(
       asksWhereToSave: true, folder: URL(filePath: "/Volumes/Media/", directoryHint: .isDirectory))
@@ -193,7 +207,7 @@ struct AppSettingsTests {
     #expect(!settings.capturesOnHeldDrag)
     #expect(!settings.sendsCrashReports)
     #expect(settings.playsReorderHaptics)
-    #expect(!SitePreviewKind.allCases.contains(where: settings.showsSitePreviews))
+    #expect(SitePreviewKind.allCases.allSatisfy(settings.showsSitePreviews))
     #expect(settings.websiteColorScheme == .automatic)
     #expect(settings.downloadLocation == DownloadLocationSetting())
     #expect(!settings.toolbar.isVisible)

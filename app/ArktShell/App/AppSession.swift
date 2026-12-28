@@ -319,7 +319,7 @@ final class AppSession {
     window.opensLittleArktOnOptionCommandClick = { [weak self] in                                // #356, BH-132
       self?.settings.opensLittleArktOnOptionCommandClick ?? true
     }
-    window.showsSitePreviews = { [weak self] in self?.settings.showsSitePreviews($0) ?? false }     // #650, BH-030
+    window.showsSitePreviews = { [weak self] in self?.settings.showsSitePreviews($0) ?? true }      // #650, BH-030
     if let historySuggestions { window.suggestHistory(from: historySuggestions) }              // #993, #631
     guard let writer = faviconWriter else { return }
     let load = writer.loadStored(Set(source.sidebar.nodes.keys))
