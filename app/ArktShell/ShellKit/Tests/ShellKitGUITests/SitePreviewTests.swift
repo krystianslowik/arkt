@@ -54,6 +54,7 @@ final class SitePreviewTests: XCTestCase {
         engine.pageAnswers = [try tab(mail): mailReply, try tab(calendar): calendarReply]
       }
       preview.now = { [unowned self] in self.clock }
+      preview.isKeyWindow = { true }
       window.window?.contentView?.layoutSubtreeIfNeeded()
     }
 
@@ -136,10 +137,75 @@ final class SitePreviewTests: XCTestCase {
       XCTAssertEqual(h.preview.shownNode, h.mail)
       XCTAssertNotNil(h.preview.view.pictureLayer.contents)
       XCTAssertTrue(h.preview.view.rowViews.isEmpty)
-      XCTAssertEqual(h.preview.view.accessibilityLabel(), "Mail preview, picture of the tab, updated just now")
+      XCTAssertEqual(h.preview.view.accessibilityLabel(), "Mail preview, picture of the tab")
       XCTAssertEqual(h.preview.view.footer.stringValue, "Click to open the tab")
       XCTAssertEqual(h.engine.pageReads.count, readers ? 1 : 0)
     }
+  }
+
+  /// A hidden tab's picture is its last drawn frame, so the card gives it no time.
+  func testOnlyATabOnScreenSaysItsPictureIsNew() async throws {
+    let h = try make(readers: false)
+    await h.rest(on: h.mail)
+    XCTAssertEqual(h.preview.view.header.accessibilityLabel(), "Open Mail, Picture of the tab")
+    XCTAssertEqual(h.preview.view.accessibilityLabel(), "Mail preview, picture of the tab")
+
+    h.preview.hide(animated: false)
+    h.window.activate(node: h.mail)
+    await h.rest(on: h.mail)
+    XCTAssertEqual(h.preview.view.header.accessibilityLabel(), "Open Mail, Updated just now")
+    XCTAssertEqual(h.preview.view.accessibilityLabel(), "Mail preview, picture of the tab, updated just now")
+  }
+
+  func testAPointerOpensNoCardInAWindowThatIsNotKey() async throws {
+    let h = try make()
+    var isKey = false
+    h.preview.isKeyWindow = { isKey }
+    await h.rest(on: h.mail)
+    XCTAssertNil(h.preview.shownNode)
+    XCTAssertTrue(h.engine.pageReads.isEmpty, "the page is not read for it")
+
+    isKey = true
+    h.preview.hoverChanged(h.mail, hovered: true)
+    h.preview.firePendingTimer()
+    isKey = false                                                 // another app came in front while it loaded
+    await h.loaded()
+    XCTAssertNil(h.preview.shownNode)
+
+    XCTAssertTrue(h.preview.showWithKeyboard(h.mail), "the menu and VoiceOver ask for it")
+    await h.loaded()
+    XCTAssertEqual(h.preview.shownNode, h.mail)
+  }
+
+  func testAPointerThatEntersAFadingCardDoesNotHoldTheNextOne() async throws {
+    let h = try make()
+    await h.rest(on: h.mail)
+    h.preview.hide(animated: true)
+    h.preview.pointerInCardChanged(true)
+    await h.rest(on: h.mail)
+    h.preview.hoverChanged(h.mail, hovered: false)
+    h.preview.firePendingTimer()
+    XCTAssertNil(h.preview.shownNode)
+  }
+
+  func testAClosedCardKeepsNoMailAndNoPicture() async throws {
+    for readers in [true, false] {
+      let h = try make(readers: readers)
+      await h.rest(on: h.mail)
+      h.preview.hide(animated: false)
+      let view = h.preview.view
+      XCTAssertNil(view.pictureLayer.contents)
+      XCTAssertTrue(view.rowViews.isEmpty)
+      XCTAssertEqual(view.header.accessibilityLabel(), "Open ")
+    }
+  }
+
+  func testSwitchingAKindOffClosesItsCard() async throws {
+    let h = try make()
+    await h.rest(on: h.mail)
+    h.window.showsSitePreviews = { _ in false }
+    h.window.sitePreviewSettingsDidChange()
+    XCTAssertNil(h.preview.shownNode)
   }
 
   func testWithoutAPictureEitherThereIsNoCard() async throws {

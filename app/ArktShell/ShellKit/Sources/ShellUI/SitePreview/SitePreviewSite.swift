@@ -34,9 +34,9 @@ struct SitePreviewSite: Equatable, Sendable {
     SitePreviewSite(kind: .calendar, host: "calendar.google.com"),
   ]
 
-  /// The site of `page`, over https only and on exactly its host.
+  /// The site of `page`, over https only, on exactly its host and its standard port.
   static func site(of page: URL, in sites: [SitePreviewSite] = all) -> SitePreviewSite? {
-    guard page.scheme?.lowercased() == "https" else { return nil }
+    guard page.scheme?.lowercased() == "https", page.port == nil || page.port == 443 else { return nil }
     let host = page.host()?.lowercased() // not shown
     return sites.first { $0.host == host }
   }

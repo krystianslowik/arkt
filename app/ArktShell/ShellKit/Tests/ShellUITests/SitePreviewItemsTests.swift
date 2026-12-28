@@ -18,8 +18,10 @@ struct SitePreviewItemsTests {
   @Test func onlyTheExactHostOverHTTPSIsASupportedSite() throws {
     #expect(try Self.site("https://mail.google.com/mail/u/0/")?.kind == .mail)
     #expect(try Self.site("https://CALENDAR.google.com/")?.kind == .calendar)
+    #expect(try Self.site("https://mail.google.com:443/")?.kind == .mail)
     for other in ["http://mail.google.com/", "https://mail.google.com.example.com/", "https://google.com/",
-                  "https://xmail.google.com/", "https://example.com/mail.google.com", "about:blank"] {
+                  "https://xmail.google.com/", "https://example.com/mail.google.com", "about:blank",
+                  "https://mail.google.com:8443/"] {
       #expect(try Self.site(other) == nil, "\(other)")
     }
   }
@@ -51,7 +53,8 @@ struct SitePreviewItemsTests {
   }
 
   @Test(arguments: ["https://example.com/", "http://mail.google.com/1", "javascript:alert(1)", "file:///etc/hosts",
-                    "https://user:pw@mail.google.com/1", "https://calendar.google.com/", "/relative", ""])
+                    "https://user:pw@mail.google.com/1", "https://calendar.google.com/", "/relative", "",
+                    "https://mail.google.com:8443/1"])
   func aLinkAwayFromTheSiteIsDropped(_ link: String) throws {
     let reply = try Self.json(["items": [["title": "A", "url": link]]])
     let item = try #require(SitePreviewItems(json: reply, site: Self.mail)?.items.first)

@@ -11,10 +11,14 @@ extension ShellWindowController {
       return await engine.readPage(of: subject.tab, script: script, onHost: subject.site.host)
     }
     preview.picture = { [weak self] subject in
-      // Twice the picture's 320 by 200 points. The live frame only: "Updated just now" must be true.
+      // Twice the picture's 320 by 200 points. A hidden tab's is its last drawn frame.
       let request = PageImageRequest(maxPixelSize: PixelSize(width: 640, height: 800), maxBytes: nil)
       guard let page = await self?.engine.pageImage(of: subject.tab, request) else { return nil }
       return await LittleArktSnapshot.decode(page)
+    }
+    preview.isOnScreen = { [weak self] subject in
+      guard let self else { return false }
+      return self.currentTab == subject.tab || self.visibleNodes.contains { self.engineTab(of: $0) == subject.tab }
     }
     preview.onOpen = { [weak self] node, url in
       guard let self else { return }
@@ -42,6 +46,11 @@ extension ShellWindowController {
     guard let page = engine.snapshot(of: tab)?.url, let site = SitePreviewSite.site(of: page, in: previewSites),
           showsSitePreviews(site.kind) else { return nil }
     return .init(site: site, tab: tab)
+  }
+
+  /// A kind switched off in Settings takes its card with it.
+  public func sitePreviewSettingsDidChange() {
+    sidebarController.sitePreview.recheck()
   }
 
   /// View > Show Preview, Opt-Cmd-P: the preview of the row or tile with the keyboard focus.

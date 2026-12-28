@@ -23,7 +23,8 @@ final class SitePreviewController {
 
   enum Content {
     case items(SitePreviewItems)
-    case picture(LittleArktSnapshot)
+    /// `isLive`: the tab was on screen, so the picture is what it shows now. A hidden tab's is its last drawn frame.
+    case picture(LittleArktSnapshot, isLive: Bool)
   }
 
   private(set) lazy var view: SitePreviewView = {
@@ -40,6 +41,9 @@ final class SitePreviewController {
   /// Runs the site's reader in its open page; nil when the engine cannot or the page has no answer.
   var read: @MainActor (Subject) async -> String? = { _ in nil }
   var picture: @MainActor (Subject) async -> LittleArktSnapshot? = { _ in nil }
+  var isOnScreen: @MainActor (Subject) -> Bool = { _ in false }
+  /// A pointer opens cards in the key window only, so mail does not appear while the user works in another app.
+  lazy var isKeyWindow: @MainActor () -> Bool = { [weak self] in self?.host()?.window?.isKeyWindow == true }
   /// The view the card joins (the window's root view) and the frame of the row or tile in it, reaching to the
   /// sidebar's trailing edge.
   var host: @MainActor () -> NSView? = { nil }
@@ -99,6 +103,7 @@ final class SitePreviewController {
   }
 
   func pointerInCardChanged(_ inside: Bool) {
+    guard !inside || shownNode != nil else { return }             // entered while the card fades away
     pointerInCard = inside
     guard shownNode != nil, !hasKeyboard else { return }
     if inside {
@@ -157,7 +162,7 @@ final class SitePreviewController {
   }
 
   private func load(_ node: NodeID, withKeyboard: Bool) {
-    guard let subject = subject(node) else { return }
+    guard let subject = subject(node), withKeyboard || isKeyWindow() else { return }
     loading?.cancel()
     loadingNode = node
     loading = Task { [weak self] in
@@ -166,7 +171,8 @@ final class SitePreviewController {
       self.loading = nil
       self.loadingNode = nil
       // The page can have closed, moved to another site or been switched off meanwhile.
-      guard self.subject(node) == subject, withKeyboard || self.hoveredNode == node else { return }
+      guard self.subject(node) == subject,
+            withKeyboard || (self.hoveredNode == node && self.isKeyWindow()) else { return }
       guard let content else { return self.hide(animated: true) }
       self.show(content, of: node, site: subject.site, withKeyboard: withKeyboard)
     }
@@ -176,13 +182,16 @@ final class SitePreviewController {
     if subject.site.script != nil, let reply = await read(subject),
        let items = SitePreviewItems(json: reply, site: subject.site) { return .items(items) }
     guard !Task.isCancelled else { return nil }
-    return await picture(subject).map(Content.picture)
+    let wasOnScreen = isOnScreen(subject)
+    guard let image = await picture(subject) else { return nil }
+    return .picture(image, isLive: wasOnScreen && isOnScreen(subject))
   }
 
   private func show(_ content: Content, of node: NodeID, site: SitePreviewSite, withKeyboard: Bool) {
     guard let host = host(), let window = host.window, let anchor = anchor(node) else { return hide(animated: false) }
     let wasShown = shownNode != nil
     if !wasShown {
+      pointerInCard = false
       // A popover the user opened is not closed by a pointer that rests on a row.
       guard withKeyboard || !OpenPopover.isOpen(in: window) else { return }
       OpenPopover.willOpen(self, in: window) { [weak self] in self?.hide(animated: true) }
@@ -246,6 +255,7 @@ final class SitePreviewController {
     view.animateOut(animated: animated && view.window != nil) { [weak self] in
       guard self?.shownNode == nil else { return }                // shown again meanwhile
       view.removeFromSuperview()
+      view.clear()                                                // no mail stays in memory
     }
     onChange?(false)
   }

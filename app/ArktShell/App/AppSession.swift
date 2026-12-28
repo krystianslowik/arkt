@@ -976,7 +976,10 @@ extension AppSession {
 extension AppSession: AppSettingsObserver {
   /// A Settings change reaches every browser window at once (the Toolbar has its own observer).
   func appSettingsDidChange(_ settings: AppSettings) {
-    for window in windows.controllers { window.tabNavigationSettings = settings.tabNavigation }
+    for window in windows.controllers {
+      window.tabNavigationSettings = settings.tabNavigation
+      window.sitePreviewSettingsDidChange()                       // #650
+    }
     windows.applyKeyHolds(settings)                   // #561: Settings > Shortcuts > Hold a key
     syncLittleArktHotKey()                            // #354: the Links switch turns the system-wide hotkey on
     crashCapture.settingsDidChange()                  // #129: the Privacy switch gates what is kept

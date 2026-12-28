@@ -111,10 +111,14 @@ final class SitePreviewView: NSView {
     self.frame = frame
     applyColors(flavor)
     var items = SitePreviewItems?.none
-    if case .items(let read) = content { items = read }
+    var isLive = false
+    switch content {
+    case .items(let read): items = read
+    case .picture(_, let live): isLive = live
+    }
     header.show(title: kind.title, icon: icon, unread: items?.unread,
-                summary: items?.summary ?? "Updated just now", flavor: flavor)
-    if case .picture(let picture) = content { show(picture) } else { pictureLayer.contents = nil }
+                summary: items?.summary ?? (isLive ? "Updated just now" : "Picture of the tab"), flavor: flavor)
+    if case .picture(let picture, _) = content { show(picture) } else { pictureLayer.contents = nil }
     pictureLayer.isHidden = pictureLayer.contents == nil
     fillRows(items?.items ?? [], kind: kind, flavor: flavor)
     let isEmpty = items?.items.isEmpty ?? false
@@ -123,10 +127,19 @@ final class SitePreviewView: NSView {
     emptyTitle.stringValue = kind == .mail ? "Inbox zero" : "Nothing planned"
     emptyText.stringValue = kind == .mail ? "No unread mail" : "No events coming up"
     footer.stringValue = items?.items.isEmpty == false ? "Click a row to open it in the tab" : "Click to open the tab"
-    setAccessibilityLabel(items == nil ? "\(kind.title) preview, picture of the tab, updated just now"
-                                       : "\(kind.title) preview")
+    let picture = isLive ? ", picture of the tab, updated just now" : ", picture of the tab"
+    setAccessibilityLabel("\(kind.title) preview" + (items == nil ? picture : ""))
     layoutParts()
     CATransaction.commit()
+  }
+
+  /// Forgets what the card showed, once it is gone.
+  func clear() {
+    pictureLayer.contents = nil
+    fillRows([], kind: .mail, flavor: .light)
+    header.show(title: "", icon: nil, unread: nil, summary: "", flavor: .light)
+    emptyTitle.stringValue = ""
+    emptyText.stringValue = ""
   }
 
   /// The page's top edge, as wide as the frame: never stretched, the rest is cut off below.
