@@ -21,6 +21,12 @@ final class WindowLeakGuard {
   /// Windows the system opens on its own (the text input window); never a test's leak.
   static let systemWindowTypes: Set<String> = ["TUINSWindow"]
 
+  /// `SPRoundedWindow` is a class of macOS's SafariPlatformSupport. One was left hidden after tests with password
+  /// fields (#122). Only that class and only while hidden: a class of ours has its module in `className`.
+  static func isHiddenPasswordWindow(className: String, isVisible: Bool) -> Bool {
+    className == "SPRoundedWindow" && !isVisible
+  }
+
   /// Test classes whose windows outlive the test although `tearDown` closes them and clears its properties: something
   /// outside the test still holds them. Each entry names the issue that tracks its fix. Keep it short.
   static let knownLeakyClasses: [String: Int] = [:]
@@ -62,7 +68,10 @@ final class WindowLeakGuard {
 
   /// The windows in `after` that were not open in `before`, except windows the system owns.
   static func leftOpen(before: Set<ObjectIdentifier>, after: [NSWindow]) -> [NSWindow] {
-    after.filter { !before.contains(ObjectIdentifier($0)) && !systemWindowTypes.contains("\(type(of: $0))") }
+    after.filter {
+      !before.contains(ObjectIdentifier($0)) && !systemWindowTypes.contains("\(type(of: $0))")
+        && !isHiddenPasswordWindow(className: $0.className, isVisible: $0.isVisible)
+    }
   }
 
   /// `NSWindow(hidden)x2,NSWindowx1`: windows counted by class and visibility, sorted.

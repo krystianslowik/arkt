@@ -101,6 +101,8 @@ final class ImportText: NSView {
   /// The part of the text drawn heavier (the Keychain line's "Choose Allow, not Always Allow").
   var emphasis: String? { didSet { if emphasis != oldValue { refresh() } } }
   var alignment: NSTextAlignment { didSet { if alignment != oldValue { refresh() } } }
+  /// A sentence in a role that otherwise has one line: it takes the lines it needs.
+  var wraps = false { didSet { if wraps != oldValue { refresh() } } }
   private let field: NSTextField?
   private let brand: BrandLabel?
 
@@ -155,7 +157,8 @@ final class ImportText: NSView {
   }
 
   private var isSingleLine: Bool {
-    switch role {
+    if wraps { return false }
+    return switch role {
     case .name, .detail, .count, .status, .heading, .eyebrow, .progressLead, .progressTrail: true
     case .title, .subtitle, .note: false
     }
@@ -634,6 +637,9 @@ final class ImportRowView: NSView {
   let detailText: ImportText
   let valueText: ImportText
   let bar: ImportBarView
+  /// Try Again, in place of the value.
+  let actionButton = ArchivePillButton(style: .quiet, title: "Try Again", metrics: .small)
+  var onAction: (@MainActor () -> Void)?
   private let hairline = CALayer()
   private(set) var row: BrowserDataImportRow?
   var showsHairline = false { didSet { needsLayout = true } }
@@ -651,7 +657,12 @@ final class ImportRowView: NSView {
     super.init(frame: .zero)
     wantsLayer = true
     layer?.addSublayer(hairline)
-    for view in [glyph, checkbox, nameText, detailText, valueText, bar] as [NSView] { addSubview(view) }
+    for view in [glyph, checkbox, nameText, detailText, valueText, bar, actionButton] as [NSView] { addSubview(view) }
+    actionButton.isHidden = true
+    actionButton.target = self
+    actionButton.action = #selector(actionPressed)
+    actionButton.setAccessibilityIdentifierWithCell("\(AXID.BrowserDataImport.tryAgain).\(kind.identifier)")
+    actionButton.setAccessibilityLabelWithCell("Try Again, \(kind.title)")
     let identifier = AXID.BrowserDataImport.row(kind.identifier)
     checkbox.setAccessibilityIdentifier(identifier)
     setAccessibilityIdentifier(identifier)
@@ -676,12 +687,16 @@ final class ImportRowView: NSView {
     needsLayout = true
   }
 
+  @objc private func actionPressed() { onAction?() }
+
   func apply(_ row: BrowserDataImportRow, animated: Bool, counting: Bool = false) {
     self.row = row
+    actionButton.isHidden = row.action == nil
     nameText.text = row.title
     nameText.tone = row.isDimmed ? .secondary : .primary
     detailText.text = row.detail ?? ""
     detailText.tone = .secondary
+    detailText.wraps = row.barFraction == nil && row.detail != nil
     valueText.text = row.value
     valueText.tone = row.isDimmed ? .secondary : .primary
     // Counts (and finished counts) take the count face; words and "x of y" the status face.
@@ -692,7 +707,8 @@ final class ImportRowView: NSView {
     // A type with nothing in it is the one row that fades; the others say it in words.
     var faded = false
     if case .checkbox(_, let isEnabled) = row.leading, !isEnabled, !counting { faded = true }
-    for text in [nameText, detailText, valueText] { text.alphaValue = faded ? 0.5 : 1 }
+    for text in [nameText, valueText] { text.alphaValue = faded ? 0.5 : 1 }
+    detailText.alphaValue = faded && row.action == nil && row.value != "" ? 0.5 : 1     // a reason stays readable
     switch row.leading {
     case .checkbox(let isOn, let isEnabled):
       checkbox.isHidden = false
@@ -720,10 +736,25 @@ final class ImportRowView: NSView {
     needsLayout = true
   }
 
-  /// The height this row takes.
-  var preferredHeight: CGFloat {
+  /// The height this row takes: more than usual for a reason that needs a second line.
+  func preferredHeight(width: CGFloat) -> CGFloat {
     guard let row else { return style.rowHeight }
-    return row.detail == nil ? style.rowHeight : style.rowHeightWithDetail
+    guard row.detail != nil else { return style.rowHeight }
+    let column = textColumn(width: width)
+    let text = nameText.fitting(width: column).height + 2 + detailText.fitting(width: column).height
+    return max(style.rowHeightWithDetail, row.barFraction == nil ? ceil(text) + 12 : 0)
+  }
+
+  private func trailingSize(width: CGFloat) -> NSSize {
+    if !actionButton.isHidden { return actionButton.intrinsicContentSize }
+    let textX = style.rowInset + style.glyphSize + style.glyphGap
+    return valueText.fitting(width: max(60, (width - textX - style.rowInset) * 0.55))
+  }
+
+  /// What the name and the detail have for their lines.
+  private func textColumn(width: CGFloat) -> CGFloat {
+    let textX = style.rowInset + style.glyphSize + style.glyphGap
+    return max(40, width - textX - style.rowInset - trailingSize(width: width).width - 12)
   }
 
   override func layout() {
@@ -732,13 +763,13 @@ final class ImportRowView: NSView {
     let slot = style.glyphSize
     let leadingX = inset
     let textX = leadingX + slot + style.glyphGap
-    let slotY = ((preferredHeight - slot) / 2).rounded()
+    let height = preferredHeight(width: bounds.width)
+    let slotY = ((height - slot) / 2).rounded()
     glyph.frame = NSRect(x: leadingX, y: slotY, width: slot, height: slot)
     checkbox.frame = glyph.frame
-    let valueMax = max(60, (bounds.width - textX - inset) * 0.55)
-    let valueSize = valueText.fitting(width: valueMax)
+    let valueSize = trailingSize(width: bounds.width)
     valueText.place(x: bounds.width - inset - valueSize.width, y: 0, width: valueSize.width)
-    let nameWidth = max(40, bounds.width - textX - inset - valueSize.width - 12)
+    let nameWidth = textColumn(width: bounds.width)
     let barOn = !bar.isHidden
     let nameHeight = nameText.fitting(width: nameWidth).height
     let detailHeight = detailText.fitting(width: nameWidth).height
@@ -746,7 +777,7 @@ final class ImportRowView: NSView {
     var stack = nameHeight
     if detailHeight > 0 { stack += 2 + detailHeight }
     if barOn { stack += barGap + style.rowBarHeight }
-    let top = ((preferredHeight - stack) / 2).rounded()
+    let top = ((height - stack) / 2).rounded()
     nameText.place(x: textX, y: top, width: nameWidth)
     var next = top + nameHeight
     if detailHeight > 0 {
@@ -758,8 +789,13 @@ final class ImportRowView: NSView {
       bar.frame = NSRect(x: textX, y: (next + barGap).rounded(), width: barWidth, height: style.rowBarHeight)
     }
     // The value sits on the name's baseline row (the first line), centered when there is no detail.
-    let valueY = detailHeight > 0 || barOn ? top + (nameHeight - valueSize.height) / 2 : (preferredHeight - valueSize.height) / 2
+    let valueY = detailHeight > 0 || barOn ? top + (nameHeight - valueSize.height) / 2 : (height - valueSize.height) / 2
     valueText.frame.origin.y = valueY.rounded()
+    if !actionButton.isHidden {
+      actionButton.frame = NSRect(
+        x: bounds.width - inset - valueSize.width, y: ((height - valueSize.height) / 2).rounded(),
+        width: valueSize.width, height: valueSize.height)
+    }
     OnboardingMotion.set {
       hairline.backgroundColor = style.palette.hairline.cgColor
       hairline.isHidden = !showsHairline

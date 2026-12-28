@@ -84,6 +84,24 @@ struct DialogContentTests {
     }
   }
 
+  // MARK: The last Incognito window (#557)
+
+  @Test(arguments: [(1, "Stop 1 download and close?"), (3, "Stop 3 downloads and close?")])
+  func closingTheLastIncognitoWindowNamesItsDownloads(count: Int, title: String) {
+    let content = DialogContent.closeIncognito(stoppingDownloads: count)
+    #expect(content.title == title)
+    #expect(content.paragraphs.map(\.text)
+      == ["This is the last Incognito window. Incognito downloads that haven't finished will stop."])
+    #expect(content.primaryTitle == "Close" && content.cancelTitle == "Keep" && content.isDestructive)
+    #expect(content.defaultButton == .cancel && content.escapeAnswersCancel, "Return and Escape both keep it")
+    #expect(content.primaryHelp == "Stops the downloads and closes the window")
+    let ofOneProfile = DialogContent.closeIncognito(stoppingDownloads: count, ofOneProfile: true)
+    #expect(ofOneProfile.title == title)
+    #expect(ofOneProfile.paragraphs.map(\.text)
+      == ["This is the last Incognito window of this profile. "
+        + "Its Incognito downloads that haven't finished will stop."])
+  }
+
   // MARK: Crash report ask (#129)
 
   @Test func theCrashReportAskIsTheSharedAlertWithThreeAnswers() {

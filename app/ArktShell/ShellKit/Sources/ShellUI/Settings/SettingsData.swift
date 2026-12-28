@@ -19,6 +19,8 @@ public struct SettingsServices {
   public var crashReportCount: @MainActor () -> Int = { 0 }
   /// Send Crash Report: opens the newest kept report as a prefilled GitHub issue in the browser.
   public var sendCrashReport: @MainActor () -> Void = {}
+  /// The engine's pages can be captured (#646); without it the setting for a held drag is not listed.
+  public var offersCapture = false
   /// The menu Settings > Shortcuts lists.
   public var shortcutsMenu: @MainActor () -> NSMenu? = { NSApp.mainMenu }
   /// Optional editor supplied by the app for shortcut changes.
@@ -32,6 +34,10 @@ public struct SettingsServices {
   /// Opens a URL in a new tab of the frontmost browser window, or of a new window when none is open: chrome://extensions
   /// on an extension that needs new permissions (#600).
   public var openInBrowser: (@MainActor (URL) -> Void)?
+  /// The engine's page with the saved passwords (#632); the row is hidden while nil.
+  public var passwordPage: @MainActor () -> URL? = { nil }
+  /// The engine's permissions per site (#629): Settings > Sites, shown while it can change a site without a tab.
+  public var siteSettings: (any EngineSiteSettings)?
   /// Whether a binding conflicts with a system shortcut (BH-199): the static list of macOS defaults.
   public var isSystemShortcut: @MainActor (ShortcutBinding) -> Bool = { SystemShortcuts.contains($0) }
   /// The Spaces, in sidebar order.
@@ -43,6 +49,12 @@ public struct SettingsServices {
   public var openLibrary: (@MainActor () -> Void)?
   /// Settings > Spaces and Profiles > Archive (#448); no Archive group while nil.
   public var archiveRows: SettingsArchiveRows?
+  /// Settings > Privacy and Security > Clear browsing data (#637); no row while nil: the engine cannot clear.
+  public var browsingDataTarget: (@MainActor () -> BrowsingDataTarget)?
+  /// Settings > Spaces and Profiles > Profiles (#611); nothing about profiles while nil or not offered.
+  public var profiles: (any SettingsProfiles)?
+  /// The engine's own settings (#616, #628, #629); no row of theirs while nil, nor for what it says it does not have.
+  public var enginePreferences: (any EnginePreferences)?
 
   public init() {}
 }
@@ -81,6 +93,8 @@ public struct SettingsSpaceSummary: Equatable, Sendable {
   public var icon: SpaceIconInfo?
   public var pinned: Int
   public var today: Int
+  /// The id of its profile (#611).
+  public var profile = "default"
 
   /// "6 pinned, 4 in Today".
   public var detail: String { "\(pinned) pinned, \(today) in Today" }
@@ -92,7 +106,7 @@ public struct SettingsSpaceSummary: Equatable, Sendable {
       return SettingsSpaceSummary(id: id, title: space.title,
                                   gradient: space.theme.baseColors, icon: space.icon,
                                   pinned: source.children(of: .pinned(id)).count,
-                                  today: source.children(of: .today(id)).count)
+                                  today: source.children(of: .today(id)).count, profile: space.profile)
     }
   }
 }

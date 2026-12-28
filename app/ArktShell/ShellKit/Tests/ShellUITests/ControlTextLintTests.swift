@@ -18,13 +18,13 @@ struct ControlTextLintTests {
   /// The one place that makes the plain calls.
   static let helperFile = "NSControl+AXID.swift"
 
-  /// Receivers that are no controls: windows, plain views, rows and elements. `cell` is the cell itself, `header` the
-  /// command bar's group header, a text field that is listed as itself, and `super` its override. `menu` is always an
-  /// `NSMenu`, which has no cell: never give a pop-up button that name.
+  /// Receivers that are no controls: windows, plain views, rows and elements. `editor` is a text view, `cell` is the
+  /// cell itself, `header` the command bar's group header, a text field that is listed as itself, and `super` its
+  /// override. `menu` is always an `NSMenu`, which has no cell: never give a pop-up button that name.
   static let views: Set<String> = [
     "panel",
     "window", "element", "stageElement", "row", "rowView", "tile", "bar", "list", "card", "details", "hintView",
-    "emptyView", "checkbox", "header", "cell", "super", "menu",
+    "editor", "emptyView", "checkbox", "header", "cell", "super", "menu", "progressBar",
   ]
 
   static let appKitControls: Set<String> = [

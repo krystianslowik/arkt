@@ -1,9 +1,9 @@
 import Foundation
 import XCTest
 
-/// Waits on accessibility state, never on time (plan, Rules: "No sleeps"). Every wait is an
-/// `XCTNSPredicateExpectation` evaluated by `XCTWaiter`, and fails the test with the element's description when it
-/// times out.
+/// Waits on accessibility state, never on time (plan, Rules: "No sleeps"). `until` looks once at the start, then is
+/// an `XCTNSPredicateExpectation` evaluated by `XCTWaiter`, and fails the test with the element's description when it
+/// times out. `stays` is the one fixed wait, for something that must not happen.
 @MainActor
 enum Waits {
   /// The default timeout in seconds before scaling.
@@ -29,6 +29,10 @@ enum Waits {
   /// Once the test has failed this returns false at once. With Xcode 26.6 `continueAfterFailure = false` does not stop
   /// an `async` test: its body runs on with every click ignored, and each later wait used up its timeout (#799).
   /// Asserts after that point see a stale app; only the first failure counts.
+  ///
+  /// The look at the start saves the second an `XCTNSPredicateExpectation` lets pass before its own first look, more
+  /// than half of the suite's time (#181). So a wait that holds at once gives the app no time to do something wrong: a
+  /// check that something did not happen needs `stays` before it.
   @discardableResult
   static func until(
     _ what: @autoclosure () -> String,
@@ -38,6 +42,7 @@ enum Waits {
     _ condition: @escaping @MainActor () -> Bool
   ) -> Bool {
     if let run = test?.testRun, run.totalFailureCount > 0 { return false }
+    if condition() { return true }
     let predicate = NSPredicate { _, _ in MainActor.assumeIsolated { condition() } }
     let expectation = XCTNSPredicateExpectation(predicate: predicate, object: nil)
     let limit = scaled(timeout)
@@ -45,6 +50,34 @@ enum Waits {
     guard result == .completed else {
       XCTFail("timed out after \(limit) s waiting for \(what())", file: file, line: line)
       return false
+    }
+    return true
+  }
+
+  /// Watches that `condition` still holds after a second, for checks that something did not happen (no tab added, no
+  /// second request, a control that stays disabled). An absence has no event to wait for, so an inverted expectation
+  /// runs out before each of the two looks, after one second and once `duration` has passed.
+  ///
+  /// The looks are not inside a waiter: one whose time runs out interrupts the query it is in, which fails the test
+  /// with "Failed to resolve remote element ... Interrupted by waiter" although nothing changed. Reading the labels of
+  /// seven rows takes most of a second in CI.
+  @discardableResult
+  static func stays(
+    _ what: @autoclosure () -> String,
+    for duration: TimeInterval = 1.5,
+    file: StaticString = #filePath,
+    line: UInt = #line,
+    _ condition: @escaping @MainActor () -> Bool
+  ) -> Bool {
+    if let run = test?.testRun, run.totalFailureCount > 0 { return false }
+    for pause in [1, duration - 1] {
+      let nothing = XCTestExpectation(description: "nothing")
+      nothing.isInverted = true
+      _ = XCTWaiter().wait(for: [nothing], timeout: pause)
+      guard condition() else {
+        XCTFail("did not stay: \(what())", file: file, line: line)
+        return false
+      }
     }
     return true
   }

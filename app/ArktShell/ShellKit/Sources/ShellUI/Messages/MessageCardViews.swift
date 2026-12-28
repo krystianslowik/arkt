@@ -102,6 +102,12 @@ protocol MessageCardContent: MessageItemView {
   var countText: String? { get set }
   /// Lays the card out for `width` and returns the height it needs.
   func layoutContent(width: CGFloat) -> CGFloat
+  /// The buttons that answer: when one of them moves, the card is protected again.
+  var answerButtons: [NSButton] { get }
+}
+
+extension MessageCardContent {
+  var answerButtons: [NSButton] { keyboardControls }
 }
 
 // MARK: - Question
@@ -196,6 +202,27 @@ final class QuestionCardView: NSView, MessageCardContent {
     }
   }
 
+  /// Shortens the asking site inside the engine's title by the shell's rule for site names (`SiteText`), so its domain
+  /// and the words after it stay on the title's two lines. The tooltip and VoiceOver keep the whole title.
+  private func fitTitle(width: CGFloat) {
+    titleField.stringValue = request.title
+    guard !request.origin.isEmpty, let range = request.title.range(of: request.origin) else { return }
+    let bounds = NSRect(x: 0, y: 0, width: width, height: 10_000)
+    func title(_ site: String) -> String { request.title.replacingCharacters(in: range, with: site) }
+    // With its line limit the cell never asks for more than two lines, so the limit is off for the comparison.
+    func height(lines: Int) -> CGFloat {
+      titleField.maximumNumberOfLines = lines
+      return titleField.cell?.cellSize(forBounds: bounds).height ?? 0
+    }
+    let limit = titleField.maximumNumberOfLines
+    let site = SiteText(hostOrAddress: request.origin).fitted {
+      titleField.stringValue = title($0)
+      return height(lines: 0) <= height(lines: limit)
+    }
+    titleField.maximumNumberOfLines = limit
+    titleField.stringValue = title(site)
+  }
+
   func layoutContent(width: CGFloat) -> CGFloat {
     setFrameSize(NSSize(width: width, height: frame.height))
     let pad = MessageMetrics.padding, room = max(0, width - 2 * pad)
@@ -208,6 +235,7 @@ final class QuestionCardView: NSView, MessageCardContent {
       y += height
     }
     let line = ceil(titleField.font?.boundingRectForFont.height ?? 16)
+    fitTitle(width: room + 2 * DialogSheetView.labelTextInset)
     place(titleField)
     if titleField.frame.height > 2 * line + 2 {
       titleField.frame.size.height = 2 * line
@@ -314,6 +342,7 @@ final class StatusLineView: InfobarRowView {
   func layoutContent(maxWidth: CGFloat) -> NSSize {
     let bar = ControlStyle.barHeight, gap = ControlStyle.gap
     let leading = ControlStyle.barPadding + (hasIcon ? look.iconSize + gap : 0)
+    fitButtons(in: maxWidth - ControlStyle.barPadding - ControlStyle.barButtonPadding)
     let group = buttonGroup
     let close = closeButton.map { $0.size.height } ?? 0
     let buttons = group.row.isEmpty ? 0 : group.rowWidth

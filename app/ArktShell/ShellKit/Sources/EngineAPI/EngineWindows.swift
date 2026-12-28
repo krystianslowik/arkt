@@ -9,7 +9,7 @@ public struct EngineWindowID: Hashable, Sendable, CustomStringConvertible {
   public var description: String { rawValue.uuidString }
 }
 
-/// Opaque profile identity. One profile this week; the value is the engine's profile id.
+/// Opaque profile identity: the engine's profile id, which is also the shell's (`EngineProfileID.default`).
 public struct EngineProfileID: Hashable, Sendable, CustomStringConvertible {
   public let rawValue: String
   public init(_ rawValue: String) { self.rawValue = rawValue }
@@ -41,10 +41,13 @@ public enum EngineWindowEvent: Equatable, Sendable {
   case windowClosed(EngineWindowID, reason: WindowCloseReason)
   /// The extension action list of the window changed (`EngineExtensions`).
   case extensionActionsChanged(EngineWindowID)
+  /// What holds the window's screen or pointer changed (`EngineFullScreen`, #613, #626); nil when nothing does.
+  case exclusiveAccessChanged(EngineWindowID, ExclusiveAccess?)
 
   public var windowID: EngineWindowID {
     switch self {
-    case .windowOpened(let id), .windowClosed(let id, _), .extensionActionsChanged(let id): id
+    case .windowOpened(let id), .windowClosed(let id, _), .extensionActionsChanged(let id),
+         .exclusiveAccessChanged(let id, _): id
     }
   }
 }
@@ -94,11 +97,17 @@ public protocol EngineWindowHosting: AnyObject {
   /// engine's navigation start: it must not call the engine. To open the link elsewhere, answer `.cancel` and act
   /// after the call returns. Default (`EngineLinks.swift`): `.navigate`.
   func decideLinkActivation(_ activation: EngineLinkActivation) -> EngineLinkDecision
-  /// A key down that a page of this window did not handle (an Esc, or an F6 without modifiers, the page did not use),
-  /// with the tab it was sent to.
-  /// True when the host took it. Called after the engine finished with the event, never from inside the page's own
-  /// handling. Default: false.
+  /// A key down that a page of this window did not handle, with the tab it was sent to: an Esc, or an F6 without
+  /// modifiers; with `EngineClient.reportsPageKeys` every shortcut without Command. True when the host took it.
+  /// Called after the engine finished with the event, never from inside the page's own handling. Default: false.
   func handleUnhandledKeyDown(_ event: NSEvent, in tab: TabID?) -> Bool
+  /// A shortcut that a page of this window used (`EngineClient.reportsPageKeys`, #441). Called as the one above.
+  /// Default: nothing.
+  func keyDownUsedByPage(_ event: NSEvent, in tab: TabID?)
+
+  /// A blank or incognito window: its pages never reach the browsing history (#631, contract rule 28). Read whenever a
+  /// page would be written. No default, and true when the host cannot tell: a page written by mistake is a leak.
+  var isPrivate: Bool { get }
 }
 
 /// Why the engine asks for a window of its own (Decision 2).

@@ -37,6 +37,9 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   public var onTabEnteredToday: (@MainActor (NodeID) -> Void)? {
     didSet { mover.restartIdleClock = onTabEnteredToday }
   }
+  /// Asks before rows go to a Space with another profile and opens their pages again there (#101). Without it, such a
+  /// Space takes none.
+  public var profileMover: ProfileMover? { didSet { model.asksAcrossProfiles = profileMover != nil } }
   /// The favicon an open window has for a tab.
   public var openFavicon: (@MainActor (NodeID) -> NSImage?)?
   /// The stored favicons of tabs no window has one for.
@@ -409,8 +412,8 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
 
   // MARK: Moving
 
-  /// The other Spaces rows of `space` can go to, in sidebar order. One with another profile is left out: that move has
-  /// to be asked first (#611).
+  /// The other Spaces rows of `space` can go to, in sidebar order. One with another profile is left out where that move
+  /// cannot be asked first (#611).
   func moveTargets(from space: SpaceID) -> [SpacesTarget] {
     let profile = source.space(space)?.profile
     var names: Set<String> = []
@@ -419,7 +422,7 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
       guard let info = source.space(id) else { return nil }
       var name = info.title                          // a later one with the same name gets its position
       while !names.insert(name).inserted { name += ", \((index + 1).formatted()) of \(count.formatted())" }
-      return id != space && info.profile == profile ? SpacesTarget(id: id, title: name) : nil
+      return id != space && (profileMover != nil || info.profile == profile) ? SpacesTarget(id: id, title: name) : nil
     }
   }
 
@@ -451,8 +454,20 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
 
   @discardableResult
   private func perform(_ nodes: [NodeID], to place: SpacesPlace) -> Bool {
+    let location: SidebarLocation = switch place {
+    case .space(let id): .today(id)
+    case .at(let location, _): location
+    }
+    let asked = profileMover?.move(mover.moved(nodes), to: location, on: board.window,
+                                   onError: { [weak self] in self?.showError($0) }) { [weak self] in
+      self?.write(nodes, to: place, acrossProfiles: true) ?? false
+    }
+    return asked ?? write(nodes, to: place, acrossProfiles: false)
+  }
+
+  private func write(_ nodes: [NodeID], to place: SpacesPlace, acrossProfiles: Bool) -> Bool {
     do {
-      guard let move = try mover.move(nodes, to: place) else { return false }
+      guard let move = try mover.move(nodes, to: place, acrossProfiles: acrossProfiles) else { return false }
       undoStack.append(move)
       if undoStack.count > Self.undoLimit {
         undoStack.removeFirst()
@@ -550,13 +565,36 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   /// next older one is tried. One the sidebar refuses whole stays the newest, so it can be tried again, and no older
   /// one goes before it. When only some rows are refused, the others go back and the refused ones stay where they are.
   /// False when there was nothing to take back.
+  ///
+  /// A page that has to open again in its old profile and asks before it closes is asked first (#101). The move stays
+  /// the newest until every page has agreed to go; one that stays, or that waits for an answer already, stops it. After
+  /// an answer (`isAnswered`) the same move goes on, and never an older one.
   @discardableResult
   private func step(from: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>,
                     to: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>, verb: String,
-                    triesOlder: Bool = true) -> Bool {
+                    triesOlder: Bool = true, isAnswered: Bool = false) -> Bool {
     toasts.dismiss { $0.kind == .undo }
-    while let move = self[keyPath: from].popLast() {
-      let (again, wasRefused) = mover.undo(move)
+    while let move = self[keyPath: from].last {
+      let tabs = mover.tabsChangingProfile(undoing: move)
+      if let profileMover, !tabs.isEmpty {
+        if profileMover.isWaitingToClose(tabs) {
+          showError(ProfileMover.waitsToClose)
+          return true                                          // it stays the newest: nothing older goes first
+        }
+        if !isAnswered { profileMover.showLeftPages() }           // of an Undo that never got its answer
+        let asks = profileMover.askBeforeClosing(tabs) { [weak self] leaves in
+          guard let self else { return }
+          if leaves, self[keyPath: from].last == move {
+            step(from: from, to: to, verb: verb, triesOlder: false, isAnswered: true)
+            return
+          }
+          profileMover.showLeftPages()
+          if !leaves { showError(ProfileMover.staysOpen) }
+        }
+        if asks { return true }
+      }
+      self[keyPath: from].removeLast()
+      let (again, wasRefused) = takeBack(move, reloading: tabs)
       if let again {
         self[keyPath: to].append(again)
         showMoved(again)
@@ -568,6 +606,17 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
       if !triesOlder { return false }
     }
     return false
+  }
+
+  /// The pages of `tabs` open again in their old profile.
+  private func takeBack(_ move: SpacesMove, reloading tabs: [NodeID]) -> (again: SpacesMove?, wasRefused: Bool) {
+    guard !tabs.isEmpty, let profileMover else { return mover.undo(move) }
+    var result: (again: SpacesMove?, wasRefused: Bool) = (nil, true)            // refused, unless it gets to the rows
+    profileMover.exchange(tabs) {
+      result = mover.undo(move)
+      return result.again != nil
+    }
+    return result
   }
 
   // MARK: Dragging

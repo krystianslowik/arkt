@@ -233,12 +233,13 @@ extension ShellWindowController {
       refreshToolbar(toolbar, tab: pane.flatMap { engineTab(of: $0) })
     }
     closePageInfoIfItsPaneBarWent()
+    refreshBoosts()                                                 // #645
   }
 
   /// The glyph of pane `index`'s Toolbar (#698): focuses that pane, as its other buttons do, then opens the window's
   /// page info panel for its tab below that glyph, or closes it. The panel follows the focused tab, so focusing
   /// another pane closes it.
-  private func toggleSiteControls(fromPane index: Int, bar: URLBarView) {
+  func toggleSiteControls(fromPane index: Int, bar: URLBarView) {
     guard bar.siteSymbol != nil, let tab = focusPaneForToolbar(index) else { return }
     splitState.pageInfoCard = pageInfo.toggle(for: tab, anchoredTo: bar) ? index : nil
   }
@@ -266,6 +267,7 @@ extension ShellWindowController {
     let snapshot = tab.flatMap { engine.snapshot(of: $0) }
     toolbar.urlBar.url = snapshot?.url
     refreshSiteGlyph(of: toolbar.urlBar, tab: tab)
+    toolbar.urlBar.mediaUse = snapshot?.mediaUse ?? []
     toolbar.setHistory(canGoBack: snapshot?.canGoBack ?? false, canGoForward: snapshot?.canGoForward ?? false)
   }
 
@@ -288,7 +290,7 @@ extension ShellWindowController {
   }
 
   /// Focuses pane `index` when it is not focused yet and returns its tab (nil: no page).
-  private func focusPaneForToolbar(_ index: Int) -> TabID? {
+  func focusPaneForToolbar(_ index: Int) -> TabID? {
     guard splitState.panes.indices.contains(index) else { return nil }
     let pane = splitState.panes[index]
     guard let tab = engineTab(of: pane) else { return nil }
@@ -708,7 +710,19 @@ extension ShellWindowController {
   }
 
   /// Performs a drop as one source write; the dropped tab gets focus. A full split shows "Cannot Add New Pane".
+  /// A tab of another profile is asked about first (#101); the drop is resolved again after the answer.
   private func performDrop(of node: NodeID, in zone: SplitDropZone) -> Bool {
+    guard let drop = splitDrop(of: node, in: zone) else { return false }
+    let location: SidebarLocation? = switch drop {
+    case .newSplit(let target, _, _): .split(target)
+    case .addPane(let split, _): .split(split)
+    case .full, .movePane: nil
+    }
+    guard let location else { return addPane(node, in: zone) }
+    return movingAcrossProfiles([node], to: location) { [weak self] in self?.addPane(node, in: zone) ?? false }
+  }
+
+  private func addPane(_ node: NodeID, in zone: SplitDropZone) -> Bool {
     guard let drop = splitDrop(of: node, in: zone) else { return false }
     let mutation: SidebarMutation
     if case .movePane = drop { mutation = .editSplit } else { mutation = .addPane }

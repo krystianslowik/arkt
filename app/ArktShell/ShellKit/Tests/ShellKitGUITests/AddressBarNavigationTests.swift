@@ -112,6 +112,34 @@ final class AddressBarNavigationTests: XCTestCase {
     XCTAssertEqual(engine.addressBarNavigations.map(\.url.host), ["second-page.example"])
   }
 
+  // MARK: Searches (#819)
+
+  func testASearchIsToldFromAnAddress() throws {
+    let (set, engine) = makeSet()
+    let window = set.openWindow(opensFirstTab: true)
+    let tab = try XCTUnwrap(window.currentTab)
+
+    type("tide tables", in: window, engine: engine)
+    type("next.example", in: window, engine: engine)
+
+    XCTAssertEqual(engine.addressBarNavigations.map(\.tab), [tab, tab])
+    XCTAssertEqual(engine.addressBarNavigations.map(\.isSearch), [true, false])
+    XCTAssertEqual(engine.addressBarNavigations.first?.url, URLInputParser.searchURL(for: "tide tables"))
+  }
+
+  func testAPrivatePageSearchIsToldFromAnAddress() throws {
+    let (set, engine) = makeSet()
+    let window = set.openWindow(opensFirstTab: false)
+    window.makeIncognito()
+    window.sidebarController.view.privatePages.reduceMotion = { true }
+    window.openPrivately(EngineWorld.url("first"))
+
+    type("tide tables", in: window, engine: engine)
+    type("next.example", in: window, engine: engine)
+
+    XCTAssertEqual(engine.addressBarNavigations.map(\.isSearch), [true, false])
+  }
+
   /// Reopening a closed private page navigates nothing from the address bar.
   func testOpeningAPrivatePageInCodeIsNotAnAddressBarNavigation() throws {
     let (set, engine) = makeSet()

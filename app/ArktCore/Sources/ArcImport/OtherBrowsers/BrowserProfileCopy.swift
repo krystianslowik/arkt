@@ -28,10 +28,12 @@ public struct BrowserProfileCopy: Sendable {
   static let maxBookmarksFileSize = BookmarksFile.maxSize
 
   /// Throws only when the private folder cannot be made; a file that cannot be copied is reported when it is read.
+  /// Without `includesBookmarks` the bookmark files are not touched (Firefox keeps them in the history's database).
   public static func make(
     of profile: BrowserProfile, scratchParent: URL = FileManager.default.temporaryDirectory,
-    operations: ArcProfileSnapshot.Operations = .live
+    includesBookmarks: Bool = true, operations: ArcProfileSnapshot.Operations = .live
   ) throws -> BrowserProfileCopy {
+    let bookmarkFiles = includesBookmarks ? bookmarkFiles : []
     let databases = [profile.browser == .firefox ? FirefoxProfiles.database : "History"]
     let documents = profile.browser == .firefox ? [] : bookmarkFiles.map(\.1)
     let entries = databases.map { ArcProfileSnapshot.Entry(label: $0, candidates: [$0], hasCompanions: true) }
@@ -117,14 +119,14 @@ public struct BrowserProfileCopy: Sendable {
 }
 
 extension BookmarksReader.Result {
-  /// Only pages, and no user name or password in an address; what is left out is counted.
+  /// Only pages, no date in the future, and no user name or password in an address; what is left out is counted.
   func cleaned() -> Self {
     var result = self
     result.bookmarks = bookmarks.compactMap { bookmark in
       guard let url = ImportedAddress.cleaned(bookmark.url) else { return nil }
       return BookmarkRecord(
         root: bookmark.root, folderPath: bookmark.folderPath, title: bookmark.title, url: url, guid: bookmark.guid,
-        dateAdded: bookmark.dateAdded)
+        dateAdded: ImportedDate.checked(bookmark.dateAdded))
     }
     result.skippedNodes += bookmarks.count - result.bookmarks.count
     return result

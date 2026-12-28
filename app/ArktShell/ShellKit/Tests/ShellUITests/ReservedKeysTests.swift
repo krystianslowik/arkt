@@ -23,6 +23,7 @@ struct ReservedKeysTests {
     (kVK_ANSI_C, "c", NSEvent.ModifierFlags([.command, .shift, .control]).rawValue),   // KB-015 (#118)
     (kVK_ANSI_V, "v", NSEvent.ModifierFlags([.command, .option]).rawValue),            // KB-016 (#118)
     (kVK_ANSI_K, "k", NSEvent.ModifierFlags([.command, .shift]).rawValue),             // KB-019 (#110): clear Today
+    (kVK_ANSI_2, "2", NSEvent.ModifierFlags([.command, .shift]).rawValue),             // KB-061 (#646): Capture
   ])
   func `every reserved letter key matches`(keyCode: Int, character: String, modifiers: UInt) {
     #expect(keys.matches(keyCode: UInt16(keyCode), character: character,
@@ -189,9 +190,9 @@ struct ReservedKeysTests {
     let spaces = SpacesMenu(leading: [], trailing: [])
     spaces.entries = { (0..<12).map { SpacesMenu.Entry(id: SpaceID(), title: "S\($0)") } }
     spaces.refreshList()
-    let items = Self.flattened(spaces.items + SplitMenu.items())
+    let items = Self.flattened(spaces.items + SplitMenu.items() + TabsMenu.items())
     let keyed = items.filter { !$0.keyEquivalent.isEmpty && !$0.keyEquivalentModifierMask.contains(.command) }
-    #expect(keyed.count >= 9 + 8, "the Space and Split View items carry keys")
+    #expect(keyed.count >= 9 + 8 + 1, "the Space and Split View items and Reveal Current Tab carry keys")
     for item in keyed {
       let reserved = keys.matches(keyCode: UInt16.max, character: item.keyEquivalent,
                                   modifiers: item.keyEquivalentModifierMask)

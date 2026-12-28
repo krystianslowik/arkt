@@ -42,6 +42,7 @@ public struct ReservedKeys: Sendable {
   /// Cmd-T, Shift-Cmd-T (Reopen Closed Tab, KB-010, #346), Cmd-L, Cmd-W, Shift-Cmd-W, Cmd-N, Cmd-Q, Cmd-D (KB-012,
   /// #108), Shift-Cmd-K (Clear Today Tabs, KB-019, #110), Cmd-Opt-Right, Cmd-Opt-Left, and the tab switcher's
   /// Ctrl-Tab and Ctrl-Shift-Tab (#103; `ShellWindow.sendEvent` already hands those to the switcher before any view).
+  /// Shift-Cmd-2 is Capture (KB-061, #646).
   /// The copy-link keys (KB-013 to KB-016, #118) are here too: a page must not swallow them. Incognito
   /// (Shift-Cmd-N, KB-007) and Blank Window (Ctrl-Cmd-N, KB-006) are reserved with them (#487). Cmd-Z stays the
   /// page's first (`ReopenUndoRouter`). Cmd-E (KB-047, #599) is reserved only while an extension is pinned
@@ -50,7 +51,8 @@ public struct ReservedKeys: Sendable {
   /// #489: every main-menu key equivalent without Cmd is reserved too: Space 1 to 9 (Ctrl-1 ... Ctrl-9) and the Split
   /// View items (Ctrl-Shift-=, -, ], [, 1 ... 4). A focused page takes any key equivalent first, and the engine hands
   /// only the Cmd keys it did not use back to the menu (`ArktBrowserWindow::HandleKeyboardEvent`), so without this a
-  /// page that has focus (after every reload) drops them. F12 (Developer Tools, KB-049) has no Cmd either.
+  /// page that has focus (after every reload) drops them. F12 (Developer Tools, KB-049) and Ctrl-Space (Reveal Current
+  /// Tab, KB-036) have no Cmd either.
   public static let arkt = ReservedKeys([
     Key(keyCode: kVK_ANSI_T, character: "t", modifiers: .command),
     Key(keyCode: kVK_ANSI_T, character: "t", modifiers: [.command, .shift]),
@@ -67,11 +69,13 @@ public struct ReservedKeys: Sendable {
     Key(keyCode: kVK_ANSI_C, character: "c", modifiers: [.command, .shift, .control]),   // KB-015
     Key(keyCode: kVK_ANSI_V, character: "v", modifiers: [.command, .option]),            // KB-016
     Key(keyCode: kVK_ANSI_K, character: "k", modifiers: [.command, .shift]),             // KB-019 (#110)
+    Key(keyCode: kVK_ANSI_2, character: "2", modifiers: [.command, .shift], matchesKeyCode: true),   // KB-061 (#646)
     Key(keyCode: kVK_RightArrow, character: "", modifiers: [.command, .option]),
     Key(keyCode: kVK_LeftArrow, character: "", modifiers: [.command, .option]),
     Key(keyCode: kVK_Tab, character: "", modifiers: .control),
     Key(keyCode: kVK_Tab, character: "", modifiers: [.control, .shift]),
     Key(keyCode: kVK_F12, character: "", modifiers: []),                                // KB-049 (#119)
+    Key(keyCode: kVK_Space, character: " ", modifiers: .control),                       // KB-036 (#441)
   ] + spaceKeys + splitKeys)
 
   /// Ctrl-1 ... Ctrl-9 (KB-035, BH-041: `SpacesMenu`). The numeric keypad digits count too, with or without Shift:

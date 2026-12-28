@@ -13,7 +13,10 @@ enum FacadeScript: String, CaseIterable, Sendable {
 }
 
 /// The shared contract against `ChromiumEngine` over the scripted facade, in plain `swift test` (no Chromium). Every
-/// harness driver of a rule it runs is present, so no rule is reported as not applicable. Rule 34 waits for #568.
+/// harness driver of a rule it runs is present, so no rule is reported as not applicable.
+/// Rule 28 waits for #631, rule 29 for #646, rule 30 for #637, rule 31 for #122, rule 32 for #616, rule 33 for
+/// #613, rule 34 for #568, rule 35 for #639, rule 36 for #645, rule 37 for #612, rule 38 for #627, rule 39 for
+/// #996, rules 41 and 42 for #101, rule 43 for #629, rule 44 for #630, rule 45 for #117.
 @MainActor
 struct ChromiumEngineContractTests {
   @Test(arguments: ContractCheck.chromiumChecks, FacadeScript.allCases)
@@ -46,11 +49,55 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 58)
+    #expect(names.count == 106)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
-    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...27).union([34]))
+    #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...45))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
-    #expect(ContractCheck.chromiumDeferred.map(\.check) == [.selectionIsReported], "rule 34 joins with #568")
-    #expect(ContractCheck.chromiumDeferred.map(\.issue) == [568])
+    // Rule 28: Chromium's browsing history is not in the engine yet (#631).
+    // Rule 29: full page captures join with #646.
+    // Rule 30: clearing browsing data joins with #637.
+    // Rule 31: page prompts join with #122.
+    // Rule 32: the engine's own preferences join with #616.
+    // Rule 33: full screen joins with #613.
+    // Rule 34: the page's selection joins with #568.
+    // Rule 35: bookmarks by text join with #639.
+    // Rule 36: Boosts join with #645.
+    // Rule 37: it cannot open a tab with a saved list (#612).
+    // Rule 38: web notifications join with #627.
+    // Rule 39: docked Developer Tools join with #996.
+    // Rule 40: what became of a page's shortcuts joins with #441.
+    // Rules 41 and 42: other profiles join with #101.
+    // Rule 43: a site's permissions without a tab join with the engine half of #629.
+    // Rule 44: the developer commands on a site join with #630.
+    // Rule 45: what a page uses and plays joins with #117.
+    #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule))
+      == [28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 557 }.map(\.check)
+      == [.privatePagesNeverReachTheHistory, .clearKeepsPrivateAndNormalDataApart])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 122 }.allSatisfy { $0.check.rule == 31 })
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 568 }.map(\.check) == [.selectionIsReported])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 441 }.map(\.check) == [.pageShortcutIsReportedOnce])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 613 }.map(\.check)
+      == [.fullScreenIsReportedAndLeftOnce])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 639 }.map(\.check)
+      == [.bookmarksAreFoundByWordStarts, .bookmarksNameTheirFoldersAndKeepTheLimit,
+          .bookmarksStayInTheirProfile])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 627 }.map(\.check)
+      == [.notificationNamesItsSiteAndLeavesOnce, .notificationClickIsTheShellsFirst, .notificationKeepsItsPrivateMark])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 645 }.map(\.check)
+      == [.boostsNameTheSiteOfAPage, .noBoostInAWindowAnExcludedOneOpens, .pickingEndsOnceWithItsPage])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 629 }.map(\.check)
+      == [.siteChangesWithoutATab, .siteResetWithoutATabLeavesTheList, .anyChoiceEndsAPause,
+          .autoPictureInPictureWithoutATab])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 616 }.map(\.check)
+      == [.cookieBlockingIsReadBackAndResetForgetsTheChoice, .safeBrowsingIsReadBackAndResetForgetsTheChoice,
+          .defaultPermissionsAreReadBackAndRefuseAllow])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 996 }.map(\.check)
+      == [.dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 101 }.map(\.check)
+      == [.profileIsDeletedOnceItsWindowsAreClosed, .downloadNamesTheProfileOfItsPage,
+          .historyOfAProfileIsThereWhileItIsOpen, .visitIsListedOnlyInItsProfile])
+    #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 637 }.map(\.check)
+      == [.clearingRemovesOnlyTheKindsAsked])
   }
 }

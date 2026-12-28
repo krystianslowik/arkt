@@ -40,7 +40,7 @@ closes, no ad blocking row, unbuilt rows shown disabled, width 680.
 | Shortcut conflict | mustard warning triangle (mustard as a stroke), two buttons | neutral exclamation glyph in a row-shaped notice; Use Command-E primary pill, Keep Command-S text link | mustard is never a stroke; the second answer is quiet |
 | Pop-ups, keycaps, search, segmented control | 0.5 pt edges, radius 6 or 7 | edgeless fills; the search field and pop-ups take the sidebar URL pill's shape; the segmented plate lifts in `tabCurrent` | no stock bezels |
 | Focus ring | 2 pt graphite (mustard in dark) | the system focus ring | system focus everywhere; mustard is never a stroke |
-| Space rows | 28 pt swatches | 20 pt swatches in the Space's theme gradient; the Appearance preview drawn in the Work theme | Space color carries meaning, at sidebar size |
+| Space rows | 28 pt swatches | 20 pt swatches in the Space's theme gradient with a 0.5 pt `overlayEdge`; the Appearance preview drawn in the Work theme | Space color carries meaning, at sidebar size |
 | Import row | "Import from Arc" | "Import browser data" (the button runs File > Import Browser Data...) | no user-facing "Arc" |
 | Empty extensions | bare glyph | 44 pt tile, 15 semibold title, primary pill, as the Archive's empty states | one empty-state pattern |
 

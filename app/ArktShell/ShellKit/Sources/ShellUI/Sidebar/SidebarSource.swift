@@ -189,6 +189,8 @@ public enum SplitPaneSource: Equatable, Sendable {
 public protocol SidebarSource: AnyObject {
   var spaceOrder: [SpaceID] { get }
   func space(_ id: SpaceID) -> SidebarSpaceInfo?
+  /// What the user calls the profile (#611); nil when the source does not know it. Default: nil.
+  func profileName(_ id: String) -> String?
   func children(of location: SidebarLocation) -> [NodeID]
   func node(_ id: NodeID) -> SidebarNodeInfo?
   /// The name a split was given (#787), which its row shows instead of the pane titles; nil for a split without one,
@@ -220,6 +222,9 @@ public protocol SidebarSource: AnyObject {
   /// `.spaceChanged` when it changed; an unknown id or the same theme is ignored.
   /// `kept` becomes the Space's kept theme in the same change; nil leaves that one as it is.
   func setTheme(_ id: SpaceID, to theme: SpaceThemeInfo?, keeping kept: SpaceThemeInfo?)
+  /// Gives a Space another profile (BH-038, #611); its tabs go with it, the Favorites stay with the old one. Emits
+  /// `.spaceChanged`. False, and nothing changes, for an unknown id or profile. Default: false.
+  @discardableResult func setProfile(_ id: SpaceID, to profile: String) -> Bool
   func updateTab(_ id: NodeID, url: URL?, title: String?)
   /// Rename (BH-026). A tab takes `title`, trimmed, as its custom title: `node(_:)` reports it from then on and page
   /// titles from `updateTab` no longer replace it; nil or an empty name clears it. A folder takes the trimmed name as
@@ -339,6 +344,15 @@ extension SidebarSource {
     setTheme(id, to: theme, keeping: SpaceThemeCatalog.isCustom(info) ? info.theme : nil)
   }
 
+  public func profileName(_ id: String) -> String? { nil }
+  @discardableResult public func setProfile(_ id: SpaceID, to profile: String) -> Bool { false }
+
+  /// The name of a profile in a sentence (#611).
+  func shownProfileName(_ id: String) -> String {
+    if let name = profileName(id), !name.isEmpty { return name }
+    return id == "default" ? "Default" : "other"
+  }
+
   /// Compatibility for sources that do not support node icons.
   public func nodeIcon(_ id: NodeID) -> SpaceIconInfo? { nil }
   public func setNodeIcon(_ id: NodeID, to icon: SpaceIconInfo?) {}
@@ -371,6 +385,12 @@ extension SidebarSource {
       location = parent(of: container)
     }
     return nil
+  }
+
+  /// The profile whose pages `id` opens (#101): its Space's, or that of its Favorites. Nil for a row that is gone.
+  func profile(of id: NodeID) -> String? {
+    if case .favorites(let profile)? = section(containing: id) { return profile }
+    return spaceID(containing: id).flatMap { space($0) }?.profile
   }
 
   /// The Space whose pinned or Today section holds `id`, walking up through folders and splits.

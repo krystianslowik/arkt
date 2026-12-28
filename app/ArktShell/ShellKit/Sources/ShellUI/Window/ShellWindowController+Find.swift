@@ -51,8 +51,8 @@ extension ShellWindowController {
   }
 
   /// The card the bar is drawn on: an open Peek's, the focused pane, or the single card when no split is showing. The
-  /// zoom pill's too.
-  private var pageControlsHost: any PageControlsHost {
+  /// zoom pill's and the Boost code pane's (#645) too.
+  var pageControlsHost: any PageControlsHost {
     if peek.tabInFront != nil, let card = peek.overlay?.card { return card }
     if splitState.split != nil, let focus = splitState.focus, let index = splitState.panes.firstIndex(of: focus),
        rootView.split.paneCards.indices.contains(index) {

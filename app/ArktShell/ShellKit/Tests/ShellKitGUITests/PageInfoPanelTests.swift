@@ -148,7 +148,7 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(view.rows.first?.popUp.accessibilityLabel(), "Location")
     XCTAssertFalse(view.resetButton.isEnabled, "nothing to reset")
     XCTAssertFalse(view.listScrolls)
-    XCTAssertTrue(window.firstResponder === view.rows.first?.popUp, "focus starts on the first control")
+    XCTAssertTrue(window.firstResponder === view.siteDataRow.button, "focus starts on the first control")
     XCTAssertEqual(placement.body.height, view.preferredHeight(width: 330), accuracy: 0.5, "height follows the content")
   }
 
@@ -191,16 +191,54 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertLessThanOrEqual(view.connectionLabel.frame.maxX, view.bounds.width - PopoverMetrics.labelInset + 0.5)
   }
 
-  func testLongPunycodeHostTruncatesInTheMiddleInsideThePanel() throws {
-    let host = "xn--bergfhrer-verband-kartenarchiv-q9b-sektion-nordwest-archiv.example"
-    try open("https://\(host)/karten")
-    pressGlyph()
-    let view = try XCTUnwrap(view)
-    XCTAssertEqual(view.hostLabel.stringValue, host)
-    XCTAssertEqual(view.hostLabel.lineBreakMode, .byTruncatingMiddle)
+  /// A host too long for the panel loses labels from its start: its domain says whose site it is.
+  func testALongHostKeepsItsDomain() throws {
+    let host = "bank.example.sign-in.accounts-and-payments.customers.evil-login.example"
+    let view = try openPanel("https://\(host)/karten"), shown = view.hostLabel.stringValue
+    XCTAssertTrue(shown.hasPrefix("\u{2026}") && shown.hasSuffix(".evil-login.example"), shown)
+    XCTAssertFalse(shown.contains("bank"), shown)
+    try assertWholeInThePanel(view)
     XCTAssertEqual(view.hostLabel.toolTip, host)
-    XCTAssertLessThanOrEqual(view.hostLabel.frame.maxX, view.bounds.width - PopoverMetrics.labelInset + 0.5)
+    XCTAssertEqual(view.hostLabel.cell?.accessibilityValue() as? String, host)
+    XCTAssertEqual(view.hostLabel.baseWritingDirection, .leftToRight)
     XCTAssertEqual(panel.panel?.accessibilityLabel(), "Site controls for \(host)")
+
+    let next = try openPanel("https://fieldguide.example/").hostLabel.stringValue
+    XCTAssertEqual(next, "fieldguide.example", "the next page starts from its own host")
+  }
+
+  /// A domain too long on its own loses the end of its own label, never its start, and keeps its suffix. The
+  /// engine's host has no port, so the panel shows none.
+  func testADomainTooLongForThePanelKeepsItsStartAndSuffix() throws {
+    let longest = String(repeating: "abcdefg-", count: 7) + "google"
+    XCTAssertLessThanOrEqual(longest.count, 63, "a label's limit")
+    let cases = [
+      ("accounts-sign-in-to-continue-with-your-google.example", "accounts-sign-in", "\u{2026}.example"),
+      ("\(longest).example", "abcdefg-", "\u{2026}.example"),
+      ("www.\(longest).example:8443", "abcdefg-", "\u{2026}.example"),
+      ("xn--bergfhrer-verband-kartenarchiv-q9b-sektion-nordwest-archiv.example", "xn--bergf", "\u{2026}.example"),
+    ]
+    for (host, start, end) in cases {
+      let view = try openPanel("https://\(host)/"), shown = view.hostLabel.stringValue
+      XCTAssertTrue(shown.hasPrefix(start) && shown.hasSuffix(end), shown)
+      XCTAssertFalse(shown.contains("google"), shown)
+      try assertWholeInThePanel(view)
+    }
+  }
+
+  /// The panel on `address`, whether the last page's panel is still up or not.
+  private func openPanel(_ address: String) throws -> PageInfoPanelView {
+    try open(address)
+    if view == nil { pressGlyph() }
+    return try XCTUnwrap(view)
+  }
+
+  /// The label ends inside the panel and AppKit cuts nothing more from it.
+  private func assertWholeInThePanel(_ view: PageInfoPanelView, line: UInt = #line) throws {
+    let label = view.hostLabel
+    XCTAssertLessThanOrEqual(label.frame.maxX, view.bounds.width - PopoverMetrics.labelInset + 0.5, line: line)
+    let whole = try XCTUnwrap(label.cell).expansionFrame(withFrame: label.bounds, in: label)
+    XCTAssertTrue(whole.isEmpty, "cut once more: \(label.stringValue)", line: line)
   }
 
   func testTenPermissionsFitAndMoreScrollUnderAFixedFooter() throws {
@@ -226,10 +264,20 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(view.rows.count, 16)
     XCTAssertEqual(panel.shell?.bodyFrame.height, PageInfoMetrics.maxHeight)
     XCTAssertTrue(view.listScrolls)
-    XCTAssertNotNil(view.scrollView.layer?.mask, "the list fades at its bottom edge")
+    let clip = try XCTUnwrap(view.scrollView.layer)
+    let fade = try XCTUnwrap(clip.mask as? CAGradientLayer, "the list fades while rows are below")
+    let clear = view.scrollView.convertFromLayer(CGPoint(x: 0, y: fade.endPoint.y * clip.bounds.height))
+    XCTAssertEqual(view.convert(clear, from: view.scrollView).y, view.scrollView.frame.maxY, accuracy: 0.5,
+                   "at the footer's edge, not the header's")
     XCTAssertFalse(view.resetButton.isHidden)
     XCTAssertEqual(view.resetButton.frame.maxY, view.bounds.height - PopoverMetrics.lineInset, accuracy: 0.5,
                    "the footer stays")
+
+    let list = try XCTUnwrap(view.scrollView.documentView)
+    view.scrollView.contentView.scroll(to: NSPoint(x: 0, y: list.frame.height - view.scrollView.frame.height))
+    XCTAssertNil(clip.mask, "the last row is whole at the end of the list")
+    view.scrollView.contentView.scroll(to: .zero)
+    XCTAssertNotNil(clip.mask)
   }
 
   func testLocalFileShowsTheNoteAndNothingElse() throws {
@@ -320,7 +368,7 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertTrue(engine.sitesWithPermissions().isEmpty)
   }
 
-  func testResetPermissionsPutsEveryPermissionBack() throws {
+  func testResetSitePutsEveryPermissionBack() throws {
     let tab = try open("https://fieldguide.example/")
     engine.setPermission(.location, to: .block, forOrigin: "https://fieldguide.example", from: TabID())
     engine.setPermission(.popups, to: .allow, forOrigin: "https://fieldguide.example", from: TabID())
@@ -330,6 +378,8 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertTrue(reset.isEnabled)
 
     reset.performClick(nil)
+    XCTAssertEqual(view?.rows.count, 5, "it asks first")
+    try XCTUnwrap(view?.resetQuestion).sheet.primaryButton.performClick(nil)
 
     XCTAssertEqual(view?.rows.map(\.kind), [.location, .camera, .microphone, .notifications])
     XCTAssertEqual(view?.resetButton.isEnabled, false)
@@ -483,5 +533,36 @@ final class PageInfoPanelTests: XCTestCase {
     let animations = panel.entranceAnimations
     XCTAssertEqual(animations["appear.opacity"]?.duration, 0.18)
     XCTAssertNil(animations["appear.transform"], "no scale or movement")
+  }
+
+  // MARK: Managed settings (#781)
+
+  /// A setting of a policy or an extension shows its value with the pop-up off, and the row is free again once nothing
+  /// manages it. The keyboard leaves a pop-up that goes off under it.
+  func testAManagedSettingIsShownAndLocked() throws {
+    let origin = "https://fieldguide.example"
+    try open(origin + "/")
+    engine.setManagedPermission(.location, to: .block, forOrigin: origin)
+    pressGlyph()
+    let location = try row(.location)
+    XCTAssertEqual(location.popUp.titleOfSelectedItem, "Block")
+    XCTAssertFalse(location.popUp.isEnabled)
+    XCTAssertEqual(location.note.stringValue, "Set by a policy or an extension")
+    XCTAssertFalse(location.note.isHidden)
+    XCTAssertGreaterThanOrEqual(location.note.frame.width, location.note.intrinsicContentSize.width,
+                                "the note is whole")
+    XCTAssertTrue(try row(.camera).popUp.isEnabled)
+    XCTAssertEqual(view?.resetButton.isEnabled, false)
+
+    engine.setManagedPermission(.location, to: nil, forOrigin: origin)
+    XCTAssertTrue(try row(.location).popUp.isEnabled, "the open panel follows")
+    XCTAssertTrue(try row(.location).note.isHidden)
+
+    let window = try XCTUnwrap(view?.window)
+    XCTAssertTrue(window.makeFirstResponder(try row(.location).popUp))
+    engine.setManagedPermission(.camera, to: .block, forOrigin: origin)
+    XCTAssertTrue(window.firstResponder === (try row(.location).popUp), "another row's change moves nothing")
+    engine.setManagedPermission(.location, to: .block, forOrigin: origin)
+    XCTAssertTrue(window.firstResponder === view?.firstControl, "the first control that can be used")
   }
 }

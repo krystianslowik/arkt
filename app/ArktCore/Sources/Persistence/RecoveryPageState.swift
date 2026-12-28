@@ -10,13 +10,18 @@ public struct RecoveryPageRecord: Codable, Equatable, Sendable {
   public var sourceNode: UUID?
   /// The Archive entry a quit made of this page (#1070). While the Archive has it, the page is not offered too.
   public var archiveEntry: UUID?
+  /// The profile of a Little Arkt page (#101); nil is Default, as in every list from before profiles. A Peek has its
+  /// row's.
+  public var profile: ProfileID?
 
-  public init(title: String, url: URL, kind: Kind, sourceNode: UUID? = nil, archiveEntry: UUID? = nil) {
+  public init(title: String, url: URL, kind: Kind, sourceNode: UUID? = nil, archiveEntry: UUID? = nil,
+              profile: ProfileID? = nil) {
     self.title = title
-    self.url = url
+    self.url = url.storedAddress                           // a record is what is written (#612)
     self.kind = kind
     self.sourceNode = sourceNode
     self.archiveEntry = archiveEntry
+    self.profile = profile == Profile.defaultID ? nil : profile
   }
 }
 

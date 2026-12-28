@@ -84,8 +84,8 @@ final class ImportHeroView: NSView {
   func focusFirstControl() {
     guard let window else { return }
     let target: NSView? = switch source.state.phase {
-    case .consent: content.keyViews.first
-    case .result: content.primaryButton.isHidden ? content.secondaryButton : content.primaryButton
+    case .consent: content.firstCheckbox ?? content.keyViews.first
+    case .file, .result: content.primaryButton.isHidden ? content.secondaryButton : content.primaryButton
     default: content.secondaryButton.isHidden ? nil : content.secondaryButton
     }
     if let target { window.makeFirstResponder(target) }
@@ -107,14 +107,16 @@ final class ImportHeroView: NSView {
       content.restyle(.hero(appearanceModel, compact: compact))
     }
     let column = max(320, min(640, bounds.width - 64)).rounded()
-    let top: CGFloat = compact ? 46 : 58
+    let margin: CGFloat = compact ? 46 : 58
     let footer = 16 + ControlStyle.Size.firstRunFooter.height + 12
     let buttons = ButtonGroup(cancel: secondaryButton, action: primaryButton)
     let buttonHeight = ControlStyle.Size.firstRun.height
     let buttonBand = buttons.row.isEmpty ? 0 : buttonHeight + 22
-    let available = max(160, bounds.height - top - footer - buttonBand)
+    let available = max(160, bounds.height - margin - footer - buttonBand)
     let height = content.layoutContent(width: column)
     let shown = min(height, available)
+    // Short content stands in the middle of the room it has.
+    let top = margin + ((available - shown) / 2).rounded()
     scroll.frame = NSRect(x: ((bounds.width - column) / 2).rounded(), y: top, width: column, height: shown)
     content.frame = NSRect(x: 0, y: 0, width: column, height: height)
     // The buttons sit under the content, centered, and never scroll away.

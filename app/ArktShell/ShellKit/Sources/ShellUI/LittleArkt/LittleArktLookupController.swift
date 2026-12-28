@@ -5,7 +5,8 @@ import AppKit
 /// closes the bar with nothing opened. It is keyboard-initiated, so it has no open or close animation.
 ///
 /// Screen-anchored rather than tied to a browser window: the system-wide hotkey (BH-130) reaches it while another app,
-/// a full-screen one included, is frontmost. It is the command bar's panel, rows and measures, light or dark with the
+/// a full-screen one included, is frontmost. That app stays active and Arkt's windows stay where they are until a
+/// result opens (#416). It is the command bar's panel, rows and measures, light or dark with the
 /// system.
 @MainActor
 public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
@@ -27,8 +28,16 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   /// Test seam: stands in for the screen's backing scale.
   var backingScaleOverride: CGFloat?
   private var screen: NSScreen?
-  /// This show activated the app (the hotkey fired while another app was frontmost), so hiding hands activation back.
-  private var activatedApp = false
+  /// Another app was active when the bar was shown.
+  private var isOverAnotherApp = false { didSet { panel.keepsMenuKeysOut = isOverAnotherApp } }
+  /// Whether Arkt is the active app, and what makes it that; tests replace both. `NSApp.isActive` is also true while
+  /// the bar has the keyboard over another app, so a second press of the shortcut would take Arkt for active.
+  var isAppActive: @MainActor () -> Bool = { NSRunningApplication.current.isActive }
+  /// `NSApp.activate()` is only a request, which macOS refuses while another app is active: the result's window would
+  /// open behind that app, or on a desktop nobody sees.
+  var activateApp: @MainActor () -> Void = { NSApp.activate(ignoringOtherApps: true) }
+  /// Whether an app-modal question of Arkt is open (a save panel, the quit question); tests replace it.
+  var hasModalQuestion: @MainActor () -> Bool = { NSApp.modalWindow != nil }
   private var cellScale: CGFloat = 0
   /// The rows are drawn again at the next reload, whatever they are.
   private var needsReload = false
@@ -42,6 +51,7 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
     super.init()
     panel.contentView = barView
     panel.delegate = self
+    panel.onQuitKey = { [weak self] in self?.hide() }
     barView.field.delegate = self
     undoReporter = FieldUndoReporter(barView.field)
     barView.table.dataSource = self
@@ -61,20 +71,31 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
     barView.table.onMouseDownRow = { [weak self] row in self?.select(row, byKeyboard: false) }
     NotificationCenter.default.addObserver(self, selector: #selector(appDidResignActive(_:)),
                                            name: NSApplication.didResignActiveNotification, object: nil)
+    NotificationCenter.default.addObserver(self, selector: #selector(appDidUpdate(_:)),
+                                           name: NSApplication.didUpdateNotification, object: nil)
+    NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(activeSpaceDidChange(_:)),
+                                                      name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
   }
 
   deinit {
     NotificationCenter.default.removeObserver(self)
+    NSWorkspace.shared.notificationCenter.removeObserver(self)
   }
 
   // MARK: Show and hide
 
-  /// Shows the bar on `screen` (the display with the pointer, else the main one), empty, over whatever is frontmost.
+  /// Shows the bar on `screen` (else the one with the keyboard focus), empty, over whatever is frontmost. The panel
+  /// takes the keyboard without activating Arkt. While Arkt has an app-modal question open the bar could not take the
+  /// keyboard, so Arkt comes forward with its question instead.
   public func show(on screen: NSScreen?) {
+    guard !hasModalQuestion() else {
+      hide()
+      activateApp()
+      return
+    }
     guard let screen = screen ?? NSScreen.main ?? NSScreen.screens.first else { return }
     self.screen = screen
-    activatedApp = !NSApp.isActive
-    if activatedApp { NSApp.activate() }
+    isOverAnotherApp = !isAppActive()
     barView.field.stringValue = ""
     applyAppearance()
     reloadResults(display: false)
@@ -101,27 +122,34 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
     if cellsChanged { needsReload = true }         // the reload that follows draws every row again
   }
 
-  /// Esc, Return and losing key status. `returnActivation` hands the app back to the one that was frontmost before a
-  /// hotkey show; Return passes false, so the new Little Arkt window stays key.
-  public func hide(returningActivation: Bool = true) {
+  /// Esc, Return and losing key status. The keyboard goes back to the app in front, which stayed active.
+  public func hide() {
     guard isVisible else { return }
     isVisible = false
     panel.isPresented = false
     panel.orderOut(nil)
-    if returningActivation, activatedApp, NSApp.isActive {
-      activatedApp = false
-      NSApp.deactivate()
-    }
   }
 
   /// Clicking into another app dismisses the bar, like the command bar.
   public func windowDidResignKey(_ notification: Notification) {
-    hide(returningActivation: false)
+    hide()
   }
 
-  /// The bar never outlives the app's activation (a hotkey show activates Arkt; another app taking over closes it).
+  /// Shown while Arkt was active, the bar goes when another app takes over.
   @objc private func appDidResignActive(_ notification: Notification) {
-    hide(returningActivation: false)
+    hide()
+  }
+
+  /// An app-modal question that opens while the bar is up takes the keyboard from it.
+  @objc private func appDidUpdate(_ notification: Notification) {
+    if isVisible, hasModalQuestion() { hide() }
+  }
+
+  /// Over another app the bar belongs to the desktop it was opened on. The panel is on every desktop, so it would come
+  /// along. macOS does not say which screen changed, so with separate desktops per screen a change on another screen
+  /// closes the bar too.
+  @objc private func activeSpaceDidChange(_ notification: Notification) {
+    if isOverAnotherApp { hide() }
   }
 
   // MARK: Field and keys
@@ -151,15 +179,15 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
   private func commit(row: Int) {
     guard results.indices.contains(row) else { hide(); return }
     switch results[row].kind {
-    case .open(let url), .search(let url), .suggestion(let url), .pasteAndGo(let url):
-      hide(returningActivation: false)
+    case .open(let url), .search(let url), .suggestion(let url), .pasteAndGo(let url), .history(let url),
+         .bookmark(let url):
+      hide()
       onOpen?(url)
+      activateApp()                                 // after the window is key, so macOS shows that one's desktop
     case .switchTo(let node):
-      hide(returningActivation: false)
+      hide()
       onSwitch?(node)
-    case .history(let url):
-      hide(returningActivation: false)
-      onOpen?(url)
+      activateApp()
     case .folder, .extensionAction, .command, .reload:
       hide()
     }
@@ -262,15 +290,17 @@ public final class LittleArktLookupController: NSObject, NSTextFieldDelegate, NS
 
 /// The floating panel hosting the lookup bar: created once per app, the same shape as the command bar's panel but not
 /// tied to a parent window. `.canJoinAllSpaces` and `.fullScreenAuxiliary` let it show on the current desktop and
-/// over a full-screen app; `animationBehavior` is `.none` because the bar is keyboard-initiated.
+/// over a full-screen app; `.nonactivatingPanel` lets it take the keyboard while that app stays active;
+/// `animationBehavior` is `.none` because the bar is keyboard-initiated.
 @MainActor
 final class LittleArktLookupPanel: NSPanel {
   init() {
     super.init(contentRect: NSRect(x: 0, y: 0, width: CommandBarGeometry.width,
                                    height: CommandBarGeometry.inputHeight),
-               styleMask: [.borderless, .fullSizeContentView], backing: .buffered, defer: false)
-    level = .statusBar                              // over another app's full-screen window (needs a check on screen)
-    hidesOnDeactivate = true
+               styleMask: [.borderless, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
+    level = .statusBar                              // over another app's full-screen window
+    hidesOnDeactivate = false                       // Arkt is not active when the bar is over another app
+    canHide = false                                 // the bar also shows while Arkt is hidden (Command-H)
     isReleasedWhenClosed = false
     isOpaque = false
     backgroundColor = .clear
@@ -285,9 +315,55 @@ final class LittleArktLookupPanel: NSPanel {
   var isPresented = false {
     didSet {
       guard isPresented != oldValue else { return }
+      if !isPresented { tellClicksEnd() }
       alphaValue = isPresented ? 1 : 0
       ignoresMouseEvents = !isPresented
     }
+  }
+
+  /// Over another app that app's menu bar shows, so Arkt's menu must not take the keys: Command-N would open an Arkt
+  /// window. The bar keeps the Edit commands and the field's own keys, and Quit closes the bar.
+  var keepsMenuKeysOut = false
+  var onQuitKey: (() -> Void)?
+
+  private static let quitActions = ["terminate:", "quit:"]
+  private static let editActions = ["undo:", "redo:", "cut:", "copy:", "paste:", "selectAll:"]
+
+  override func performKeyEquivalent(with event: NSEvent) -> Bool {
+    guard keepsMenuKeysOut, !event.modifierFlags.isDisjoint(with: [.command, .control]) else {
+      return super.performKeyEquivalent(with: event)
+    }
+    if super.performKeyEquivalent(with: event) { return true }
+    if menu(of: Self.quitActions, action: #selector(quitKeyPressed(_:))).performKeyEquivalent(with: event) {
+      return true
+    }
+    if menu(of: Self.editActions, action: #selector(editKeyPressed(_:))).performKeyEquivalent(with: event) {
+      return true
+    }
+    (firstResponder as? NSTextView)?.keyDown(with: event)      // Command-Left and the like; not on to the main menu
+    return true
+  }
+
+  @objc private func quitKeyPressed(_ sender: Any?) { onQuitKey?() }
+
+  /// Straight to the field: a nil target would look through Arkt's other windows.
+  @objc private func editKeyPressed(_ item: NSMenuItem) {
+    guard let command = item.representedObject as? String else { return }
+    firstResponder?.tryToPerform(NSSelectorFromString(command), with: item)
+  }
+
+  /// The main menu's items with one of `names`, with the keys the user gave them; each sends `action` here.
+  private func menu(of names: [String], action: Selector) -> NSMenu {
+    let menu = NSMenu()
+    for item in (NSApp.mainMenu?.items ?? []).flatMap({ $0.submenu?.items ?? [] }) {
+      guard let name = item.action.map(NSStringFromSelector), names.contains(name) else { continue }
+      let copy = NSMenuItem(title: item.title, action: action, keyEquivalent: item.keyEquivalent)
+      copy.keyEquivalentModifierMask = item.keyEquivalentModifierMask
+      copy.representedObject = name
+      copy.target = self
+      menu.addItem(copy)
+    }
+    return menu
   }
 
   /// The command bar's 2 pt caret.

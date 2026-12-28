@@ -87,7 +87,7 @@ rows are not selectable on their own (proposal, open question 6).
 
 **Result presentation.** Rows stay in newest-first order; the matched substring is highlighted in the title at 35 %
 accent fill (a fill, never colored text). While a query or filter is active, the footer count reads "3 results", or
-"3 of 42 items" when only filters narrow the list. No matches: a centered "No Results" with 'Nothing in the Archive
+"3 of 42 items" when only filters narrow the list. No matches: a centered "No results" with 'Nothing in the Archive
 matches "zebra".' under it, and Restore is disabled.
 
 ## 5. The filters (BH-088)
@@ -162,7 +162,7 @@ stay enabled, also with an empty Archive.
   and the copy deleted.**, **The Archive has been cleared, but the copy could not be deleted.**, **The copy has been
   deleted.**, **The copy could not be deleted.**
 
-**After.** The store is emptied, the list shows the empty state ("No Archived Tabs" — final copy for the empty
+**After.** The store is emptied, the list shows the empty state ("No archived tabs" — final copy for the empty
 Archive belongs to the empty-states surface in #304; this is a placeholder), and a toast in the Archive window,
 16 pt above the footer's top edge, confirms: **The Archive has been cleared.** (wording: open question 4). No undo:
 the dialog said so, and Cmd-Z does not bring a cleared archive back.
@@ -217,7 +217,7 @@ one this issue designs. See open question 5.
 |---|---|---|
 | Window | 600 x 480 content, min 360 x 240 (unchanged); `surfaceBrand` background | `ArchiveWindowController.contentSize`, BrandTokens |
 | Title bar | unified, 52 high, transparent, full-size content view; traffic lights at their standard inset; title "Archive" 13 semibold `primaryText`, 12 after the lights, 8 before the field; no hairline below | new |
-| Search field | 32 high, radius 9, `sidebarItemBackground` fill, no edge; magnifier 14 pt `sidebarForeground` at 10 leading; text and placeholder 13 (`primaryText` / `secondaryText`); clear button 14 x 14 `sidebarForeground` | the sidebar URL pill's shape |
+| Search field | 32 high, radius 9, `sidebarItemBackground` fill, no edge; magnifier 14 pt `sidebarForeground` at 10 leading; text and placeholder 13 (`primaryText` / `secondaryText`); clear button: a plain x, shown while there is text, 24 x 24 like every small icon button and 4 from the field's end, with the shared hover and pressed steps ("Clear Search") | the sidebar URL pill's shape |
 | Filter button | 32 x 32, radius 9, glyph 16 pt `sidebarForeground`, hover `sidebarItemBackground`; active: `sidebarItemHovered` fill, glyph `primaryText`; 10 from the window's trailing edge | new |
 | Focus ring | buttons: `ShellTokens.focusRing`, 3 pt outside the control (`KeyboardFocusRingView`, #642); the search field: the system focus ring; never mustard | `ShellTokens.focusRing` |
 | Filter menu | native `NSMenu`: section headers via `NSMenuItem.sectionHeader`, 10 pt circle images in the Space color, system checkmarks and highlight | AppKit |
@@ -351,7 +351,7 @@ states at 672 x 580, the command bar state at 1080 x 720), into
 |---|---|
 | `search` | empty search field, the full list in sidebar rows, a selected row, the auto-load row, Restore as the one primary |
 | `filtered` | live query "report" with the system focus ring: title matches highlighted, a folder opened to its matching child, "3 results" |
-| `no-results` | 'No Results' empty state for a query with no matches; Restore disabled |
+| `no-results` | 'No results' empty state for a query with no matches; Restore disabled |
 | `filters` | the native filter menu open (Work and Closed chosen) over the Space-tinted chips, "3 of 42 items" |
 | `clear` | the Clear Archive confirmation sheet with pill buttons |
 | `cleared` | after clearing: the empty archive and the confirmation toast |

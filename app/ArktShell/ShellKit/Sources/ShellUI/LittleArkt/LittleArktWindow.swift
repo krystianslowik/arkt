@@ -11,6 +11,8 @@ final class LittleArktWindow: NSWindow {
   /// The window's own key equivalents, asked first; true when taken.
   var onKeyEquivalent: (@MainActor (NSEvent) -> Bool)?
   var reservedKeys = ReservedKeys.arkt
+  /// The user's choice per command comes before them (#441).
+  private var shortcutRouter = ShortcutRouter()
   /// Asked first when the key view loop moves on from `view` (#930): Tab past a page's last element or Shift-Tab before
   /// its first ends here (Chromium's `TakeFocus` on this window, with the page's view as the sender). True when the
   /// handler took the keyboard (into the page's infobar strip); false lets the window's key view loop run as usual.
@@ -32,6 +34,11 @@ final class LittleArktWindow: NSWindow {
     animationBehavior = .none                        // the content's own springs are the motion
     setAccessibilityIdentifier(AXID.LittleArkt.window)
     setAccessibilityLabel(LittleArktCopy.windowDescription)
+  }
+
+  override func removeChildWindow(_ child: NSWindow) {
+    super.removeChildWindow(child)
+    child.tellClicksEnd()
   }
 
   /// Close, minimize and zoom at x 12, 35 and 58, centered in the 40 pt top bar. Only the buttons' host is narrowed to
@@ -66,10 +73,37 @@ final class LittleArktWindow: NSWindow {
     super.selectPreviousKeyView(sender)
   }
 
+  /// True while one Esc must not leave full screen (#613): AppKit leaves on the first one that no view took.
+  var keepsFullScreenOnEscape: (@MainActor () -> Bool)?
+
+  override func cancelOperation(_ sender: Any?) {
+    if keepsFullScreenOnEscape?() == true { return }
+    super.cancelOperation(sender)
+  }
+
+  override func keyDown(with event: NSEvent) {
+    if event.keyCode == 53, keepsFullScreenOnEscape?() == true { return }
+    super.keyDown(with: event)
+  }
+
+  /// Test seam: real full screen takes over the display.
+  var toggleFullScreenByKey: @MainActor (NSWindow) -> Void = { $0.toggleFullScreen(nil) }
+
+  private func takesFullScreenKey(_ event: NSEvent) -> Bool {
+    guard FullScreenKey.matches(event) else { return false }
+    if !event.isARepeat { toggleFullScreenByKey(self) }
+    return true
+  }
+
+  override func sendEvent(_ event: NSEvent) {
+    if event.type == .keyDown, takesFullScreenKey(event) { return }
+    super.sendEvent(event)
+  }
+
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    if onKeyEquivalent?(event) == true { return true }
-    if (reservedKeys.matches(event) || ShortcutCatalog.reserves(event, in: NSApp.mainMenu)),
-       NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
+    if onKeyEquivalent?(event) == true || takesFullScreenKey(event) { return true }
+    let turn = shortcutRouter.turn(for: event, in: NSApp.mainMenu, reserved: reservedKeys)
+    if turn.takes(event, in: NSApp.mainMenu) { return true }
     return super.performKeyEquivalent(with: event)
   }
 
@@ -164,11 +198,16 @@ public final class LittleArktEngineHost: EngineWindowHosting {
   public var forward: EngineCommandForwarding?
   public var onCloseRequested: (@MainActor () -> Void)?
   weak var controller: LittleArktWindowController?
+  /// As in `ShellEngineHost`.
+  private var hasPageInFront: Bool { controller?.commandPage != nil }
 
   init(window: NSWindow, cardView: NSView) {
     self.window = window
     self.cardView = cardView
   }
+
+  /// As in `ShellEngineHost`: private too once the controller is gone.
+  public var isPrivate: Bool { controller?.isPrivate ?? true }
 
   /// Close Tab and Close Window close the Little Arkt window; New Tab is the main window's.
   public func claim(_ command: EngineCommand) -> CommandClaim? {
@@ -193,18 +232,20 @@ public final class LittleArktEngineHost: EngineWindowHosting {
   public func handleUnhandledKeyDown(_ event: NSEvent, in tab: TabID?) -> Bool {
     guard let controller else { return false }
     return controller.focusInfobarStrip(event, in: tab) || controller.stopLoadingOnEscape(event, in: tab)
+      || ShortcutCatalog.runUnused(event, in: NSApp.mainMenu)
   }
 
   func dispatch(_ command: EngineCommand, disposition: EngineDisposition) {
     if claim(command) != nil {
       _ = perform(command, disposition: disposition)
-    } else {
+    } else if !PageCommands.needsPage(command) || hasPageInFront {
       forward?.execute(command, disposition)
     }
   }
 
   func validate(_ command: EngineCommand) -> Bool {
     if let claim = claim(command) { return claim.isEnabled }
+    guard !PageCommands.needsPage(command) || hasPageInFront else { return false }
     return forward?.validate(command) ?? false
   }
 }

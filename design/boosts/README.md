@@ -15,7 +15,8 @@ Not picked: B (inspector beside the page, kept only as the Code pane) and C (tra
 
 ## The panel
 
-- **Anchor**: under the sidebar's address pill (the site's own control), 300 pt wide, 12 pt from the sidebar edge.
+- **Anchor**: under the sidebar's address pill (the site's own control), 300 pt wide. It stands as the page info does
+  (`design/look-2027`, "Popovers"): the tail 34 pt from the window's edge, so the panel 8 pt from it.
 - **Header**: 28 pt brush tile (radius 8), "Boost", the host in secondary text, and an on/off switch for this site.
 - **Page color**: 8 swatches, 24 pt circles, gap 8: Site colors (none), paper, sage, sky, lilac, rose, sand, night. The
   chosen one has a 2 pt ring in the text color, 4 pt outside the swatch (never mustard).
@@ -56,9 +57,16 @@ label rides on it with the element's name, its selector in monospace and a Hide 
 ## Code pane (`code`)
 
 "Code..." opens a 300 pt pane at the card's trailing edge; the page reflows to its left. Header: code glyph, "Code",
-host. A CSS / JavaScript segmented control, "Applied" status, a recessed editor (`listField`, radius 10) with line
+host. A CSS / JavaScript segmented control, "Applied" status, a recessed editor (`listField`, radius 12) with line
 numbers in system monospace 12 pt, then one line: "Runs only on <host>. JavaScript runs apart from the page's own
 scripts." Footer: **Done**.
+
+CSS the user writes stands before the page's own sheets, as Chromium has it: where a rule of the page is as specific,
+the page wins, and `!important` turns that around. The panel's own choices (page color, font, hidden elements) always
+win, also over the user's `!important`. The pane does not say so for now.
+
+JavaScript of a Boost does not run where the page's own scripts do not: JavaScript is off for the site, or the page is
+sandboxed without scripts. Styles still apply there.
 
 ## Smallest window (`small`)
 
@@ -102,8 +110,14 @@ editor is a multi-line text field "CSS for <host>".
 - Direction: A, the panel from the address pill.
 - Custom code: "Code..." opens B's Code pane inside the card (the only part of B kept).
 
+## Proposed, waits for the maintainer
+
+- JavaScript in the first version. A script runs only after Run and Reload.
+- A script runs only on its exact host, and only on pages with the scheme (https or http) it was let run on.
+- A Boost that is off comes on when the user presses Hide an Element..., never from what the page reports, and without
+  its JavaScript: that waits for Run and Reload.
+
 ## Still open
 
-1. JavaScript Boosts in the first release, or CSS only?
-2. One Boost per host, or per path as well?
-3. Does turning a Boost off from the address menu need a confirmation? (drawn: no)
+1. One Boost per host, or per path as well?
+2. Does turning a Boost off from the address menu need a confirmation? (drawn: no)

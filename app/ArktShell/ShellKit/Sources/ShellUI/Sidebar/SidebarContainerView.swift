@@ -481,7 +481,7 @@ public final class SidebarContainerView: NSView {
   }()
   /// The footer band holding `windowKindLabel` in a blank or incognito window, in place of the bottom bar.
   static let privateFooterHeight: CGFloat = 40
-  /// Every Space page of this profile side by side; swipes and Space switches move it.
+  /// Every Space page side by side; swipes and Space switches move it.
   public let pager = SpacePagerView(frame: .zero)
   /// The pager (C3 name).
   public var pagesHost: NSView { pager }
@@ -515,6 +515,8 @@ public final class SidebarContainerView: NSView {
   /// `SidebarContainerView+Banner.swift`.
   let bannerSlot = SidebarBannerSlot()
   public var banner: SidebarBannerView { bannerSlot.view }
+  /// Pages out of sight that play or record (#117); see `SidebarContainerView+MediaTray.swift`.
+  let mediaTray = MediaTrayView(frame: .zero)
 
   public private(set) var currentPage: SpacePageView?
   public var currentOutline: SidebarOutlineView? { currentPage?.outlineView }
@@ -545,11 +547,13 @@ public final class SidebarContainerView: NSView {
       addSubview(view)
     }
     windowKindLabel.autoresizingMask = []
-    windowKindLabel.textColor = ShellTokens.sidebarForeground.resolve(flavor).nsColor()
+    windowKindLabel.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor()
     addSubview(windowKindLabel)
     privatePages.autoresizingMask = []
     addSubview(privatePages)
     banner.autoresizingMask = []
+    addSubview(mediaTray)
+    mediaTray.onHeightChanged = { [weak self] in self?.mediaTrayHeightChanged() }
     addSubview(banner)
     pager.onRest = { [weak self] in self?.applyAppearanceAfterRest() }
   }
@@ -623,7 +627,8 @@ public final class SidebarContainerView: NSView {
     didSet {
       guard isDimmed != oldValue else { return }
       let alpha = isDimmed ? Self.dimmedAlpha : 1
-      for view in [urlBar, favorites, pager, bottomBar, windowKindLabel, privatePages, banner.row] as [NSView] {
+      for view in [urlBar, favorites, pager, bottomBar, windowKindLabel, privatePages, mediaTray,
+                   banner.row] as [NSView] {
         view.alphaValue = alpha
       }
       updateExtensionsButtonHost()
@@ -691,7 +696,8 @@ public final class SidebarContainerView: NSView {
   /// on a flip and before any of them is shown; a hidden one costs nothing.
   func recolorShownNotices() {
     if !banner.isHidden { banner.flavor = flavor }
-    if !windowKindLabel.isHidden { windowKindLabel.textColor = ShellTokens.sidebarForeground.resolve(flavor).nsColor() }
+    if !mediaTray.isHidden { mediaTray.flavor = flavor }
+    if !windowKindLabel.isHidden { windowKindLabel.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor() }
     if !privatePages.isHidden { privatePages.flavor = flavor }
   }
 
@@ -781,8 +787,10 @@ public final class SidebarContainerView: NSView {
     favorites.frame = NSRect(x: padding, y: favoritesY, width: favoritesWidth, height: favoritesHeight)
     layoutPrivatePages()
     let pagesY = favoritesY + favoritesHeight + (favoritesHeight > 0 ? SidebarMetrics.favoritesBottomGap : 0)
+    fitMediaTray(room: bounds.height - pagesY - bottomHeight - bannerSlot.reservedHeight)
     let pagerFrame = NSRect(x: 0, y: pagesY, width: width,
-                            height: max(0, bounds.height - pagesY - bottomHeight - bannerSlot.reservedHeight))
+                            height: max(0, bounds.height - pagesY - bottomHeight - bannerSlot.reservedHeight
+                                            - mediaTrayReservedHeight))
     if pager.frame != pagerFrame { pager.frame = pagerFrame }
     bottomBar.frame = NSRect(x: 0, y: max(pagesY, bounds.height - bottomHeight), width: width, height: bottomHeight)
     layoutBanner()

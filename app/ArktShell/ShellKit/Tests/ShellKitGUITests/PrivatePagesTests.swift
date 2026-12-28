@@ -20,7 +20,7 @@ final class PrivatePagesTests: XCTestCase {
   }
 
   override func tearDown() async throws {
-    for set in sets { for controller in set.controllers { controller.window?.orderOut(nil) } }
+    for set in sets { for controller in set.controllers { controller.close() } }
     sets = []
   }
 
@@ -306,6 +306,72 @@ final class PrivatePagesTests: XCTestCase {
     window.commandBar.commit()
     XCTAssertEqual(window.currentTab, shown, "a command-bar visit navigates the shown page, which the cap allows")
     XCTAssertTrue(f.engine.snapshot(of: shown)?.url?.absoluteString.contains("navigate-at-cap.example") ?? false)
+    window.window?.performClose(nil)
+  }
+
+  /// #117: a page whose hidden Peek plays is spared as well, because the Peek would close with it.
+  func testCloseOldestSparesAPageWhoseHiddenPeekPlays() throws {
+    let f = try makeFixture()
+    let window = try privateWindow(f)
+    let source = try XCTUnwrap(window.currentTab)
+    window.peek.open(EngineWorld.url("peek"), from: source)
+    let peek = try XCTUnwrap(window.peek.session).tab
+    fill(window, to: 20)
+    let order = window.privatePageOrder.pages
+    XCTAssertEqual(order[0], source)
+    XCTAssertEqual(window.peek.hiddenPeeks[source]?.tab, peek)
+    XCTAssertEqual(window.privatePageToCloseOldest, source)
+    f.engine.setAudible(peek, true)
+    XCTAssertEqual(window.privatePageToCloseOldest, order[1])
+    window.window?.performClose(nil)
+  }
+
+  /// #996: a page with open Developer Tools is spared, docked or in their own window, and one whose hidden Peek has
+  /// them. The tools would go with their console. With nothing else left the toast has no action.
+  func testCloseOldestSparesAPageWithOpenDeveloperTools() throws {
+    let f = try makeFixture()
+    let window = try privateWindow(f)
+    let source = try XCTUnwrap(window.currentTab)
+    window.peek.open(EngineWorld.url("peek"), from: source)
+    let peek = try XCTUnwrap(window.peek.session).tab
+    fill(window, to: 20)
+    let order = window.privatePageOrder.pages
+    XCTAssertEqual(window.privatePageToCloseOldest, source)
+    f.engine.dockTools(of: peek, .right)
+    XCTAssertEqual(window.privatePageToCloseOldest, order[1], "its hidden Peek is inspected")
+    f.engine.dockTools(of: order[1], .right)
+    f.engine.moveToolsToOwnWindow(of: order[2])
+    window.openPrivately(EngineWorld.url("refused"), inNewPage: true)
+    window.toasts.performActionForTesting()
+    XCTAssertNil(f.engine.snapshot(of: order[3]), "the oldest page without tools closes")
+    for tab in order[0...2] { XCTAssertTrue(window.privatePageOrder.pages.contains(tab)) }
+    XCTAssertTrue(f.engine.hasOpenTools(peek) && f.engine.hasOpenTools(order[1]) && f.engine.hasOpenTools(order[2]))
+
+    fill(window, to: 20)
+    let shown = try XCTUnwrap(window.currentTab)
+    for tab in window.privatePageOrder.pages where tab != shown { f.engine.dockTools(of: tab, .right) }
+    XCTAssertNil(window.privatePageToCloseOldest)
+    window.openPrivately(EngineWorld.url("refused-again"), inNewPage: true)
+    XCTAssertNil(window.toasts.current?.actionTitle)
+    f.engine.undockTools(of: order[1])
+    XCTAssertEqual(window.privatePageToCloseOldest, order[1], "closed tools leave it a page like any other")
+    window.window?.performClose(nil)
+  }
+
+  /// #117: a page on a call is spared like one that plays, also in a hidden Peek; a quiet call makes no sound.
+  func testCloseOldestSparesAPageThatUsesTheMicrophone() throws {
+    let f = try makeFixture()
+    let window = try privateWindow(f)
+    let source = try XCTUnwrap(window.currentTab)
+    window.peek.open(EngineWorld.url("peek"), from: source)
+    let peek = try XCTUnwrap(window.peek.session).tab
+    fill(window, to: 20)
+    let order = window.privatePageOrder.pages
+    f.engine.setMediaUse(peek, .microphone)
+    f.engine.setMediaUse(order[1], .screen)
+    XCTAssertEqual(window.privatePageToCloseOldest, order[2])
+    f.engine.setMediaUse(peek, [])
+    XCTAssertEqual(window.privatePageToCloseOldest, source)
     window.window?.performClose(nil)
   }
 

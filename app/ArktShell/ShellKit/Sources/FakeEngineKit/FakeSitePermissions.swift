@@ -3,11 +3,15 @@ import Foundation
 
 /// FakeEngine's per-site permissions (#582), without WebKit: WebKit's public API decides only camera and microphone
 /// (`WKUIDelegate`'s media capture request), so those are the two a site lists; Ask leaves the decision to WebKit's
-/// own prompt. Kept per origin, in memory, as the engine's non-persistent data store keeps everything else. Site data
+/// own prompt. Kept per origin, in memory, as the engine's non-persistent data store keeps everything else.
+/// Auto Picture in Picture (#651) is kept the same way, on by default, and only kept: WebKit has no such setting for an
+/// app to use, so the row can be tried in the development app but moves no video. Site data
 /// is not counted (`WKWebsiteDataStore` reports it asynchronously), so `PageInfo.siteData` stays nil.
 struct FakeSitePermissions {
   static let kinds: [SitePermissionKind] = [.camera, .microphone]
   private var exceptions: [String: [SitePermissionKind: PermissionSetting]] = [:]
+  /// The sites with Auto Picture in Picture turned off.
+  private var withoutAutoPictureInPicture: Set<String> = []
 
   static func title(_ kind: SitePermissionKind) -> String { kind == .camera ? "Camera" : "Microphone" }
 
@@ -28,7 +32,7 @@ struct FakeSitePermissions {
 
   private static func host(ofOrigin origin: String) -> String {
     let afterScheme = origin.range(of: "://").map { String(origin[$0.upperBound...]) } ?? origin
-    return afterScheme.split(separator: ":").first.map(String.init) ?? afterScheme
+    return afterScheme.replacingOccurrences(of: #":\d+$"#, with: "", options: .regularExpression)
   }
 
   private func permission(_ kind: SitePermissionKind, origin: String) -> SitePermission {
@@ -49,14 +53,22 @@ struct FakeSitePermissions {
     }
     let connection: PageConnection = scheme != "https" ? .notSecure : hasOnlySecureContent ? .secure : .notFullySecure
     return PageInfo(tab: tab, origin: origin, host: Self.host(ofOrigin: origin), connection: connection,
-                    permissions: Self.kinds.map { permission($0, origin: origin) })
+                    permissions: Self.kinds.map { permission($0, origin: origin) },
+                    autoPictureInPicture: autoPictureInPicture(origin: origin))
+  }
+
+  private func autoPictureInPicture(origin: String) -> SiteSwitch {
+    let isOn = !withoutAutoPictureInPicture.contains(origin)
+    return SiteSwitch(isOn: isOn, isDefault: isOn)
   }
 
   func sites() -> [SitePermissions] {
-    exceptions.map { origin, settings in
-      SitePermissions(origin: origin, host: Self.host(ofOrigin: origin),
-                      permissions: Self.kinds.filter { settings[$0] != nil }.map { permission($0, origin: origin) })
-    }.sorted { $0.host < $1.host }
+    withoutAutoPictureInPicture.union(exceptions.keys).map { origin in
+      let video = autoPictureInPicture(origin: origin)
+      return SitePermissions(origin: origin, host: Self.host(ofOrigin: origin),
+                             permissions: Self.kinds.map { permission($0, origin: origin) }.filter { !$0.isDefault },
+                             autoPictureInPicture: video.isDefault ? nil : video)
+    }.sorted { ($0.host, $0.origin) < ($1.host, $1.origin) }
   }
 
   /// Whether anything changed: a kind WebKit cannot decide, or the setting it already has, changes nothing.
@@ -67,7 +79,15 @@ struct FakeSitePermissions {
     return true
   }
 
-  mutating func reset(forOrigin origin: String) -> Bool { exceptions.removeValue(forKey: origin) != nil }
+  /// Whether anything changed.
+  mutating func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String) -> Bool {
+    isOn ? withoutAutoPictureInPicture.remove(origin) != nil : withoutAutoPictureInPicture.insert(origin).inserted
+  }
+
+  mutating func reset(forOrigin origin: String) -> Bool {
+    let hadPermissions = exceptions.removeValue(forKey: origin) != nil
+    return setAutoPictureInPicture(true, forOrigin: origin) || hadPermissions
+  }
 
   /// The answer to a media capture request for the devices asked: a block of any wins, then an ask, else allow.
   func mediaDecision(origin: String, camera: Bool, microphone: Bool) -> PermissionSetting {

@@ -38,6 +38,12 @@ struct ArchiveDayTests {
     #expect(day.label == "\(title), \(date)")
   }
 
+  @Test(arguments: [(0.0, "today"), (57_601, "yesterday"), (172_800, "Saturday")])
+  func inASentenceOnlyAWeekdayKeepsItsCapital(_ ago: TimeInterval, _ text: String) throws {
+    let day = ArchiveDay(of: Self.now.addingTimeInterval(-ago), now: Self.now, calendar: try Self.calendar())
+    #expect(day.inSentence == text)
+  }
+
   @Test func theDateIsWrittenAsTheLocaleDoes() throws {
     let british = ArchiveDay(of: Self.now, now: Self.now, calendar: try Self.calendar(locale: "en_GB"))
     #expect(british.date == "9 July")

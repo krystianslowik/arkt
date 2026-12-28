@@ -18,7 +18,7 @@ final class FavoritesAndPinnedTests: ArktUITestCase {
     let tile = try favoriteTile(app, title: mailTitle)
     let urlBar = try showToolbarURLBar(in: app)
     try activate(tile, path: mailPath, server: server, urlBar: urlBar, app: app)
-    XCTAssertEqual(tile.value as? String, AXID.Favorites.loaded)
+    XCTAssertTrue(waitFor(tile, value: AXID.Favorites.loaded))
     let titles = archiveTitles(shown: tile.label, original: mailTitle, path: mailPath)
 
     try foreground(app)
@@ -35,7 +35,7 @@ final class FavoritesAndPinnedTests: ArktUITestCase {
     let tile = try favoriteTile(app, title: mailTitle)
     let urlBar = try showToolbarURLBar(in: app)
     try activate(tile, path: mailPath, server: server, urlBar: urlBar, app: app)
-    XCTAssertEqual(tile.value as? String, AXID.Favorites.loaded)
+    XCTAssertTrue(waitFor(tile, value: AXID.Favorites.loaded))
     let titles = archiveTitles(shown: tile.label, original: mailTitle, path: mailPath)
 
     try foreground(app)
@@ -49,7 +49,7 @@ final class FavoritesAndPinnedTests: ArktUITestCase {
     let (server, app) = try await launchSeeded()
     let urlBar = try showToolbarURLBar(in: app)
     let row = try pinnedWiki(in: app, server: server, urlBar: urlBar)
-    XCTAssertEqual(row.value as? String, "Pinned, current", "VoiceOver hears the section and state (#607)")
+    XCTAssertTrue(waitFor(row, value: "Pinned, current"), "VoiceOver hears the section and state (#607)")
     let titles = archiveTitles(shown: row.label, original: wikiTitle, path: wikiPath)
 
     try foreground(app)
@@ -135,13 +135,15 @@ final class FavoritesAndPinnedTests: ArktUITestCase {
 
   private func assertUnloaded(_ tile: XCUIElement, path: String, urlBar: XCUIElement) throws {
     try waitForURL(leaves: path, urlBar: urlBar)
+    Waits.stays("the favorite tile") { tile.exists }
     XCTAssertTrue(tile.exists, "the favorite tile was removed")
     XCTAssertEqual(tile.value as? String, AXID.Favorites.unloaded)
   }
 
   // MARK: - Pinned
 
-  /// Beta's pinned tab, from one read of the outline. No wait on the rows: none at all is the #269 gap.
+  /// Beta's pinned tab, from one read of the outline. The wait for the first row cannot fail: none at all is the #269
+  /// gap.
   private func pinnedWiki(in app: XCUIApplication, server: FixtureServer, urlBar: XCUIElement) throws -> XCUIElement {
     let dot = Shell.spaceDots(app).element(boundBy: 1)
     XCTAssertTrue(waitFor(dot))
@@ -151,6 +153,7 @@ final class FavoritesAndPinnedTests: ArktUITestCase {
     XCTAssertTrue(waitForSelected(spacePage(app, title: "Beta")))
 
     let rows = app.outlineRows.matching(identifier: AXID.Sidebar.rowPinned)
+    _ = rows.firstMatch.waitForExistence(timeout: Waits.scaled(5))
     let count = rows.count
     guard count > 0 else {
       throw XCTSkip("#269: sidebar.row.pinned is not in the out-of-process tree")
@@ -178,6 +181,7 @@ final class FavoritesAndPinnedTests: ArktUITestCase {
 
   private func assertKept(_ row: XCUIElement, path: String, urlBar: XCUIElement) throws {
     try waitForURL(leaves: path, urlBar: urlBar)
+    Waits.stays("the pinned row") { row.exists }
     XCTAssertTrue(row.exists, "the pinned row was removed")
   }
 

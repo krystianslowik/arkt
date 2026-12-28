@@ -1,4 +1,5 @@
 import AppKit
+import EngineAPI
 import Motion
 
 /// What one window's sidebar draws. The shared source stays as it is: blank and incognito draw no items of it.
@@ -14,7 +15,10 @@ public enum SidebarPresentation: Equatable, Sendable {
 @MainActor
 public final class SidebarController {
   public let source: any SidebarSource
-  public let profile: String
+  /// The profile of the current Space (#101): the window shows its Favorites. Without a Space, the last one.
+  public private(set) var profile: String
+  /// What a blank or incognito window goes back to.
+  private let initialProfile: String
   public let view: SidebarContainerView
   public private(set) var current: NodeID?
   /// The previously current tab (drawn at the 32% level).
@@ -72,6 +76,10 @@ public final class SidebarController {
   public var pinnedNavigatedProvider: (@MainActor (NodeID) -> Bool)?
   /// The address a tab's open page shows, nil without one; the menus' Share goes by it (#362).
   var pageURLProvider: (@MainActor (NodeID) -> URL?)?
+  /// Tabs whose page plays or records (BH-076, #117): a Favorite among them stays loaded past the limit.
+  var nodesInUse: (@MainActor () -> Set<NodeID>)?
+  /// A row menu's Picture in Picture item (#117), as `SidebarOutlineController` asks.
+  var pictureInPictureProvider: (@MainActor (NodeID) -> Bool?)?
   /// A loaded Favorite past the recency limit should unload (BH-049); the window closes its page like the X does.
   public var onFavoriteUnload: (@MainActor (NodeID) -> Void)?
   /// A context menu action of any Space page that has no callback of its own (#105); the window runs it.
@@ -95,7 +103,10 @@ public final class SidebarController {
   public var preferredPane: (@MainActor (NodeID) -> NodeID?)?
   /// Continuous pager position on every strip move (drives the window theme crossfade).
   public var onSpacePosition: (@MainActor (CGFloat) -> Void)?
-  /// The profile's Space list changed (themes need refreshing).
+  /// The current Space has another profile than the one before (#101): `profile` is set, and the pages of the old one
+  /// are still on screen. `onEmptySpace` follows.
+  var onProfileChanged: (@MainActor () -> Void)?
+  /// The Space list changed (themes need refreshing).
   public var onSpacesChanged: (@MainActor ([SpaceID]) -> Void)?
 
   private var pages: [SpaceID: SpacePageView] = [:]
@@ -108,6 +119,8 @@ public final class SidebarController {
   private var pagedFlavors: [ThemeFlavor] = []
   /// Last active tab per Space, restored when the Space becomes current again (BH-036).
   private var lastActive: [SpaceID: NodeID] = [:]
+  /// The Space each profile showed last in this window (#101).
+  private var lastSpaces: [String: SpaceID] = [:]
   /// Decoded favicons by node; kept while the node exists in the source (its engine tab may close and reopen),
   /// dropped when the node leaves it (`.structure` and `.spaceRemoved` changes, `deactivate(node:)`).
   private(set) var favicons: [NodeID: NSImage] = [:]
@@ -169,12 +182,14 @@ public final class SidebarController {
               topBarHeight: CGFloat = ShellMetrics.standard.sidebarTopBarHeight) {
     self.source = source
     self.profile = profile
+    self.initialProfile = profile
     self.view = SidebarContainerView(source: source, profile: profile, topBarHeight: topBarHeight)
     view.favorites.onActivate = { [weak self] id in self?.activate(node: id) }
     view.favorites.onOpenInLittleArkt = { [weak self] id in self?.onOpenInLittleArkt?(id) ?? false }
     view.favorites.faviconProvider = { [weak self] id in self?.favicons[id] }
     view.favorites.onClose = { [weak self] id in self?.onClose?(id) }
     view.favorites.onMenuAction = { [weak self] action in self?.onMenuAction?(action) }
+    view.favorites.mediaUseProvider = { [weak self] id in self?.mediaUse[id] ?? [] }
     view.favorites.pageLoadedProvider = { [weak self] id in self?.loadedNodes.contains(id) ?? false }
     view.favorites.pageURLProvider = { [weak self] id in self?.pageURLProvider?(id) }
     view.favorites.onNodeDragBegan = { [weak self] id in self?.nodeDragBegan(id) }
@@ -228,7 +243,7 @@ public final class SidebarController {
       if open.spaceID == id { return }
       closeThemeCreator(animated: false)
     }
-    guard source.space(id)?.profile == profile, let host = view.window?.contentView else { return }
+    guard source.space(id) != nil, let host = view.window?.contentView else { return }
     if id != currentSpace { showSpace(id) }
     guard let page = pages[id] else { return }
     host.layoutSubtreeIfNeeded()
@@ -255,10 +270,10 @@ public final class SidebarController {
 
   public var isThemeCreatorOpen: Bool { themeCreator != nil }
 
-  /// Spaces of this window's profile, in sidebar order. Empty for a blank or incognito window (BH-170, BH-174).
+  /// The Spaces of all profiles, in sidebar order (#101, #611). Empty for a blank or incognito window (BH-170, BH-174).
   public var spaces: [SpaceID] {
     guard presentation == .standard else { return [] }
-    return source.spaceOrder.filter { source.space($0)?.profile == profile }
+    return source.spaceOrder.filter { source.space($0) != nil }
   }
 
   /// Draws this window's sidebar as a normal, blank or incognito window. Does not change the shared source. Blank and
@@ -274,6 +289,7 @@ public final class SidebarController {
       currentSpace = nil
       visible = []
       view.setCurrent(page: nil)
+      showProfile(initialProfile)
       onEmptySpace?()
     }
     let pagesBefore = pagedSpaces
@@ -321,7 +337,7 @@ public final class SidebarController {
   /// Makes `id` the current Space now and shows its page without animating (activation, launch).
   public func showSpace(_ id: SpaceID) {
     guard presentation == .standard else { return }
-    guard let info = source.space(id), info.profile == profile else { return }
+    guard let info = source.space(id) else { return }
     syncPages()
     guard let index = pagedSpaces.firstIndex(of: id) else { return }
     commit(space: id, info: info, index: index)
@@ -362,6 +378,17 @@ public final class SidebarController {
       .lazy.compactMap { self.source.firstTab(at: $0) }.first
   }
 
+  /// Where a page of `profile` belongs in this window (#101): the current Space when it has that profile, else the one
+  /// that profile showed last, else its first. Nil when it has none, and in a blank or incognito window.
+  func space(for profile: String) -> SpaceID? {
+    guard presentation == .standard else { return nil }
+    return [currentSpace, lastSpaces[profile]].compactMap { $0 }.first { source.space($0)?.profile == profile }
+      ?? source.spaceOrder.first { source.space($0)?.profile == profile }
+  }
+
+  /// `node` became the selected tab of its Space while another Space is on screen (#101): the Space opens on it.
+  func select(_ node: NodeID, whenShown space: SpaceID) { lastActive[space] = node }
+
   private func commit(space id: SpaceID, info: SidebarSpaceInfo, index: Int) {
     guard let page = pages[id] else { return }
     let changed = currentSpace != id
@@ -376,13 +403,18 @@ public final class SidebarController {
     // The page leaving the screen ends its folder springs, so no closed folder's rows wait there for its return.
     if changed, let old = currentSpace { pages[old]?.outlineController.folderMotion.settleNow() }
     currentSpace = id
-    if changed, tabToRestore(in: id) == nil {
+    lastSpaces[info.profile] = id
+    let hadPage = current != nil
+    // Another profile's page never stays on screen, not even until the Space's own is there (#101).
+    let hasOtherProfile = showProfile(info.profile)
+    if hasOtherProfile || changed && tabToRestore(in: id) == nil {
       previous = current
       current = nil
       visible = []
       applyRowStates()
       onEmptySpace?()
     }
+    if hasOtherProfile, hadPage { activateRestoredTabLater(in: id) }     // when the caller activates none
     page.outlineController.setRowStates(resolver)
     // BH-065: a collapsed Pinned section bolds the Space title while one of its tabs is shown [I].
     page.setCurrentTabInPinned(current.flatMap { source.section(containing: $0) } == .pinned(page.spaceID))
@@ -390,6 +422,29 @@ public final class SidebarController {
     view.setFlavor(drawnSpace(id)?.theme.flavor ?? info.theme.flavor)
     view.spaceDots.selectedIndex = index
     if changed { onCurrentSpaceChanged?(id) }        // BH-111
+  }
+
+  /// The Favorites and `profile` become those of `new`. True when it was another one.
+  @discardableResult
+  private func showProfile(_ new: String) -> Bool {
+    guard new != profile else { return false }
+    profile = new
+    if view.favorites.show(profile: new) { view.needsLayout = true }
+    onProfileChanged?()
+    return true
+  }
+
+  /// The current Space got another profile (#101): the window follows, one main-queue turn later, as the stamps of the
+  /// tabs that leave the screen write to the source, which is still delivering the change.
+  private func followProfileLater() {
+    DispatchQueue.main.async { [weak self] in self?.followProfileOfSpace() }
+  }
+
+  /// The same at once, for the one that changed the profile, when the source has delivered the change.
+  func followProfileOfSpace() {
+    guard let id = currentSpace, let info = source.space(id), info.profile != profile,
+          let index = pagedSpaces.firstIndex(of: id) else { return }
+    commit(space: id, info: info, index: index)
   }
 
   // MARK: New Tab button (GS-035)
@@ -553,6 +608,8 @@ public final class SidebarController {
     page.outlineController.faviconProvider = { [weak self] node in self?.favicons[node] }
     page.outlineController.closingProvider = { [weak self] node in self?.closingNodes.contains(node) ?? false }
     page.outlineController.audioProvider = { [weak self] node in self?.audio[node] ?? .silent }
+    page.outlineController.pictureInPictureProvider = { [weak self] node in self?.pictureInPictureProvider?(node) }
+    page.outlineController.mediaUseProvider = { [weak self] node in self?.mediaUse[node] ?? [] }
     page.outlineController.loadedProvider = { [weak self] node in self?.loadedNodes.contains(node) ?? false }
     page.outlineController.pageURLProvider = { [weak self] node in self?.pageURLProvider?(node) }
     page.outlineController.onFolderHover = { [weak self, weak page] folder, hovered in
@@ -684,7 +741,8 @@ public final class SidebarController {
   // MARK: Activation
 
   /// Makes `node` current. A split activates its `preferredPane`, else its first pane; folders and unknown nodes
-  /// are ignored. Activating a tab in another Space of this profile switches to that Space.
+  /// are ignored. Activating a tab in another Space switches to that Space, and a Favorite of another profile to the
+  /// Space that profile showed last; without a Space it cannot be shown (#101).
   public func activate(node: NodeID) {
     if case .folder? = source.node(node) { return }       // folders expand in place, they never activate
     guard let tab = paneToFocus(in: node) ?? source.firstTab(at: node) else { return }
@@ -694,6 +752,10 @@ public final class SidebarController {
     }
     let space = source.spaceID(containing: tab)
     if let space, space != currentSpace { showSpace(space) }
+    if space == nil, let owner = source.profile(of: tab), owner != profile {
+      guard let home = self.space(for: owner) else { return }
+      showSpace(home)
+    }
     if let space { lastActive[space] = tab }
     let loadedNow = loadedNodes.insert(tab).inserted
     if loadedNow { loadedChanged(tab) }
@@ -779,11 +841,22 @@ public final class SidebarController {
     for page in pages.values { page.outlineController.audioChanged(node: node) }
   }
 
+  /// What each tab's page uses now (#117); a page that uses nothing has no entry.
+  private(set) var mediaUse: [NodeID: TabMediaUse] = [:]
+
+  func setMediaUse(_ use: TabMediaUse, for node: NodeID) {
+    guard (mediaUse[node] ?? []) != use else { return }
+    mediaUse[node] = use.isEmpty ? nil : use
+    for page in pages.values { page.outlineController.mediaUseChanged(node: node) }
+    view.favorites.reload(node: node)
+  }
+
   /// Forgets a node that no longer has a tab (engine tab closed): its loaded state, any current/previous role, its
   /// closing state and sound, and its favicon only when the node itself is gone from the source.
   public func deactivate(node: NodeID) {
     setClosing(node, false)
     setAudio(.silent, for: node)
+    setMediaUse([], for: node)
     if source.node(node) == nil {
       faviconLoader.cancel(node)
       favicons[node] = nil
@@ -860,9 +933,9 @@ public final class SidebarController {
   // MARK: Unloading (BH-049)
 
   /// After an activation loaded a Favorite past the recency limit, asks the window to unload the least recently
-  /// used ones. The current tab, visible panes and held closes never unload. Entries that left Favorites since
-  /// they loaded (dropped on the page, moved into a split) are dropped first, so only Favorites are ever closed;
-  /// held closes are already on their way out and do not count toward the limit.
+  /// used ones. The current tab, visible panes, held closes and pages in use (`nodesInUse`) never unload. Entries
+  /// that left Favorites since they loaded (dropped on the page, moved into a split) are dropped first, so only
+  /// Favorites are ever closed; held closes are already on their way out and do not count toward the limit.
   private func unloadOverflowFavorites() {
     favoriteLoadOrder.removeAll { id in
       if case .favorites? = source.section(containing: id) { false } else { true }
@@ -870,6 +943,7 @@ public final class SidebarController {
     let counted = favoriteLoadOrder.filter { !closingNodes.contains($0) }
     var exempt = visible
     if let current { exempt.insert(current) }
+    if counted.count > FavoritesUnloadPolicy.maximumLoadedFavorites { exempt.formUnion(nodesInUse?() ?? []) }
     for id in FavoritesUnloadPolicy.evictions(loadedOrder: counted, exempt: exempt) {
       onFavoriteUnload?(id)
     }
@@ -906,9 +980,13 @@ public final class SidebarController {
     }
   }
 
+  /// A favicon was decoded or dropped (the media tray shows some of them, #117).
+  var onFaviconDrawn: (@MainActor () -> Void)?
+
   private func reloadFavicon(of node: NodeID) {
     for page in pages.values { page.outlineController.reload(node: node) }
     view.favorites.reload(node: node)
+    onFaviconDrawn?()
   }
 
   /// Tests: returns once every favicon set so far is decoded and shown.
@@ -921,6 +999,7 @@ public final class SidebarController {
     faviconLoader.cancel { source.node($0) == nil }
     loadedNodes = loadedNodes.filter { source.node($0) != nil }
     audio = audio.filter { source.node($0.key) != nil }
+    mediaUse = mediaUse.filter { source.node($0.key) != nil }
     favoriteLoadOrder = favoriteLoadOrder.filter { source.node($0) != nil }
     editPin?.sourceDidChange()                                                       // #363: its node went away
   }
@@ -969,6 +1048,7 @@ public final class SidebarController {
         view.setCurrent(page: nil)
       }
     }
+    if let currentSpace, let info = source.space(currentSpace), info.profile != profile { followProfileLater() }
     onSpacesChanged?(pagedSpaces)
   }
 

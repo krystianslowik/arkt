@@ -32,6 +32,128 @@ final class ArchiveSearchWindowTests: XCTestCase {
     return controller
   }
 
+  /// The search fields of the Library and Settings: an x has gaps between its arms, a filled dot has none.
+  func testTheClearButtonOfASearchFieldIsAnX() throws {
+    let field = ArchiveSearchField(frame: NSRect(x: 0, y: 0, width: 200, height: 32))
+    let image = try XCTUnwrap(field.clearButton.image)
+    let rep = try XCTUnwrap(image.representations.first as? NSBitmapImageRep)
+    let middle = rep.pixelsWide / 2, side = rep.pixelsWide / 6
+    XCTAssertGreaterThan(rep.colorAt(x: middle, y: middle)?.alphaComponent ?? 0, 0.3, "the arms meet")
+    let far = rep.pixelsWide - 1 - side
+    for (x, y) in [(middle, side), (side, middle), (far, middle), (middle, far)] {
+      XCTAssertLessThan(rep.colorAt(x: x, y: y)?.alphaComponent ?? 1, 0.05, "a gap at \(x), \(y)")
+    }
+  }
+
+  private func shownField(_ text: String) -> ArchiveSearchField {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 260, height: 60), styleMask: [.titled],
+                          backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    windows.append(window)
+    let field = ArchiveSearchField(frame: NSRect(x: 20, y: 14, width: 220, height: 32))
+    field.stringValue = text
+    window.contentView?.addSubview(field)
+    window.makeKeyAndOrderFront(nil)
+    window.contentView?.layoutSubtreeIfNeeded()
+    return field
+  }
+
+  /// The same steps as every other close button, and as much room beside the x as above it.
+  func testTheClearButtonLightsUpLikeEveryCloseButton() throws {
+    let field = shownField("moss"), button = field.clearButton
+    XCTAssertEqual(button.frame, NSRect(x: 192, y: 4, width: 24, height: 24))
+    let content = try XCTUnwrap(field.window?.contentView)
+    let middle = field.convert(NSPoint(x: button.frame.midX, y: button.frame.midY), to: content.superview)
+    XCTAssertTrue(content.hitTest(middle) === button, "a click on the x reaches it")
+
+    XCTAssertNil(button.displayedFill)
+    button.setHovering(true)
+    XCTAssertEqual(button.displayedFill, ShellTokens.controlFill1.resolve(button.drawnFlavor))
+    XCTAssertEqual(button.displayedGlyphColor, ShellTokens.primaryText.resolve(button.drawnFlavor))
+    button.setPressed(true)
+    XCTAssertEqual(button.displayedFill, ShellTokens.controlFill2.resolve(button.drawnFlavor))
+    button.setPressed(false)
+    button.setHovering(false)
+    XCTAssertNil(button.displayedFill)
+  }
+
+  func testVoiceOverReadsTheClearButton() throws {
+    let field = shownField("moss"), button = field.clearButton
+    XCTAssertEqual(button.accessibilityLabel(), "Clear Search")
+    XCTAssertEqual(button.toolTip, "Clear Search")
+    func listed(_ element: Any, depth: Int = 0) -> [any NSAccessibilityProtocol] {
+      guard depth < 6, let element = element as? any NSAccessibilityProtocol else { return [] }
+      return [element] + (element.accessibilityChildren() ?? []).flatMap { listed($0, depth: depth + 1) }
+    }
+    let content = try XCTUnwrap(field.window?.contentView)
+    func buttons() -> [any NSAccessibilityProtocol] {
+      NSAccessibility.unignoredChildren(from: [content]).flatMap { listed($0) }
+        .filter { $0.accessibilityRole() == .button }
+    }
+    XCTAssertEqual(buttons().map { $0.accessibilityLabel() }, ["Clear Search"], "VoiceOver finds it once")
+    _ = buttons().first?.accessibilityPerformPress()
+    XCTAssertEqual(field.stringValue, "")
+    XCTAssertTrue(buttons().isEmpty, "nothing to clear")
+    XCTAssertFalse(button.acceptsFirstResponder, "Tab passes it; Esc clears from the keyboard")
+  }
+
+  /// It shows only with text, whoever puts it there, and clearing counts as typing.
+  func testTheClearButtonEmptiesTheFieldLikeTyping() throws {
+    final class Listener: NSObject, NSSearchFieldDelegate {
+      var texts: [String] = []
+      func controlTextDidChange(_ note: Notification) {
+        texts.append((note.object as? NSSearchField)?.stringValue ?? "-")
+      }
+    }
+    let listener = Listener()
+    let field = shownField(""), button = field.clearButton
+    field.delegate = listener
+    XCTAssertTrue(button.isHidden)
+    field.stringValue = "moss"
+    XCTAssertFalse(button.isHidden)
+
+    button.performClick(nil)
+    XCTAssertEqual(field.stringValue, "")
+    XCTAssertEqual(listener.texts, [""])
+    XCTAssertTrue(button.isHidden)
+    let editor = try XCTUnwrap(field.currentEditor() as? NSTextView, "the field has focus")
+
+    editor.insertText("fern", replacementRange: NSRange(location: NSNotFound, length: 0))
+    XCTAssertFalse(button.isHidden, "typing shows it")
+    button.performClick(nil)
+    XCTAssertEqual(field.stringValue, "")
+    XCTAssertEqual(listener.texts, ["", "fern", ""])
+    XCTAssertTrue(field.window?.firstResponder === editor)
+  }
+
+  /// AppKit changes the text on Undo and Redo without telling the field: the x follows it all the same.
+  func testTheClearButtonFollowsUndoAndRedo() throws {
+    let field = shownField(""), button = field.clearButton
+    let window = try XCTUnwrap(field.window)
+    window.makeFirstResponder(field)
+    // Typed without ending the step, as by hand: the clearing must not join it.
+    let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+    for character in "fern" {
+      editor.insertText(String(character), replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
+    }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+    button.performClick(nil)
+    XCTAssertEqual(field.stringValue, "")
+    XCTAssertTrue(button.isHidden)
+
+    window.sendEdit("undo:")
+    XCTAssertEqual(field.stringValue, "fern", "one Undo takes back the clearing, not the typing before it")
+    XCTAssertFalse(button.isHidden)
+    window.sendEdit("redo:")
+    XCTAssertEqual(field.stringValue, "")
+    XCTAssertTrue(button.isHidden)
+
+    window.sendEdit("undo:")
+    window.sendEdit("undo:")
+    XCTAssertEqual(field.stringValue, "", "the typing is taken back too")
+    XCTAssertTrue(button.isHidden)
+  }
+
   private static func row(_ title: String, kind: ArchiveRowKind = .tab(URL(string: "https://a.example")),
                           children: [ArchiveChildRow] = []) -> ArchiveRow {
     .sample(title, kind: kind, children: children)
@@ -408,7 +530,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
     await controller.pendingLoad?.value
 
     XCTAssertFalse(controller.emptyState.isHidden)
-    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No Results")
+    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No results")
     XCTAssertEqual(controller.emptyState.detailField.stringValue, "Nothing in the Archive matches \u{201C}zebra\u{201D}.")
     XCTAssertFalse(controller.restoreButton.isEnabled)
     XCTAssertTrue(controller.footerLabel.isHidden)
@@ -419,7 +541,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
     source.pages = [Self.page([], total: 0, matching: 0)]
     let controller = try await shown(source)
 
-    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No Archived Tabs")
+    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No archived tabs")
     XCTAssertFalse(controller.clearLink.isEnabled)
   }
 
@@ -451,7 +573,7 @@ final class ArchiveSearchWindowTests: XCTestCase {
     XCTAssertEqual(source.clearCount, 1)
     XCTAssertNil(controller.clearSheet)
     XCTAssertEqual(controller.toasts.current?.text, "The Archive has been cleared.")
-    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No Archived Tabs")
+    XCTAssertEqual(controller.emptyState.titleField.stringValue, "No archived tabs")
   }
 
   func testTheClearArchiveTextFitsOneItemAndAnUnknownCount() {

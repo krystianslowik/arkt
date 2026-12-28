@@ -44,9 +44,9 @@ final class CrashCapture {
   }
 
   /// The current profile and Space names, scrubbed from every report. Called with the sidebar at launch and after each
-  /// change. "default" is the unnamed profile, not a user's text, and would shred ordinary symbols.
+  /// change (`Sidebar.namesToRedact`).
   func updateRedactions(from sidebar: SidebarModel.Sidebar) {
-    redactions.update(sidebar.spaces.values.flatMap { [$0.title, $0.profile] }.filter { $0 != "default" })
+    redactions.update(sidebar.namesToRedact)
   }
 
   /// Installs both capture sources and counts the reports already kept.

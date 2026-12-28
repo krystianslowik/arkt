@@ -15,6 +15,8 @@ public enum LittleArktLookup {
   public static let settingLabel = "Open Little Arkt when I press \u{2325}\u{2318}N"
   /// Under the switch when another app holds the combination.
   public static let conflictMessage = "\u{2325}\u{2318}N is used by another app."
+  /// Under the switch, which is off again, when macOS refused the combination for another reason.
+  public static let failureMessage = "\u{2325}\u{2318}N could not be turned on."
 
   /// The panel on the current screen: the command bar's measures, centered. `screen` is a visible frame in screen
   /// coordinates. The lookup has no groups.

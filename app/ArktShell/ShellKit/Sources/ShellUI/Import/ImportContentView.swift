@@ -90,7 +90,10 @@ final class ImportGroupView: NSView {
   /// The heading, the rows (a checkbox, or the row as one status) and the notice, in reading order.
   override func accessibilityChildren() -> [Any]? {
     var children: [Any] = [heading]
-    for row in rows { children.append(row.checkbox.isHidden ? row : row.checkbox) }
+    for row in rows {
+      children.append(row.checkbox.isHidden ? row : row.checkbox)
+      if !row.actionButton.isHidden { children += row.actionButton.listedAccessibilityElements as [Any] }
+    }
     if let noticeView { children.append(noticeView.text) }
     return children
   }
@@ -128,7 +131,7 @@ final class ImportGroupView: NSView {
   func fittingHeight(width: CGFloat) -> CGFloat {
     var y = heading.fitting(width: max(1, width - 2 * headingInset)).height + style.headingGap
     if !style.isHero { y += 2 }
-    y += rows.reduce(CGFloat(0)) { $0 + $1.preferredHeight }
+    y += rows.reduce(CGFloat(0)) { $0 + $1.preferredHeight(width: width) }
     if let noticeView {
       y += (style.isHero ? 16 : 12) + noticeView.fittingHeight(width: max(1, width - 2 * noticeInset))
       y += style.isHero ? 0 : 12
@@ -144,8 +147,9 @@ final class ImportGroupView: NSView {
     let fieldTop = y
     if !style.isHero { y += 2 }
     for row in rows {
-      row.frame = NSRect(x: 0, y: y, width: bounds.width, height: row.preferredHeight)
-      y += row.preferredHeight
+      let height = row.preferredHeight(width: bounds.width)
+      row.frame = NSRect(x: 0, y: y, width: bounds.width, height: height)
+      y += height
     }
     var ruleY: CGFloat?
     if let noticeView {
@@ -188,6 +192,8 @@ final class ImportContentView: NSView {
   let footnote: ImportText
   let primaryButton: NSButton
   let secondaryButton: NSButton
+  let sourceRow: ImportSourceRow
+  let fileView: ImportFileView
   private(set) var groupViews: [ImportGroupView] = []
   private(set) var rowViews: [BrowserDataKind: ImportRowView] = [:]
   private var showsOverall = false
@@ -209,13 +215,20 @@ final class ImportContentView: NSView {
     footnote = ImportText(role: .note, style: style, alignment: style.isHero ? .center : .left, accessible: true)
     primaryButton = primary
     secondaryButton = secondary
+    sourceRow = ImportSourceRow(style: style)
+    fileView = ImportFileView(style: style)
     super.init(frame: .zero)
     wantsLayer = true
     for kind in BrowserDataKind.allCases {
       let row = ImportRowView(kind: kind, style: style)
       row.onToggle = { [weak self] kind, isOn in self?.source.setSelected(kind, isOn) }
+      row.onAction = { [weak self] in self?.source.readAgain() }
       rowViews[kind] = row
     }
+    sourceRow.onChoose = { [weak self] id in self?.source.chooseSource(id) }
+    fileView.onDrop = { [weak self] url in self?.source.chooseFile(url) }
+    addSubview(sourceRow)
+    addSubview(fileView)
     for view in [eyebrow, title, subtitle, overallLead, overallTrail, overallBar, footnote] as [NSView] { addSubview(view) }
     // The Hero entry scrolls its content when the window is short; its buttons stay put, so the host owns them.
     if !style.isHero { for button in [secondaryButton, primaryButton] { addSubview(button) } }
@@ -252,6 +265,10 @@ final class ImportContentView: NSView {
     overallBar.isHidden = !showsOverall
     overallBar.set(fraction: overall.fraction, animated: animated, sweeping: showsOverall && !new.isStopping)
     footnote.text = new.footnote ?? ""
+    sourceRow.isHidden = !new.showsSources
+    if new.showsSources { sourceRow.apply(new.sources, chosen: new.sourceID) }
+    fileView.isHidden = new.phase != .file
+    if new.phase == .file, let file = new.file { fileView.apply(file, isReading: new.isReading) }
 
     let groups = new.groups
     while groupViews.count > groups.count { groupViews.removeLast().removeFromSuperview() }
@@ -281,7 +298,8 @@ final class ImportContentView: NSView {
     needsLayout = true
     wireKeyLoop()
     if let spoken = new.announcement(after: old) { onAnnouncement?(spoken) }
-    if old.phase != new.phase || old.groups.count != groups.count { onHeightChange?() }
+    if old.phase != new.phase || old.groups.count != groups.count || old.showsSources != new.showsSources
+      || old.notes != new.notes || old.isReading != new.isReading || old.file != new.file { onHeightChange?() }
   }
 
   private func configure(_ button: NSButton, with spec: BrowserDataImportButton?) {
@@ -304,6 +322,7 @@ final class ImportContentView: NSView {
     case .cancel: 2
     case .done: 3
     case .retry: 4
+    case .chooseFile: 5
     }
   }
 
@@ -314,8 +333,14 @@ final class ImportContentView: NSView {
     case 2: source.cancel()
     case 3: source.finish()
     case 4: source.retry()
+    case 5: askForFile()
     default: break
     }
+  }
+
+  private func askForFile() {
+    guard let file = state.file, let window else { return }
+    ImportFilePanel.ask(file, window) { [weak self] url in self?.source.chooseFile(url) }
   }
 
   /// The system's appearance or accessibility settings changed.
@@ -323,6 +348,8 @@ final class ImportContentView: NSView {
     style = new
     for text in [eyebrow, title, subtitle, overallLead, overallTrail, footnote] { text.apply(style: new) }
     overallBar.apply(style: new)
+    sourceRow.apply(style: new)
+    fileView.apply(style: new)
     for row in rowViews.values { row.apply(style: new) }
     for view in groupViews {
       if let group = view.group { view.configure(group, rows: view.rows, style: new) }
@@ -355,6 +382,16 @@ final class ImportContentView: NSView {
       y += title.frame.height
       subtitle.place(x: side, y: y + 2, width: inner)
       y += 2 + subtitle.frame.height + 18
+    }
+    if !sourceRow.isHidden {
+      sourceRow.frame = NSRect(x: side, y: y - (style.isHero ? 8 : 4), width: inner, height: sourceRow.preferredHeight)
+      sourceRow.place(centered: style.isHero)
+      y = sourceRow.frame.maxY + style.groupGap
+    }
+    if !fileView.isHidden {
+      let height = fileView.fittingHeight(width: inner)
+      fileView.frame = NSRect(x: side, y: y, width: inner, height: height)
+      y += height
     }
     if showsOverall {
       let trailWidth = overallTrail.fitting(width: inner * 0.4).width
@@ -407,12 +444,17 @@ final class ImportContentView: NSView {
   /// The controls in Tab order: the enabled checkboxes, then Cancel, then the primary.
   var keyViews: [NSView] {
     var views: [NSView] = []
-    for group in groupViews {
-      for row in group.rows where !row.checkbox.isHidden && row.checkbox.isEnabled { views.append(row.checkbox) }
+    if !sourceRow.isHidden { views.append(sourceRow.list) }
+    for row in groupViews.flatMap(\.rows) {
+      if !row.checkbox.isHidden, row.checkbox.isEnabled { views.append(row.checkbox) }
+      if !row.actionButton.isHidden { views.append(row.actionButton) }
     }
     for button in [secondaryButton, primaryButton] where !button.isHidden && button.isEnabled { views.append(button) }
     return views
   }
+
+  /// Where the focus starts while asking: the list comes first in Tab order, but the choice of what to import matters.
+  var firstCheckbox: NSView? { keyViews.first { $0 is ImportCheckbox } }
 
   func wireKeyLoop() {
     let views = keyViews
@@ -424,6 +466,11 @@ final class ImportContentView: NSView {
     var children: [Any] = []
     if style.isHero, !eyebrow.text.isEmpty { children.append(eyebrow) }
     children += [title, subtitle]
+    if !sourceRow.isHidden { children += sourceRow.list.listedAccessibilityElements as [Any] }
+    if !fileView.isHidden {
+      children += [fileView.steps, fileView.dropTitle]
+      if !fileView.problem.text.isEmpty { children.append(fileView.problem) }
+    }
     if showsOverall { children.append(overallLead) }
     for group in groupViews {
       children.append(group)

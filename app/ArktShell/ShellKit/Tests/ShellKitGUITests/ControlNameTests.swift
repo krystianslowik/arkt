@@ -317,9 +317,13 @@ final class ControlNameTests: XCTestCase {
       ExtensionCommand(id: ExtensionCommandID(extensionID: "notes", name: "list"), extensionName: "Notes",
                        description: "Open list"),
     ])
-    let controller = settings { $0.extensions = engine }
+    engine.setPermission(.camera, to: .block, forOrigin: "https://fieldguide.example")
+    let controller = settings {
+      $0.extensions = engine
+      $0.siteSettings = engine
+    }
     defer { controller.window?.close() }
-    for pane in SettingsPane.allCases {
+    for pane in controller.panes {
       controller.select(pane, animated: false)
       let root = try XCTUnwrap(controller.window?.contentView)
       root.layoutSubtreeIfNeeded()

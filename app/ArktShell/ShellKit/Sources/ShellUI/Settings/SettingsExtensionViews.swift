@@ -86,14 +86,14 @@ final class SettingsRowButton: NSButton {
   }
 }
 
-/// An open extension (#970, design/extension-details): its row and its details in one block, radius 9,
+/// An open extension (#970, design/extension-details) or site (#629): its row and its details in one block, radius 9,
 /// `sidebarItemBackground`, with no gap and no fill of their own.
 @MainActor
-final class SettingsOpenExtensionView: SettingsBlockView {
+final class SettingsOpenBlockView: SettingsBlockView {
   private let row: SettingsRowView
-  private let details: SettingsExtensionDetailsView
+  private let details: SettingsBlockView
 
-  init(row: SettingsRowView, details: SettingsExtensionDetailsView) {
+  init(row: SettingsRowView, details: SettingsBlockView) {
     self.row = row
     self.details = details
     super.init(frame: .zero)

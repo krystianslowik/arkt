@@ -414,14 +414,14 @@ jobs:
             CODE_SIGNING_ALLOWED=NO build
 
   # XCUITest suite against the Debug app with the FakeEngine. Informative until promoted (UI test plan, decision 8):
-  # not in the gate's needs. Nightly on main and by hand only (about 20 minutes of a macOS runner); its source lint
+  # not in the gate's needs. Nightly on main and by hand only (about 33 minutes of a macOS runner); its source lint
   # runs in the isolation job on every change. The runner needs the ad-hoc signature, so no CODE_SIGNING_ALLOWED=NO here.
   ui-tests:
     name: UI tests (informative)
     needs: changes
     if: needs.changes.outputs.ui == 'true'
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 60
     continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

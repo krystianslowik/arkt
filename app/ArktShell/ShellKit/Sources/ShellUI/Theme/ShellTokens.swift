@@ -89,6 +89,10 @@ public enum ShellTokens {
   /// shows the page barely dimmed.
   public static let commandBarScrim = TokenPair(light: .srgb(hex: 0x202321, alpha: 0.10),
                                                 dark: .srgb(hex: 0x0A0B0A, alpha: 0.28))
+  /// The page around a capture's frame, and all of it behind the full page panel (#646, design/capture).
+  public static let captureScrim = TokenPair(light: .srgb(hex: 0x141618, alpha: 0.34), dark: .black(0.50))
+  /// The frame's size readout, in both appearances; its text is white.
+  static let captureReadout = RGBA.srgb(hex: 0x141618, alpha: 0.78)
   // Toasts (E3a): dark text on a light fill over light themes, light text on a dark fill over dark ones.
   public static let toastSurface = TokenPair(light: .white(0.96), dark: .p3(hex: 0x1C1C20, alpha: 0.96))  // TODO(measure)
   public static let toastText = TokenPair(light: .p3(hex: 0x0E0F10, alpha: 0.90), dark: .white(0.85))
@@ -161,6 +165,8 @@ public enum ShellTokens {
   public static let mainButtonText = TokenPair(light: BrandTokens.Palette.porcelain, dark: BrandTokens.Palette.graphite)
   /// The small opaque plate of a button that lies on a Space color.
   public static let controlPlate = TokenPair(light: BrandTokens.Palette.porcelain, dark: .srgb(hex: 0x3E3F3D))
+  /// The list on the first page (#1050), over a Space color: a step away from the text, so its contrast only grows.
+  public static let pageListFill = TokenPair(light: .white(0.30), dark: .black(0.16))
   // Increase Contrast (#640, design/increase-contrast/README.md): fills stay as they are; each filled state of the
   // main window's chrome gets a 1 pt edge, drawn as a layer border so nothing changes size.
   /// The 1 pt edge under Increase Contrast. The one value for the whole shell: Settings, the Archive, the dialogs and

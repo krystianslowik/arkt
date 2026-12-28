@@ -3,15 +3,16 @@ import Motion
 
 // MARK: - Leading glyphs
 
-/// A Space's theme swatch: 20 x 20, radius 6, the theme's own gradient, the Space's icon on it. Decorative: the row
-/// reads the Space.
+/// A Space's theme swatch: 20 x 20, radius 6, the theme's own gradient, the Space's icon on it. Its edge keeps a
+/// dark theme visible on a dark group. Decorative: the row reads the Space.
 @MainActor
 final class SettingsSpaceSwatch: NSView {
-  private let gradient = CAGradientLayer()
+  let gradient = CAGradientLayer()
   private let icon = CATextLayer()
 
-  init(colors: [RGBA], icon spaceIcon: SpaceIconInfo?) {
-    super.init(frame: NSRect(x: 0, y: 0, width: 20, height: 20))
+  /// `size`: the side it is drawn at; the emoji follows it.
+  init(colors: [RGBA], icon spaceIcon: SpaceIconInfo?, size: CGFloat = 20) {
+    super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
     wantsLayer = true
     gradient.cornerRadius = SettingsMetrics.swatchRadius
     gradient.cornerCurve = .continuous
@@ -23,7 +24,7 @@ final class SettingsSpaceSwatch: NSView {
     layer?.addSublayer(gradient)
     if case .emoji(let text)? = spaceIcon {
       icon.string = text
-      icon.fontSize = 11
+      icon.fontSize = size > 16 ? 11 : 9
       icon.alignmentMode = .center
       gradient.addSublayer(icon)
     }
@@ -33,12 +34,17 @@ final class SettingsSpaceSwatch: NSView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    needsLayout = true
+  }
+
   override func layout() {
     super.layout()
     ArchiveMotion.set {
       gradient.frame = bounds
-      gradient.borderColor = RGBA.black(0.12).cgColor
-      icon.frame = CGRect(x: 0, y: 3, width: bounds.width, height: 14)
+      gradient.borderColor = ShellTokens.overlayEdge.resolve(archiveFlavor).cgColor
+      icon.frame = CGRect(x: 0, y: (bounds.height - 14) / 2, width: bounds.width, height: 14)
       icon.contentsScale = window?.backingScaleFactor ?? 2
     }
   }
