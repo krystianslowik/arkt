@@ -9,7 +9,7 @@ public struct EngineWindowID: Hashable, Sendable, CustomStringConvertible {
   public var description: String { rawValue.uuidString }
 }
 
-/// Opaque profile identity. One profile this week; the value is the engine's profile id.
+/// Opaque profile identity: the engine's profile id, which is also the shell's (`EngineProfileID.default`).
 public struct EngineProfileID: Hashable, Sendable, CustomStringConvertible {
   public let rawValue: String
   public init(_ rawValue: String) { self.rawValue = rawValue }
@@ -41,10 +41,13 @@ public enum EngineWindowEvent: Equatable, Sendable {
   case windowClosed(EngineWindowID, reason: WindowCloseReason)
   /// The extension action list of the window changed (`EngineExtensions`).
   case extensionActionsChanged(EngineWindowID)
+  /// What holds the window's screen or pointer changed (`EngineFullScreen`, #613, #626); nil when nothing does.
+  case exclusiveAccessChanged(EngineWindowID, ExclusiveAccess?)
 
   public var windowID: EngineWindowID {
     switch self {
-    case .windowOpened(let id), .windowClosed(let id, _), .extensionActionsChanged(let id): id
+    case .windowOpened(let id), .windowClosed(let id, _), .extensionActionsChanged(let id),
+         .exclusiveAccessChanged(let id, _): id
     }
   }
 }

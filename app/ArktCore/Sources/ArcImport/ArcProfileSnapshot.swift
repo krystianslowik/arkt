@@ -16,7 +16,7 @@ public struct ArcProfileSnapshot: Sendable {
     case copyFailed
     /// The file's own permissions or macOS do not let Arkt read it.
     case noPermission
-    /// The file (or its -wal/-shm) changed during both copy attempts, so a consistent copy was not possible.
+    /// The file (or its -wal/-shm/-journal) changed during both copy attempts, so a consistent copy was not possible.
     case changedWhileCopying
 
     public var description: String {
@@ -44,7 +44,7 @@ public struct ArcProfileSnapshot: Sendable {
     public let name: String
     /// The scratch folder holding the copies, laid out like the source (`Network/Cookies` stays under `Network`).
     public let directory: URL
-    /// Relative paths of the copied files, including any `-wal` and `-shm` companions.
+    /// Relative paths of the copied files, including any `-wal`, `-shm` and `-journal` companions.
     public let copied: [String]
     public let skipped: [SkippedFile]
   }
@@ -242,7 +242,7 @@ public struct ArcProfileSnapshot: Sendable {
         skipped.append(SkippedFile(file: entry.label, reason: .missing))
         continue
       }
-      let group = entry.hasCompanions ? [path, path + "-wal", path + "-shm"] : [path]
+      let group = entry.hasCompanions ? [path, path + "-wal", path + "-shm", path + "-journal"] : [path]
       switch copyGroup(group, from: source, to: destination, operations: operations) {
       case .success(let names): copied += names
       case .failure(let reason): skipped.append(SkippedFile(file: path, reason: reason))

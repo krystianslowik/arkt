@@ -34,6 +34,31 @@ struct MemoryBrowsingHistoryTests {
     #expect(try await history.count(matching: .init()) == 2)
   }
 
+  /// #612: after a deletion the shell asks which pages are still in the history.
+  @Test func aPageIsVisitedUntilItsLastVisitGoes() async throws {
+    let (page, other) = (try url("https://a.example/"), try url("https://b.example/"))
+    for hours in [0.0, -48] { history.record(page, at: Self.now.addingTimeInterval(hours * 3_600)) }
+    let visits = try await list()
+    try await history.delete([visits[0]], source: .all)
+    #expect(try await history.visited(among: [page, other]) == [page])
+    try await history.delete([visits[1]], source: .all)
+    #expect(try await history.visited(among: [page, other]).isEmpty)
+  }
+
+  /// #612: a page whose listed visits are deleted is gone, also when a redirect through it is still stored.
+  @Test func aRedirectDoesNotKeepADeletedPage() async throws {
+    let page = try url("https://a.example/")
+    history.record(page, at: Self.now.addingTimeInterval(-48 * 3_600), isListed: false)
+    #expect(try await history.visited(among: [page]).isEmpty)
+    history.record(page)
+    let visits = try await list()
+    #expect(visits.map(\.visited) == [Self.now])
+    #expect(try await history.count(matching: .init()) == 1)
+    #expect(try await history.visited(among: [page]) == [page])
+    try await history.delete(visits, source: .all)
+    #expect(try await history.visited(among: [page]).isEmpty)
+  }
+
   @Test func everyWordMustMatchTheTitleOrTheAddress() async throws {
     history.record(try url("https://flora.example/lichens"), title: "North coast")
     history.record(try url("https://maps.example/"), title: "North ridge")
@@ -192,6 +217,9 @@ struct InMemoryBrowsingHistoryTests {
   @Test func deletingTakesOnlyWhatWasNamed() async throws {
     try await EngineContract.deletingTakesOnlyWhatWasNamed(harness)
   }
+  @Test func aRedirectIsNeitherListedNorNamed() async throws {
+    try await EngineContract.aRedirectIsNeitherListedNorNamed(harness)
+  }
   @Test func deletingLeavesWhatCameAfterTheList() async throws {
     try await EngineContract.deletingLeavesWhatCameAfterTheList(harness)
   }
@@ -220,6 +248,57 @@ struct InMemoryBrowsingHistoryTests {
     let visits = try await engine.pageHistory.visits(matching: .init(), after: nil, limit: 9).visits
     #expect(visits.map(\.title) == ["Sign in"])
     #expect(await engine.pageHistory.favicons(of: [page]).isEmpty)
+  }
+
+  /// The title and icon that come after the load go where the visit went, and a private window has no history in any
+  /// profile. A profile made again under its old id starts empty.
+  @Test func aProfileKeepsItsVisitsToItself() async throws {
+    let engine = InMemoryEngine()
+    engine.offersBrowsingHistory = true
+    let work = EngineProfileID("work"), page = try #require(URL(string: "https://a.example/"))
+    #expect(await engine.openProfile(work))
+    let window = try #require(engine.createWindow(host: StubWindowHost(), profile: work))
+    engine.finishLoad(engine.createTab(url: page, in: window), title: "Mail", favicon: Data([1]))
+    let host = StubWindowHost()
+    host.isPrivate = true
+    let hidden = try #require(engine.createWindow(host: host, profile: work))
+    engine.finishLoad(engine.createTab(url: page, in: hidden), title: "Inbox of someone")
+
+    let history = try #require(engine.browsingHistory(of: work))
+    #expect(try await history.visits(matching: .init(), after: nil, limit: 9).visits.map(\.title) == ["Mail"])
+    #expect(await history.favicons(of: [page]) == [page: Data([1])])
+    #expect(try await engine.pageHistory.count(matching: .init()) == 0)
+    #expect(await engine.pageHistory.favicons(of: [page]).isEmpty)
+
+    engine.closeWindow(window)
+    engine.closeWindow(hidden)
+    #expect(await engine.deleteProfile(work))
+    #expect(await engine.openProfile(work))
+    #expect(try await engine.browsingHistory(of: work)?.count(matching: .init()) == 0)
+  }
+
+  /// A load is a visit once its page is there, in the history of the window's profile; one that was given up is none.
+  @Test func aHeldLoadIsAVisitOfItsProfileOnceItCommits() async throws {
+    let engine = InMemoryEngine()
+    engine.offersBrowsingHistory = true
+    engine.holdsCommits = true
+    let work = EngineProfileID("work")
+    #expect(await engine.openProfile(work))
+    let window = try #require(engine.createWindow(host: StubWindowHost(), profile: work))
+    let tab = engine.createTab(url: try #require(URL(string: "https://a.example/")), in: window)
+    engine.finishLoad(tab, title: "First")
+    let history = try #require(engine.browsingHistory(of: work))
+    #expect(try await history.count(matching: .init()) == 1)
+
+    engine.navigate(tab, to: try #require(URL(string: "https://given-up.example/")))
+    engine.cancelLoad(tab)
+    let page = try #require(URL(string: "https://b.example/"))
+    engine.navigate(tab, to: page)
+    #expect(try await history.count(matching: .init()) == 1, "nothing before the commit")
+    engine.commitLoad(tab)
+    #expect(try await history.visits(matching: .init(), after: nil, limit: 9).visits.map(\.url).contains(page))
+    #expect(try await history.count(matching: .init()) == 2)
+    #expect(try await engine.pageHistory.count(matching: .init()) == 0, "none of it in Default")
   }
 
   @Test func importedVisitsAreListedOnce() async throws {

@@ -137,6 +137,85 @@ final class MessageCardTests: XCTestCase {
     XCTAssertFalse(panel.isProtected)
   }
 
+  /// The second click of a double click in what covered the card must not answer it.
+  func testACardThatWasCoveredStartsItsHalfSecondAgain() throws {
+    _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.camera]))
+    let panel = try panel()
+    let card = try XCTUnwrap(panel.question)
+    let place = panel.panel.convertToScreen(card.convert(card.bounds, to: nil))
+    func cover(_ frame: NSRect, ignoresMouse: Bool = false) -> NSWindow {
+      let cover = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+      cover.isReleasedWhenClosed = false
+      cover.level = .popUpMenu
+      cover.ignoresMouseEvents = ignoresMouse
+      cover.orderFront(nil)
+      return cover
+    }
+    now += 0.51
+    XCTAssertFalse(panel.isProtected)
+
+    cover(NSRect(x: place.maxX + 40, y: place.minY, width: 80, height: 40)).close()
+    XCTAssertFalse(panel.isProtected, "it lay beside the card")
+    cover(place, ignoresMouse: true).close()
+    XCTAssertFalse(panel.isProtected, "it took no clicks")
+
+    cover(place).close()
+    XCTAssertTrue(panel.isProtected)
+    card.allowButton.performClick(nil)
+    XCTAssertNotNil(presenter.pending[tab], "nothing is answered")
+    now += 0.51
+    XCTAssertFalse(panel.isProtected)
+
+    NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: NSMenu())
+    XCTAssertTrue(panel.isProtected)
+    now += 0.51
+    XCTAssertFalse(panel.isProtected)
+
+    for parent in [ShellWindow(contentRect: place), LittleArktWindow(contentRect: place)] as [NSWindow] {
+      parent.orderFront(nil)
+      let list = cover(place)
+      parent.addChildWindow(list, ordered: .above)
+      list.orderOut(nil)
+      XCTAssertTrue(panel.isProtected, "a list that is only ordered out")
+      now += 0.51
+      XCTAssertFalse(panel.isProtected)
+      list.close()
+      now += 0.51
+      parent.close()
+      now += 0.51
+    }
+    card.allowButton.performClick(nil)
+    XCTAssertNil(presenter.pending[tab], "it answers again")
+  }
+
+  /// The command bar and the lookup bar only hide, and a sheet is ordered out: none of them closes.
+  func testBarsAndSheetsOverTheCardStartItsHalfSecondAgainWhenTheyGo() throws {
+    _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.camera]))
+    let panel = try panel()
+    let card = try XCTUnwrap(panel.question)
+    let place = panel.panel.convertToScreen(card.convert(card.bounds, to: nil))
+    let bar = CommandBarController(parent: window)
+    defer { bar.invalidate() }
+    let lookup = LittleArktLookupPanel()
+    defer { lookup.close() }
+    let sheet = DialogSheet(content: .crashReportAsk)
+    let covers: [(String, @MainActor () -> Void, @MainActor () -> Void)] = [
+      ("command bar", { bar.show(.newTab); bar.panel.setFrame(place, display: false) }, { bar.hide() }),
+      ("lookup bar", { lookup.setFrame(place, display: false); lookup.orderFront(nil); lookup.isPresented = true },
+       { lookup.isPresented = false }),
+      ("sheet", { [unowned self] in sheet.begin(on: window) }, { sheet.dismiss() }),
+    ]
+    for (name, show, hide) in covers {
+      show()
+      now += 0.51
+      XCTAssertFalse(panel.isProtected, name)
+      hide()
+      XCTAssertTrue(panel.isProtected, name)
+      card.allowButton.performClick(nil)
+      XCTAssertNotNil(presenter.pending[tab], "\(name): nothing is answered")
+    }
+  }
+
   /// With Reduce Motion the card still fades out; only a key takes it down at once.
   func testAClickedAnswerFadesTheCardOutAlsoWithReduceMotion() throws {
     _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.camera]))
@@ -307,5 +386,50 @@ final class MessageCardTests: XCTestCase {
     let stack = [card.allowButton, try XCTUnwrap(card.allowThisTimeButton), card.blockButton]
     XCTAssertEqual(children.map(ObjectIdentifier.init),
                    stack.flatMap(\.listedAccessibilityElements).map { ObjectIdentifier($0 as AnyObject) })
+  }
+
+  /// The Captured Surface Control button (#931) stands before the answers of the sharing line, goes when the page is
+  /// too narrow for all three, and asks the window for the page info.
+  func testTheSharingLineHasTheSurfaceControlButtonWhereItFits() throws {
+    var asked: [TabID] = []
+    presenter.showSiteControls = { asked.append($0) }
+    engine.raiseInfobar(in: tab, message: "Sharing this tab to meet.example", okTitle: "Stop sharing",
+                        cancelTitle: "Share this tab instead", isCloseable: false,
+                        surfaceControl: InfobarButton(title: "Scrolling and zooming"))
+    let line = try XCTUnwrap(try panel().statusLines.first)
+    let button = try XCTUnwrap(line.surfaceControlButton), cancel = try XCTUnwrap(line.cancelButton)
+    XCTAssertFalse(button.isHidden)
+    XCTAssertEqual(cancel.frame.minX, button.frame.maxX + 8)
+    XCTAssertGreaterThanOrEqual(button.frame.minX, 0)
+    button.performClick(nil)
+    XCTAssertEqual(asked, [tab])
+    XCTAssertTrue(engine.infobarActions.isEmpty)
+
+    window.setContentSize(NSSize(width: 380, height: 500))
+    presenter.refresh()
+    XCTAssertTrue(button.isHidden)
+    XCTAssertGreaterThanOrEqual(cancel.frame.minX, 0)
+  }
+
+  /// The keyboard is on the button when the page becomes too narrow for it: it goes to where the line starts, though a
+  /// question is up too, and the keys still work.
+  func testTheKeyboardStaysInTheSharingLineWhenItsButtonIsHidden() throws {
+    engine.raiseInfobar(in: tab, message: "Sharing this tab to meet.example", okTitle: "Stop sharing",
+                        cancelTitle: "Share this tab instead", isCloseable: false,
+                        surfaceControl: InfobarButton(title: "Scrolling and zooming"))
+    _ = try XCTUnwrap(engine.askPermission(in: tab, kinds: [.geolocation]))
+    XCTAssertTrue(presenter.focusCard(of: tab, at: .first))
+    XCTAssertEqual(try focused(), "Scrolling and zooming")
+
+    window.setContentSize(NSSize(width: 380, height: 500))
+    presenter.refresh()
+    XCTAssertEqual(try focused(), "Stop sharing")
+    try press(KeyCode.tab, shift: true)
+    XCTAssertEqual(try focused(), "Share this tab instead")
+    window.setContentSize(NSSize(width: 980, height: 500))
+    presenter.refresh()
+    XCTAssertEqual(try focused(), "Share this tab instead")
+    try press(KeyCode.space)
+    XCTAssertEqual(engine.infobarActions.map(\.action), [.cancel])
   }
 }

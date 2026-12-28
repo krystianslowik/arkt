@@ -49,6 +49,7 @@ let package = Package(
         "ShellUI", "EngineAPI",
         .product(name: "SidebarModel", package: "ArktCore"),
         .product(name: "Archive", package: "ArktCore"),
+        .product(name: "Boosts", package: "ArktCore"),
         .product(name: "ArcImport", package: "ArktCore"),
       ]
     ),
@@ -67,9 +68,10 @@ let package = Package(
     .testTarget(
       name: "CoreBridgeTests",
       dependencies: [
-        "CoreBridge", "ShellUI", "EngineAPI",
+        "CoreBridge", "ShellUI", "EngineAPI", "EngineAPITestSupport",
         .product(name: "SidebarModel", package: "ArktCore"),
         .product(name: "Archive", package: "ArktCore"),
+        .product(name: "Boosts", package: "ArktCore"),
         .product(name: "ArcImport", package: "ArktCore"),
         .product(name: "CoreTestSupport", package: "ArktCore"),
       ],
@@ -85,6 +87,7 @@ let package = Package(
         .product(name: "CoreTestSupport", package: "ArktCore"),
         .product(name: "SidebarModel", package: "ArktCore"),
         .product(name: "Archive", package: "ArktCore"),
+        .product(name: "Boosts", package: "ArktCore"),
       ]
     ),
   ]

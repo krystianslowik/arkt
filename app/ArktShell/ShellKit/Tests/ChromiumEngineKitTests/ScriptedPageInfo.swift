@@ -53,6 +53,9 @@ final class ScriptedSiteSettings {
   var exceptions: [String: [ArktSitePermissionKind: ArktPermissionSetting]] = [:]
   /// What the site keeps; a missing origin is still being counted (`hasSiteData` NO).
   var siteData: [String: (cookies: Int, bytes: Int64)] = [:]
+  /// The profile's last count. The facade counts only while a panel is open (#782); a read without one reports this,
+  /// however old. The 10 s a count stays fresh is not modeled: every read with a panel open counts again.
+  private var counted: [String: (cookies: Int, bytes: Int64)] = [:]
   /// A tab's connection when it is not the scheme's (a certificate error, mixed content).
   var connections: [ObjectIdentifier: ArktPageConnection] = [:]
   /// The certificate a secure page reports.
@@ -129,7 +132,8 @@ final class ScriptedSiteSettings {
       info.certificateIssuedBy = certificate.issuedBy
       info.certificateValidUntil = certificate.validUntil
     }
-    if let data = siteData[origin] {
+    if opened.contains(tab.sessionId) { counted = siteData }
+    if let data = counted[origin] {
       info.hasSiteData = true
       info.siteDataCookies = data.cookies
       info.siteDataBytes = data.bytes
@@ -163,17 +167,15 @@ final class ScriptedSiteSettings {
 
   func bound(_ tab: ScriptedTab) { reportedConnections[ObjectIdentifier(tab)] = connection(of: tab) }
 
-  /// A committed cross-document navigation of the primary main frame (`PrimaryPageChanged`): the tab's page info
-  /// session ends without its reload infobar.
+  /// A committed load of the primary main frame, a reload too (`PrimaryPageChanged`): the tab's page info session ends
+  /// without its reload infobar. A load that has only started, or was stopped, leaves the session.
   func primaryPageChanged(_ tab: ScriptedTab) { pendingReloads.remove(ObjectIdentifier(tab)) }
 
   /// `DidChangeVisibleSecurityState`: `PageInfoChanged` when the folded connection differs from the last one reported.
   func securityStateChanged(_ tab: ScriptedTab) {
     let now = connection(of: tab)
     let key = ObjectIdentifier(tab)
-    // An unseeded tab only takes the first report as its baseline, as the facade did before the seed.
-    guard let reported = reportedConnections[key] else { reportedConnections[key] = now; return }
-    guard reported != now else { return }
+    guard (reportedConnections[key] ?? nil) != now else { return }
     reportedConnections[key] = now
     tab.record(.pageInfoChanged)
   }
@@ -181,6 +183,7 @@ final class ScriptedSiteSettings {
   func didOpen(_ tab: ScriptedTab) {
     guard tab.owner != nil, !opened.contains(tab.sessionId) else { return }
     opened.append(tab.sessionId)
+    counted = siteData
   }
 
   func closed(_ tab: ScriptedTab) {

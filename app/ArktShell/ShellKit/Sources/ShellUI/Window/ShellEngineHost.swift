@@ -16,6 +16,11 @@ public final class ShellEngineHost: EngineWindowHosting {
   /// Set by the engine; the close button and Close Window call it, and the shell never closes its window itself.
   public var onCloseRequested: (@MainActor () -> Void)?
   weak var controller: ShellWindowController?
+  /// Whether the controller shows a page that is the engine's active tab too. The commands that need one are off
+  /// without it (`PageCommands`), and so without a controller.
+  private var hasPageInFront: Bool { hasPageInFrontForTesting ?? (controller?.commandPage != nil) }
+  /// For a host without a controller.
+  var hasPageInFrontForTesting: Bool?
 
   init(window: NSWindow, cardView: NSView) {
     self.window = window
@@ -52,18 +57,21 @@ public final class ShellEngineHost: EngineWindowHosting {
   public var isPrivate: Bool { controller?.isPrivateWindow ?? true }
 
   /// A command from a menu item or key equivalent: the shell runs the commands it claims, the engine the rest.
-  /// Nothing happens for an unclaimed command while no engine window exists yet.
+  /// Nothing happens for an unclaimed command while no engine window exists yet, or while the page it needs is not
+  /// shown.
   func dispatch(_ command: EngineCommand, disposition: EngineDisposition) {
     if claim(command) != nil {
       _ = perform(command, disposition: disposition)
-    } else {
+    } else if !PageCommands.needsPage(command) || hasPageInFront {
       forward?.execute(command, disposition)
     }
   }
 
-  /// The enabled state of `command`: the shell's claim, else the engine's answer; disabled with neither.
+  /// The enabled state of `command`: the shell's claim, else the engine's answer; disabled with neither, and without
+  /// the page it needs.
   func validate(_ command: EngineCommand) -> Bool {
     if let claim = claim(command) { return claim.isEnabled }
+    guard !PageCommands.needsPage(command) || hasPageInFront else { return false }
     return forward?.validate(command) ?? false
   }
 }

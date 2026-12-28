@@ -13,6 +13,9 @@ extension ShellWindowController {
   func wireTabActions() {
     sidebarController.onMenuAction = { [weak self] action in self?.perform(action) }
     sidebarController.pageURLProvider = { [weak self] node in self?.pageURL(of: node) }
+    sidebarController.pictureInPictureProvider = { [weak self] node in                              // #117
+      self?.pictureInPicture(of: self?.engineTab(of: node)).map { $0 == .active }
+    }
     sidebarController.onEmptyAreaDoubleClick = { [weak self] in self?.newTab(nil) }
     wireTodayBarMenu()                                    // BH-033: the bottom bar's Clear menu (#110)
   }
@@ -42,7 +45,12 @@ extension ShellWindowController {
     case .pinToggle(let ids): pinToggle(ids)
     case .moveToFavorites(let ids):
       for id in Self.moveTargets(ids, in: sidebar) { move(id, to: .favorites(profile: sidebarController.profile)) }
-    case .moveToSpace(let ids, let space): move(ids, toSpace: space)
+    case .moveToSpace(let ids, let space):
+      _ = movingAcrossProfiles(Self.moveTargets(ids, in: sidebar), to: .today(space)) { [weak self] in
+        guard let self else { return false }
+        self.move(ids, toSpace: space)
+        return ids.contains { self.sidebar.spaceID(containing: $0) == space }
+      }
     case .copyLinks(let ids, let markdown): copyLinks(ids, markdown: markdown)
     case .share(let ids): share(ids)
     case .archiveBelow(let id): archiveBelow(id)
@@ -64,6 +72,7 @@ extension ShellWindowController {
     case .newTab: newTab(nil)
     case .clearToday(let space): clearToday(space)
     case .toggleMute(let id): toggleMute(id)
+    case .togglePictureInPicture(let id): engineTab(of: id).map(togglePictureInPicture(of:))
     }
   }
 

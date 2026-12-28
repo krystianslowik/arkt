@@ -95,20 +95,22 @@ final class ArcImportTests: ArktUITestCase {
     XCTAssertTrue(Waits.until("the leftover copy to go") { !FileManager.default.fileExists(atPath: leftover.path) })
   }
 
-  /// With an empty Arc directory the availability check can only answer false, and the launch default is false,
-  /// so the menu item the app validates is disabled whichever answer it read; the empty state offers no import.
-  func test_E_importMenuDisabledWithoutArcData() throws {
+  /// Without a browser on this Mac the empty state offers no import, but the menu does: Safari's exported file
+  /// can always be chosen (#654). The sheet opens on the step that asks for the file; no panel opens.
+  func test_E_importMenuAsksForAFileWithoutAnotherBrowser() throws {
     let sandbox = try Sandbox()
     let app = try launch(sandbox)
     XCTAssertTrue(waitFor(app.buttons[AXID.EmptyState.newSpace]))
+    Waits.stays("no import button") { !app.buttons[AXID.EmptyState.importFromArc].exists }
+    XCTAssertFalse(app.buttons[AXID.EmptyState.importFromArc].exists, "an import button without a browser")
 
     let item = openImportMenuItem(in: app)
-    XCTAssertFalse(item.isEnabled, "Import from Arc... is enabled with an empty Arc directory")
+    XCTAssertTrue(item.isEnabled)
+    item.click()
+    let primary = app.buttons[AXID.BrowserDataImport.primary]
+    XCTAssertTrue(waitForEnabled(primary, title: "Choose File..."), "the file step")
     app.typeKey(.escape, modifierFlags: [])
-    XCTAssertTrue(Waits.until("File menu closed") { !item.isHittable })
-    Waits.stays("no import button") { !app.buttons[AXID.EmptyState.importFromArc].exists }
-    XCTAssertFalse(app.buttons[AXID.EmptyState.importFromArc].exists,
-                   "Import from Arc appeared with an empty Arc directory")
+    XCTAssertTrue(Waits.until("the sheet closed") { !primary.exists })
     try assertArcCopyUnchanged(nil, in: sandbox)
   }
 

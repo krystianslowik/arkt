@@ -346,6 +346,19 @@ final class FirstPageTests: XCTestCase {
     XCTAssertTrue(spin { (try? row(.importData, window).button.isEnabled) == false }, "the data is gone")
   }
 
+  /// It happens all the time and nobody asked for it, so nothing of a browser is opened, not even a profile's name.
+  func testBecomingActiveOnlyLooksWhetherABrowserIsThere() throws {
+    let window = landed()
+    let looks = services.arcChecks, checks = services.browserChecks
+    for count in 1...2 {
+      NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+      XCTAssertTrue(spin { services.browserChecks == checks + count })
+      XCTAssertTrue(spin { window.firstPage?.isCheckingData == false })
+    }
+    XCTAssertEqual(services.arcChecks, looks)
+    XCTAssertTrue(try row(.importData, window).button.isEnabled)
+  }
+
   // MARK: Extensions, and all done
 
   func testOpenStoreOpensTheStoreAsATabAndThePageGoes() throws {

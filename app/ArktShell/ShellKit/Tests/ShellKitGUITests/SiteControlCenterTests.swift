@@ -57,6 +57,33 @@ final class SiteControlCenterTests: XCTestCase {
     engine.pageInfo(of: try XCTUnwrap(controller.currentTab))?.permissions.first { $0.kind == .camera }?.setting
   }
 
+  // MARK: Paused
+
+  /// The engine blocks a permission for a week (#629): the pop-up says "Paused" with no choice marked, and Block is a
+  /// choice like the others.
+  func testAPausedPermissionShowsNoChoiceUntilOneIsMade() throws {
+    engine.pausePermission(.camera, forOrigin: Self.origin)
+    let view = try openPanel()
+    func row() throws -> PageInfoPermissionRow { try XCTUnwrap(view.rows.first { $0.kind == .camera }) }
+    let paused = try row()
+    XCTAssertNil(paused.selectedSetting)
+    XCTAssertEqual(paused.popUp.cell?.accessibilityValue() as? String, "Paused")
+    XCTAssertEqual(paused.popUp.itemTitles, ["Allow", "Ask", "Block"])
+    XCTAssertFalse(paused.popUp.itemArray.contains { $0.state == .on })
+    XCTAssertEqual(paused.note.stringValue, "Blocked for a week")
+    XCTAssertGreaterThanOrEqual(paused.note.frame.width, paused.note.intrinsicContentSize.width, "the note fits")
+    XCTAssertEqual(paused.toolTip, "Blocked for a week after several unanswered questions")
+    XCTAssertTrue(view.resetButton.isEnabled)
+
+    paused.popUp.selectItem(withTitle: "Block")
+    paused.popUp.sendAction(paused.popUp.action, to: paused.popUp.target)
+    let blocked = try row()
+    XCTAssertEqual(blocked.selectedSetting, .block)
+    XCTAssertEqual(blocked.popUp.cell?.accessibilityValue() as? String, "Block")
+    XCTAssertTrue(blocked.note.isHidden)
+    XCTAssertEqual(engine.sitesWithPermissions().first?.permissions.first?.isDefault, false, "it lasts")
+  }
+
   // MARK: Auto Picture in Picture
 
   func testTheSwitchIsTheFirstRowAndTheFirstControl() throws {

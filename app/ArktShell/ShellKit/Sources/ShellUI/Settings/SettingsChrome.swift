@@ -3,10 +3,11 @@ import Motion
 
 // MARK: - Pane item
 
-/// A pane item in the bar (section 4): 84 x 44, radius 9, a 16 pt SF Symbol in `sidebarForeground` 3 above an 11
-/// medium `secondaryText` label; hover `sidebarItemBackground`. Selected, the item lifts in `tabCurrent` with
-/// `tabCurrentShadow`, glyph and label `primaryText`, exactly as the current tab does in the sidebar. VoiceOver reads it
-/// as a radio button in the "Settings" tab group; with Full Keyboard Access, Tab reaches it and Space selects.
+/// A pane item in the bar (section 4): 84 x 44 (78 wide when there are eight), radius 9, a 16 pt SF Symbol in
+/// `sidebarForeground` 3 above an 11 medium `secondaryText` label; hover `sidebarItemBackground`. Selected, the item
+/// lifts in `tabCurrent` with `tabCurrentShadow`, glyph and label `primaryText`, exactly as the current tab does in the
+/// sidebar. VoiceOver reads it as a radio button in the "Settings" tab group; with Full Keyboard Access, Tab reaches it
+/// and Space selects.
 @MainActor
 public final class SettingsPaneItemView: NSView {
   /// The pane label under the glyph.
@@ -27,9 +28,10 @@ public final class SettingsPaneItemView: NSView {
                                                                          radius: SettingsMetrics.paneItemRadius,
                                                                          raisesHost: true)
 
-  init(pane: SettingsPane) {
+  /// `number`: the pane's Command key, said in the tooltip.
+  init(pane: SettingsPane, number: Int? = nil, size: NSSize = SettingsMetrics.paneItemSize) {
     self.pane = pane
-    super.init(frame: NSRect(origin: .zero, size: SettingsMetrics.paneItemSize))
+    super.init(frame: NSRect(origin: .zero, size: size))
     wantsLayer = true
     layer?.masksToBounds = false
     for fill in [hoverFill, plate] {
@@ -50,9 +52,7 @@ public final class SettingsPaneItemView: NSView {
     setAccessibilityRole(.radioButton)
     setAccessibilityLabel(pane.label)
     setAccessibilityIdentifier(AXID.Settings.tab(pane.rawValue))
-    if let number = SettingsPane.allCases.firstIndex(of: pane).map({ $0 + 1 }) {
-      toolTip = "\(pane.label) (\u{2318}\(number))"
-    }
+    if let number { toolTip = "\(pane.label) (\u{2318}\(number))" }
     restyle()
   }
 
@@ -168,7 +168,7 @@ public final class SettingsPaneItemView: NSView {
     let text = (isSelected ? ShellTokens.primaryText : ShellTokens.secondaryText).resolve(flavor)
     let increase = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
     ArchiveMotion.set {
-      let box = CGRect(origin: .zero, size: SettingsMetrics.paneItemSize)
+      let box = CGRect(origin: .zero, size: frame.size)
       for fill in [hoverFill, plate, content] {
         fill.bounds = box
         fill.position = CGPoint(x: box.midX, y: box.midY)
@@ -261,7 +261,7 @@ final class SettingsChromeView: NSView {
     let titleHeight = ceil(titleLabel.intrinsicContentSize.height)
     titleLabel.frame = NSRect(x: 80, y: (SettingsMetrics.titleCenterY - titleHeight / 2).rounded(),
                               width: bounds.width - 160, height: titleHeight)
-    let size = SettingsMetrics.paneItemSize
+    let size = SettingsMetrics.paneItemSize(count: items.count)
     let total = CGFloat(items.count) * size.width + CGFloat(items.count - 1) * SettingsMetrics.paneItemGap
     bar.frame = NSRect(x: ((bounds.width - total) / 2).rounded(), y: SettingsMetrics.paneBarTop, width: total,
                        height: size.height)
@@ -312,7 +312,7 @@ final class SettingsRootView: NSView {
 }
 
 /// The Settings window: one window (not a sheet, not per browser window), titled "Settings" for the Window menu and
-/// read by VoiceOver as "Settings, <pane>". Cmd-W and Cmd-1 to Cmd-7 are taken here, before the main menu, whose
+/// read by VoiceOver as "Settings, <pane>". Cmd-W and Cmd-1 to Cmd-8 are taken here, before the main menu, whose
 /// Archive Tab and Go to Sidebar Item items would otherwise claim them.
 @MainActor
 final class SettingsWindow: NSWindow {

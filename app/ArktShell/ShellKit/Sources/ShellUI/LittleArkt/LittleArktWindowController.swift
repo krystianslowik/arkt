@@ -92,6 +92,12 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// elsewhere (#669), and the engine does not name them yet (#705). Not set by either `openLittleArkt`: they show
   /// links and tabs of normal windows.
   var isPrivate = false
+  /// Whether a tab of any window is private; true for one no window knows. The window set answers (#122).
+  var isPrivateTab: @MainActor (TabID) -> Bool = { _ in true }
+  /// Opens a link of a page prompt (#122): this window has only its one page. Set by `ShellWindowSet`.
+  var openPromptLink: @MainActor (URL) -> Void = { _ in }
+  /// The profile its pages are in (#101).
+  var profile = EngineProfileID.default
   /// Names the window for the idle timer (#355).
   public let id = UUID()
   let window: LittleArktWindow
@@ -113,7 +119,9 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     didSet {
       guard phaseName != Self.name(of: oldValue) else { return }
       javaScriptDialogs.refresh()                                       // a panel goes while the window is not open
+      pagePrompts.refresh()
       infobarStrips.refresh()
+      capture.refresh()                                                 // #646: the page is on its way out
       messageCards.refresh()
     }
   }
@@ -129,11 +137,18 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   private(set) lazy var javaScriptDialogs = makeJavaScriptDialogPresenter()
   /// The page's infobars as a strip at the top of its page (#400); the engine reserves the strip's height there.
   private(set) lazy var infobarStrips = makeInfobarPresenter()
+  /// The hint and Esc in full screen, and the hidden pointer's hint (#613, #626).
+  private(set) lazy var fullScreen = makeFullScreen()
   /// What a site asks of the page, as a card over it (#1197). While Open in moves the page the question waits here
   /// without a card; it goes with the page, or shows again when the page stays.
   private(set) lazy var messageCards = makeMessagePresenter()
+  /// What the page asks for and waits on, as sheets over it (#122). They wait here while Open in moves the page, as the
+  /// question does.
+  private(set) lazy var pagePrompts = makePagePromptPresenter()
   /// The crashed tab view over the page when its process went away (#683).
   private(set) lazy var crashedTabs = makeCrashedTabPresenter()
+  /// Capture (#646); see `+Capture`.
+  private(set) lazy var capture = makeCapture()
   private let animator = LittleArktAnimator(scene: .rest)
   private var tabObservation: EngineObservation?
   private var windowObservation: EngineObservation?
@@ -154,9 +169,15 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// Moves `tab` into the main window as the first Today tab of `space` (nil: the target Space); false when it could
   /// not, and the page stays here. The page's pending dialog goes with it.
   var onOpenIn: @MainActor (TabID, SpaceID?, JavaScriptDialog?) -> Bool = { _, _, _ in false }
+  /// Runs before a page leaves for `space` (nil: the target Space): `go` at once, or after the question when that Space
+  /// has another profile (#101). `go` gets the Space the page is to land in, the one that was asked about. Without `go`
+  /// the page stays.
+  var prepareOpenIn: @MainActor (_ space: SpaceID?, _ go: @escaping @MainActor (SpaceID?) -> Void) -> Void = {
+    space, go in go(space)
+  }
   /// The chooser's Open in New Window (#356): moves `tab` into a new main window, on the Space Open in names; false
   /// when it could not, and the page stays here.
-  var onOpenInNewWindow: @MainActor (TabID, JavaScriptDialog?) -> Bool = { _, _ in false }
+  var onOpenInNewWindow: @MainActor (TabID, SpaceID?, JavaScriptDialog?) -> Bool = { _, _, _ in false }
   /// The user resized the window: new windows use the size (BH-142).
   var onResize: @MainActor (CGSize) -> Void = { _ in }
   /// The window closed; the set forgets it.
@@ -225,10 +246,13 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       self?.messageCards.focus(leaving: view, reverse: reverse) ?? false
     }
     engineHost.controller = self
+    _ = fullScreen                                             // watches the window from the start (#613)
     rootView.onLayout = { [weak self] in
       self?.javaScriptDialogs.layoutDidFinish()
       self?.infobarStrips.layoutDidFinish()
+      self?.capture.layoutDidFinish()
       self?.messageCards.layoutDidFinish()
+      self?.pagePrompts.layoutDidFinish()
     }
     topBar.openButton.target = self
     topBar.openButton.action = #selector(openInAction(_:))
@@ -346,8 +370,12 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     lastActiveAt = now()
     tabObservation = engine.observe(window: id) { [weak self] event in self?.handle(event) }
     windowObservation = engine.observeWindows { [weak self] event in
-      guard event.windowID == id, case .windowClosed(_, let reason) = event else { return }
-      self?.send(.engineClosedWindow(reason))
+      guard event.windowID == id else { return }
+      switch event {
+      case .windowClosed(_, let reason): self?.send(.engineClosedWindow(reason))
+      case .exclusiveAccessChanged(_, let access): self?.fullScreen.accessChanged(access)      // #613, #626
+      case .windowOpened, .extensionActionsChanged: break
+      }
     }
     if let active = engine.activeTab(in: id) { mount(active) }
     phase = .open(id, heldClose: nil)
@@ -358,13 +386,17 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   }
 
   private func handle(_ event: EngineEvent) {
+    capture.handle(event)                                     // #646
     switch event {
     case .tabCreated(let tab) where shownTab == nil, .activeTabChanged(let tab):
       guard phaseName == .open || phaseName == .pending else { return }
       mount(tab)
     case .urlChanged(let tab, _) where tab == shownTab:
+      messageCards.handle(event)
       refreshTopBar()
       onRecoveryPageChanged?()
+    case .mediaUseChanged(let tab, _) where tab == shownTab:
+      refreshTopBar()                                         // #117
     case .pageInfoChanged(let tab) where tab == shownTab:
       refreshTopBar()                                         // #1115: the lock follows the connection
     case .closeCancelled(let tab) where tab == shownTab:
@@ -377,13 +409,18 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     case .dialogEnded(_, let id) where carriedDialog?.id == id:
       send(.dialogEnded(id))
     case .dialogRequested, .dialogEnded:
+      pagePrompts.makeRoom(for: event)
       javaScriptDialogs.handle(event)                         // #471
+      pagePrompts.handle(event)                               // a sheet waits behind a dialog
+    case .pagePromptRequested, .pagePromptChanged, .pagePromptEnded:
+      pagePrompts.handle(event)                               // #122
     case .permissionRequested, .permissionEnded:
       messageCards.handle(event)
     case .infobarsChanged, .tabFullscreenChanged:
       infobarStrips.handle(event)                             // #400; rows hide in HTML fullscreen (#581)
       messageCards.handle(event)
       javaScriptDialogs.refresh()                             // the panels follow the rows' height
+      pagePrompts.refresh()
       messageCards.refresh()
     case .tabCrashed(let tab, _) where tab == shownTab:
       refreshCrashedTab()                                     // #683
@@ -391,6 +428,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       refreshCrashedTab()
     case .tabClosed(let tab, _) where tab == shownTab:
       shownTab = nil
+      messageCards.handle(event)
       onRecoveryPageChanged?()
       if card.contentView?.isDescendant(of: rootView) == true { card.setContent(nil) }
       refreshCrashedTab()
@@ -424,21 +462,31 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   private func makeInfobarPresenter() -> InfobarPresenter {
     let presenter = InfobarPresenter(engine: engine) { [weak self] tab in self?.pageAnchor(tab) }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
-    presenter.heightDidChange = { [weak self] in SheetPlacement.placeAgain(on: self?.window) }   // #950
+    presenter.showSiteControls = { [weak self] tab in self?.engine.openSiteSettings(of: tab) }
+    presenter.heightDidChange = { [weak self] in
+      SheetPlacement.placeAgain(on: self?.window)                                                // #950
+      self?.fullScreen.place()
+    }
     return presenter
   }
 
   private func makeMessagePresenter() -> MessagePresenter {
     let presenter = MessagePresenter(engine: engine) { [weak self] tab in self?.pageAnchor(tab) }
     presenter.stand(below: infobarStrips)
-    presenter.dialogAbove = { [weak self] tab in self?.javaScriptDialogs.panel(for: tab)?.panel }
+    presenter.isSiteHintUp = { [weak self] in self?.fullScreen.namesSite ?? false }
+    presenter.dialogAbove = { [weak self] tab in self?.dialogWindow(over: tab) }
+    presenter.onPromptAnswer = { [weak self] id, tab, answer in self?.pagePrompts.answerCard(id, of: tab, answer) }
+    presenter.onPromptAction = { [weak self] id, action in self?.pagePrompts.perform(action, for: id) }
+    presenter.onPromptShown = { [weak self] prompt in self?.pagePrompts.cardIsUp(prompt) }
     presenter.focusPage = { [weak self] tab in self?.engine.focusPage(of: tab) }
+    presenter.showSiteControls = { [weak self] tab in self?.engine.openSiteSettings(of: tab) }
     return presenter
   }
 
   /// An F6 the page did not use (`MessagePresenter.focus(with:in:holding:)`).
   func focusInfobarStrip(_ event: NSEvent, in tab: TabID?) -> Bool {
-    messageCards.focus(with: event, in: tab, holding: window.firstResponder)
+    (InfobarPanel.isStripShortcut(event) && (tab ?? shownTab).map(pagePrompts.focusSheet) == true)
+      || messageCards.focus(with: event, in: tab, holding: window.firstResponder)
   }
 
   func pageAnchor(_ tab: TabID) -> NSView? {
@@ -495,6 +543,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       if flight == nil {
         finishClose()
       } else {
+        window.tellClicksEnd()
         window.orderOut(nil)                                  // closes when the flight's crossfade ends
       }
     case .pending:
@@ -533,9 +582,12 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   public func windowWillClose(_ notification: Notification) {
     rootView.removeToolTipsInSubtree()
     flight?.abort(.smallWindowClosing)                        // the page lands in the main window first
+    capture.cancel(returnsFocus: false)
     javaScriptDialogs.closeAll()                              // the engine ends the dialog; nothing answers it
+    pagePrompts.closeAll()
     infobarStrips.closeAll()
     messageCards.closeAll()
+    fullScreen.close()                                        // after the cards: its end would bring a waiting one
     send(.windowWillClose)
   }
 
@@ -618,6 +670,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     guard isOpen else { return }
     window.makeKeyAndOrderFront(nil)
     activateApp()
+    window.orderFrontRegardless()    // as in `ShellWindowSet.openNewWindow`
   }
 
   /// Close Little Arkt Windows: the same close as Cmd-W, so the page goes to the Archive and Cmd-Shift-T brings it
@@ -638,13 +691,13 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// this window fades out (0.12 s), then the tab moves. A close held at a leave-site prompt is forgotten: the page
   /// moves on.
   func openIn(space: SpaceID? = nil) {
-    send(.openIn(space, newWindow: false))
+    prepareOpenIn(space) { [weak self] in self?.send(.openIn($0, newWindow: false)) }
   }
 
   /// The chooser's Open in New Window (#356): this window fades out (0.12 s), then the tab moves into a new main
   /// window as its first Today tab, selected. No flight: the window it lands in is not on screen yet.
   func openInNewWindow() {
-    send(.openIn(nil, newWindow: true))
+    prepareOpenIn(nil) { [weak self] in self?.send(.openIn($0, newWindow: true)) }
   }
 
   /// The fade ended: the page moves, unless the engine closed the window meanwhile (the page closed itself, #881),
@@ -658,7 +711,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     }
     let spaceName = self.spaceName(space)
     card.releaseContent()                                   // the main window's card takes the page's view
-    let moved = newWindow ? onOpenInNewWindow(tab, dialog) : onOpenIn(tab, space, dialog)
+    let moved = newWindow ? onOpenInNewWindow(tab, space, dialog) : onOpenIn(tab, space, dialog)
     if moved {
       // The dialog was adopted by the main window. The engine may have closed the emptied window already.
       handedOff(engineWindow, spaceName: spaceName)
@@ -681,7 +734,10 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   }
 
   private func handedOff(_ id: EngineWindowID?, spaceName: String?) {
-    if let shownTab { messageCards.release(shownTab) }       // the window that has the page took its question
+    if let shownTab {                                        // the window that has the page took what it asks
+      messageCards.release(shownTab)
+      pagePrompts.release(shownTab)
+    }
     phase = .handedOff(id)
     onRecoveryPageChanged?()
     onHandedOff()
@@ -717,6 +773,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     let landing = FlightLanding(tab: tab, node: node, destination: destination, spaceName: spaceName(space))
     flight.onStart = { [weak self, weak mainWindow] in
       guard let self else { return }
+      self.window.tellClicksEnd()
       self.window.ignoresMouseEvents = true                   // the page underneath is hidden from here on
       self.run(.fadeOut) { _ in }                             // the small frame fades at once (0.12 s)
       mainWindow?.orderFront(nil)                             // the main window comes forward at the start
@@ -759,7 +816,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     card.releaseContent()                                   // the main window's card takes the page's view
     let destination = landing.destination
     if destination?.finishReceiving(landing.tab, node: landing.node, clearingPrevious: true, dialog: dialog,
-                                    question: messageCards.pending[landing.tab]) == true {
+                                    question: messageCards.pending[landing.tab],
+                                    prompts: pagePrompts.pending(landing.tab)) == true {
       handedOff(engineWindow, spaceName: landing.spaceName)   // the dialog was adopted by the main window
       return
     }
@@ -895,9 +953,10 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     topBar.configure(host: LittleArktCopy.host(of: url), fullURL: LittleArktCopy.fullAddress(of: url),
                      secure: info?.connection == .secure,
                      securityNote: PageInfoModel.pill(for: info)?.description,
+                     mediaUse: shownTab.flatMap { engine.snapshot(of: $0)?.mediaUse } ?? [],
                      openLabel: LittleArktCopy.openLabel(isPopup: isPopup, spaceName: target?.title),
                      openHelp: LittleArktCopy.openHelp(isPopup: isPopup, spaceName: target?.title),
-                     accent: !isPopup, swatch: target?.theme.baseColors ?? [])
+                     accent: !isPopup && !capture.isCapturing, swatch: target?.theme.baseColors ?? [])
   }
 
   public func windowDidBecomeKey(_ notification: Notification) {
@@ -917,10 +976,11 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// Open and showing its page: the idle timer may consider it.
   var isOpenForIdle: Bool { isOpen }
 
-  /// The page plays sound (BH-076) or would ask before it leaves: the idle timer leaves the window open.
+  /// The page plays sound (BH-076), uses a camera, a microphone or a shared screen (#117), would ask before it leaves,
+  /// or has open Developer Tools, whose console would go with it (#996): the idle timer leaves the window open.
   var pageKeepsWindowOpen: Bool {
     guard let shownTab, let page = engine.snapshot(of: shownTab) else { return false }
-    return page.isAudible || page.wouldHoldClose
+    return page.isPlayingOrRecording || page.wouldHoldClose || engine.dockedTools?.hasOpenTools(shownTab) == true
   }
 
   public func windowDidEndLiveResize(_ notification: Notification) {
@@ -955,8 +1015,13 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
 
 extension LittleArktWindowController: NSMenuItemValidation {
   public func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
-    if menuItem.action == #selector(reopenClosedTab(_:)) { return canReopenClosed() }
-    return true
+    if let enabled = developerCommands.validate(menuItem) { return enabled && window.attachedSheet == nil }    // #630
+    switch menuItem.action {
+    case #selector(reopenClosedTab(_:)): return canReopenClosed()
+    case #selector(capturePage(_:)): return capture.canStart
+    case #selector(captureFullPage(_:)): return capture.canCaptureFullPage
+    default: return true
+    }
   }
 }
 

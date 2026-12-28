@@ -122,7 +122,7 @@ final class AlertScreenshotTests: XCTestCase {
         let engine = InMemoryEngine(downloadFolder: downloads)
         let windows = ShellWindowSet(engine: engine, sidebar: StubSidebar.sample())
         let question = IncognitoCloseQuestion(powerOff: NotificationCenter())
-        question.runningDownloads = { count }
+        question.runningDownloads = { _ in count }
         let controller = windows.openWindow(opensFirstTab: false, kind: .incognito)
         let window = try XCTUnwrap(controller.window)
         window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

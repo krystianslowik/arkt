@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import EngineAPI
 import Motion
 
 extension NSPasteboard.PasteboardType {
@@ -460,6 +461,10 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
   public var closingProvider: (@MainActor (NodeID) -> Bool)?
   /// The sound of the row's page (#364); nil means silent.
   public var audioProvider: (@MainActor (NodeID) -> TabAudio)?
+  /// What a tab's page uses now (#117).
+  var mediaUseProvider: (@MainActor (NodeID) -> TabMediaUse)?
+  /// Whether a tab's video is in its own window; nil without one that can go there (#117).
+  var pictureInPictureProvider: (@MainActor (NodeID) -> Bool?)?
   /// True while the row's tab has a page open; the menu's Mute needs one (#364).
   public var loadedProvider: (@MainActor (NodeID) -> Bool)?
   /// The address a tab's open page shows, nil without one; the menu's Share goes by it (#362).
@@ -799,7 +804,7 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     let closing = closingProvider?(id) ?? false
     cell.configure(title: title, image: image, flavor: flavor,
                    closeAction: closing ? nil : rowCloseAction(for: id), isClosing: closing,
-                   audio: audio(of: id))
+                   audio: audio(of: id), mediaUse: mediaUseProvider?(id) ?? [])
   }
 
   public func outlineView(_ outlineView: NSOutlineView, shouldSelectItem item: Any) -> Bool { false }
@@ -929,8 +934,8 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
   }
 
   /// What VoiceOver reads after a row's title (#607): its section, then "current", the sound ("playing audio" or
-  /// "muted") and "closing" while a close is held, each only when it applies. "Pinned, playing audio";
-  /// "Today, current".
+  /// "muted"), the camera or microphone in use (#117) and "closing" while a close is held, each only when it applies.
+  /// "Pinned, playing audio"; "Today, current".
   private func accessibilityValue(of id: NodeID) -> String {
     var parts: [String] = []
     switch source.section(containing: id) {
@@ -945,6 +950,7 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     case .muted: parts.append("muted")
     case .silent: break
     }
+    if let use = mediaUseProvider?(id).spoken { parts.append(use) }
     if closingProvider?(id) ?? false { parts.append("closing") }
     return parts.joined(separator: ", ")
   }
@@ -1069,6 +1075,16 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     guard let cell = outlineView.view(atColumn: 0, row: row, makeIfNecessary: false)
             as? SidebarTabCellView else { return }
     cell.setAudio(audio(of: id), animated: true)
+  }
+
+  /// The page of a row started or stopped using a camera, a microphone or a shared screen (#117).
+  func mediaUseChanged(node id: NodeID) {
+    guard let item = items[id] else { return }
+    let row = outlineView.row(forItem: item)
+    guard row >= 0 else { return }
+    outlineView.axProxyRows.post(.valueChanged, forRow: row)
+    (outlineView.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarTabCellView)?
+      .setMediaUse(mediaUseProvider?(id) ?? [])
   }
 
   /// Refreshes one row's cell (title or favicon) without touching any other row.
@@ -2016,11 +2032,7 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
   }
 
   private func menuContext(for target: SidebarMenuTarget) -> SidebarMenuContext {
-    let profile = source.space(spaceID)?.profile
-    let spaces = source.spaceOrder.compactMap { id -> (id: SpaceID, title: String)? in
-      guard let info = source.space(id), info.profile == profile else { return nil }
-      return (id, info.title)
-    }
+    let spaces = source.spaceOrder.compactMap { id in source.space(id).map { (id: id, title: $0.title) } }
     var navigated: Set<NodeID> = []
     var loaded: Set<NodeID> = []
     var sound: [NodeID: TabAudio] = [:]
@@ -2031,6 +2043,9 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     }
     var context = SidebarMenuContext(spaces: spaces, navigatedPins: navigated, clipboardHasURL: clipboardURL() != nil,
                                      loadedTabs: loaded, audio: sound)
+    if case .rows(let ids) = target, ids.count == 1 {
+      context.pictureInPicture[ids[0]] = pictureInPictureProvider?(ids[0])
+    }
     if case .rows(let ids) = target {
       for tab in SidebarShare.tabs(in: ids, of: source) { context.pageURLs[tab] = pageURLProvider?(tab) }
     }

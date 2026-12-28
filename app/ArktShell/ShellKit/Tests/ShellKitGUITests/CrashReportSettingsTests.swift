@@ -102,6 +102,23 @@ final class CrashReportSettingsTests: XCTestCase {
     XCTAssertTrue(three.enclosingSettingsRow?.captionText.hasPrefix("3 crash reports on this Mac.") == true)
   }
 
+  /// #632: the row is there only when the engine has a page for it.
+  func testSavedPasswordsOpenInATab() throws {
+    let without = make(try makeSettings())
+    XCTAssertFalse(without.visibleTexts().contains("Saved passwords"))
+    let page = try XCTUnwrap(URL(string: "arkt-test://passwords"))
+    var opened: [URL] = []
+    var env = SettingsServices()
+    env.passwordPage = { page }
+    env.openInBrowser = { opened.append($0) }
+    let controller = SettingsWindowController(settings: try makeSettings(), services: env)
+    controllers.append(controller)
+    controller.show(pane: .privacy)
+    let open: ArchivePillButton = try control("savedPasswords", in: controller)
+    open.performClick(nil)
+    XCTAssertEqual(opened, [page])
+  }
+
   func testPrivacyStillHasAtMostOneMustardPrimary() throws {
     let controller = make(try makeSettings())
     XCTAssertLessThanOrEqual(controller.primaryActionCount(in: .privacy), 1)

@@ -119,8 +119,8 @@ public final class BrowserDataImportSheet: NSWindowController {
     let views = content.keyViews
     let phase = source.state.phase
     let target: NSView? = switch phase {
-    case .consent: views.first
-    case .result: content.primaryButton.isHidden ? content.secondaryButton : content.primaryButton
+    case .consent: content.firstCheckbox ?? views.first
+    case .file, .result: content.primaryButton.isHidden ? content.secondaryButton : content.primaryButton
     default: content.secondaryButton.isHidden ? nil : content.secondaryButton
     }
     window.initialFirstResponder = target

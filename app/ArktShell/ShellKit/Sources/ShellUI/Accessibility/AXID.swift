@@ -68,6 +68,12 @@ public enum AXID {
     public static let root = "browserDataImport"
     public static let primary = "browserDataImport.primary"
     public static let secondary = "browserDataImport.secondary"
+    /// The From list (#654).
+    public static let source = "browserDataImport.source"
+    /// What was wrong with the chosen file.
+    public static let fileProblem = "browserDataImport.fileProblem"
+    /// Try Again in a row: `tryAgain` + "." + the row's kind.
+    public static let tryAgain = "browserDataImport.tryAgain"
     /// One checkbox or status row per type: `row` + "." + "spaces", "history", "bookmarks", "extensions", "cookies",
     /// "passwords".
     public static let row = "browserDataImport.row"
@@ -81,6 +87,7 @@ public enum AXID {
     public static let ok = "infobar.ok"
     public static let cancel = "infobar.cancel"
     public static let link = "infobar.link"
+    public static let surfaceControl = "infobar.surfaceControl"
     public static let close = "infobar.close"
   }
 
@@ -258,6 +265,8 @@ public enum AXID {
     public static let countSpaces = "onboarding.count.spaces"
     public static let countFavorites = "onboarding.count.favorites"
     public static let countFolders = "onboarding.count.folders"
+    public static let countBookmarks = "onboarding.count.bookmarks"
+    public static let countVisits = "onboarding.count.visits"
     /// Make it yours: the Space name field (label "Name").
     public static let name = "onboarding.name"
     /// The swatch radio group; each swatch is a radio button labelled with its theme name ("Dune", "Imported").
@@ -298,5 +307,7 @@ public enum AXID {
     public static let resetConfirm = "settings.advanced.resetConfirm"
     /// Reset All on the Reset All Shortcuts... sheet.
     public static let resetShortcutsConfirm = "settings.shortcuts.resetConfirm"
+    /// Reset Site on the question of Settings > Sites (#629).
+    public static let resetSiteConfirm = "settings.sites.resetConfirm"
   }
 }

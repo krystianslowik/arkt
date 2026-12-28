@@ -29,16 +29,16 @@ extension ShellWindowController {
     return currentSpace.flatMap { sidebar.space($0)?.theme.flavor } ?? .light
   }
 
-  /// A tab of this window's profile that is still in the sidebar (cheap: no row is built).
+  /// A tab of a Space, or a Favorite of a profile that has a Space, still in the sidebar (cheap: no row is built).
   func isSwitchable(_ node: NodeID) -> Bool {
     guard case .tab? = sidebar.node(node) else { return false }
-    if let space = sidebar.spaceID(containing: node) {
-      return sidebar.space(space)?.profile == sidebarController.profile
+    guard case .favorites(let profile)? = sidebar.section(containing: node) else {
+      return sidebar.spaceID(containing: node) != nil
     }
-    return sidebar.section(containing: node) == .favorites(profile: sidebarController.profile)
+    return profile == sidebarController.profile || sidebarController.space(for: profile) != nil
   }
 
-  /// A switcher row for a tab of this window's profile; nil for anything else (gone, a folder, another profile).
+  /// A switcher row for a tab the window can show; nil for anything else (gone, a folder).
   func switcherRow(for node: NodeID) -> TabSwitcherRow? {
     guard isSwitchable(node), case .tab(_, let url, let title)? = sidebar.node(node) else { return nil }
     let spaceInfo = sidebar.spaceID(containing: node).flatMap { sidebar.space($0) }
@@ -49,7 +49,8 @@ extension ShellWindowController {
     if case .split? = sidebar.parent(of: node) { isPane = true }
     return TabSwitcherRow(node: node, title: HostDisplay.title(title, for: url), favicon: favicon,
                           spaceTitle: spaceInfo?.title,
-                          spaceColor: spaceInfo?.theme.chipColor, isSplitPane: isPane)
+                          spaceColor: spaceInfo?.theme.chipColor, isSplitPane: isPane,
+                          mediaUse: mediaUse(of: engineTab(of: node)))
   }
 
   /// A tab chosen by a keyboard command becomes current and is revealed in the sidebar (BH-018).
@@ -72,7 +73,7 @@ extension ShellWindowController {
     return row
   }
 
-  /// The sidebar items the keyboard steps through, for this window's profile and current Space.
+  /// The sidebar items the keyboard steps through, for the current Space and its profile.
   func sidebarTabOrder(countingFavorites: Bool) -> SidebarTabOrder {
     SidebarTabOrder(source: sidebar, profile: sidebarController.profile, space: currentSpace,
                     includeFavorites: countingFavorites,

@@ -18,6 +18,14 @@ struct FakeEnginePageInfoTests {
     table.pageInfo(tab: tab, url: URL(string: address), hasOnlySecureContent: secure)
   }
 
+  /// A host in brackets keeps its colons and loses only the port.
+  @Test func anIPv6HostStaysWhole() {
+    var table = FakeSitePermissions()
+    _ = table.set(.camera, to: .block, forOrigin: "http://[::1]:3000")
+    _ = table.set(.camera, to: .block, forOrigin: "https://[::1]")
+    #expect(table.sites().map(\.host) == ["[::1]", "[::1]"])
+  }
+
   @Test func connectionFollowsTheSchemeAndSecureContent() {
     #expect(info("https://fieldguide.example/")?.connection == .secure)
     #expect(info("https://fieldguide.example/", secure: false)?.connection == .notFullySecure, "mixed content")
@@ -73,6 +81,8 @@ struct FakeEnginePageInfoTests {
 
     let changed = table.setAutoPictureInPicture(false, forOrigin: origin)
     let again = table.setAutoPictureInPicture(false, forOrigin: origin)
+    #expect(table.sites() == [SitePermissions(origin: origin, host: "alpha.example", permissions: [],
+                                              autoPictureInPicture: SiteSwitch(isOn: false, isDefault: false))])
     #expect(changed && !again)
     #expect(value("https://alpha.example/b", table) == SiteSwitch(isOn: false, isDefault: false))
     #expect(value("https://beta.example/", table)?.isOn == true)

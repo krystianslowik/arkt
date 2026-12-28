@@ -53,6 +53,7 @@ final class GatedHistory: EngineBrowsingHistory {
     if failsDeletions { throw BrowsingHistoryError.unavailable }
     try await memory.delete(matching: query, listedAt: listedAt)
   }
+  func visited(among pages: [URL]) async throws -> Set<URL> { try await memory.visited(among: pages) }
   func favicons(of pages: [URL]) async -> [URL: Data] {
     iconRequests += pages
     return await memory.favicons(of: pages)
@@ -239,6 +240,143 @@ final class HistoryInLibraryTests: XCTestCase {
     XCTAssertEqual(lines, ["Today", "b", "a"])
   }
 
+  /// During an import the history changes about ten times a second. A first page or a search that waited for a read
+  /// without a change would stay empty.
+  func testTheFirstPageShowsAlthoughTheHistoryKeepsChanging() async throws {
+    visit("a", hoursAgo: 1)
+    history.holdsReads = true
+    await open()
+    await suspendUntil("the first page is read") { history.held.count == 1 }
+    visit("b")
+    visit("c")
+    history.release()
+    await suspendUntil("what changed is read") { history.held.count == 1 }
+    XCTAssertEqual(lines, ["Today", "a"], "the first page shows after one read")
+    XCTAssertEqual(history.limits.count, 2)
+    history.holdsReads = false
+    history.release()
+    await section.pendingLoad?.value
+    XCTAssertEqual(Set(lines), ["Today", "a", "b", "c"])
+    XCTAssertEqual(history.limits.count, 2, "several changes, one more read")
+  }
+
+  /// A slow engine is asked for one list at a time.
+  func testChangesDuringARefreshAreReadOnceAfterIt() async throws {
+    visit("a", hoursAgo: 1)
+    await open()
+    let reads = history.limits.count
+    history.holdsReads = true
+    visit("b")
+    await suspendUntil("the list is read again") { history.held.count == 1 }
+    let refresh = section.pendingLoad
+    for name in ["c", "d", "e"] {
+      visit(name)
+      for _ in 0..<50 { await Task.yield() }
+    }
+    XCTAssertEqual(history.held.count, 1, "no read beside it")
+    history.release()
+    await suspendUntil("the changes are read") { history.held.count == 1 }
+    history.holdsReads = false
+    history.release()
+    await refresh?.value
+    XCTAssertEqual(Set(lines), ["Today", "a", "b", "c", "d", "e"])
+    XCTAssertEqual(history.limits.count, reads + 2)
+  }
+
+  /// Counting belongs to the refresh: a change meanwhile starts no second one beside it.
+  func testAChangeWhileTheHistoryIsCountedWaits() async throws {
+    visit("a", hoursAgo: 1)
+    await open()
+    let reads = history.limits.count
+    history.holdsCounts = true
+    visit("b")
+    await suspendUntil("the history is counted") { history.held.count == 1 }
+    let refresh = section.pendingLoad
+    visit("c")
+    for _ in 0..<50 { await Task.yield() }
+    XCTAssertEqual(history.held.count, 1)
+    XCTAssertEqual(history.limits.count, reads + 1)
+    history.holdsCounts = false
+    history.release()
+    await refresh?.value
+    XCTAssertEqual(history.limits.count, reads + 2)
+    XCTAssertEqual(section.total, 3)
+  }
+
+  /// The counts of the first page belong to its load, also when nothing changed before them.
+  func testChangesWhileTheFirstPageIsCountedAreReadOnceAfterIt() async throws {
+    visit("a", hoursAgo: 1)
+    history.holdsReads = true
+    await open()
+    await suspendUntil("the first page is read") { history.held.count == 1 }
+    history.holdsReads = false
+    history.holdsCounts = true
+    let load = section.pendingLoad
+    history.release()
+    await suspendUntil("the history is counted") { history.held.count == 1 && lines == ["Today", "a"] }
+    visit("b")
+    for _ in 0..<50 { await Task.yield() }
+    XCTAssertEqual(history.limits.count, 1, "no read beside the counts")
+    history.holdsReads = true
+    history.holdsCounts = false
+    history.release()
+    await suspendUntil("the change is read") { history.limits.count == 2 && history.held.count == 1 }
+    visit("c")
+    for _ in 0..<50 { await Task.yield() }
+    XCTAssertEqual(history.held.count, 1, "one read at a time")
+    history.holdsReads = false
+    history.release()
+    await load?.value
+    XCTAssertEqual(Set(lines), ["Today", "a", "b", "c"])
+    XCTAssertEqual(history.limits.count, 3)
+    XCTAssertEqual(section.total, 3)
+  }
+
+  /// One refresh at a time is meant for one list: a search does not wait for the counts of the list before it.
+  func testASearchDoesNotWaitForTheRefreshBeforeIt() async throws {
+    visitThreeDays()
+    await open()
+    history.holdsCounts = true
+    visit("new")
+    await suspendUntil("the history is counted") { history.held.count == 1 }
+    let refresh = section.pendingLoad
+    visit("newer")
+    section.setSearchText("d.example")
+    await suspendUntil("the search shows") { lines == ["Yesterday", "d"] }
+    XCTAssertEqual(history.held.count, 2, "both counts are still on their way")
+    history.holdsCounts = false
+    history.release()
+    await refresh?.value
+    await section.pendingLoad?.value
+    XCTAssertEqual(lines, ["Yesterday", "d"])
+    XCTAssertEqual(section.resultsLabel.stringValue, "1 result")
+  }
+
+  /// The search is read before the engine has deleted, and answers after it.
+  func testAPageReadBeforeADeletionEndedDoesNotBringItsRowsBack() async throws {
+    visitThreeDays()
+    await open()
+    history.holdsReads = true
+    for isSearch in [true, false] {
+      if isSearch { section.setSearchText("example") } else { visit("new") }
+      await suspendUntil("the list is read") { history.held.count == 1 }
+      let load = section.pendingLoad
+      let name = isSearch ? "a" : "b"
+      try select(name)
+      section.deleteSelected()
+      await suspendUntil("it is deleted") { section.pendingDeletions.isEmpty }
+      history.release()
+      await suspendUntil("the list is read again") { history.held.count == 1 }
+      XCTAssertFalse(lines.contains(name), "search: \(isSearch)")
+      history.holdsReads = false
+      history.release()
+      await load?.value
+      await settle()
+      XCTAssertFalse(lines.contains(name))
+      history.holdsReads = true
+    }
+  }
+
   func testLeavingAndComingBackStartsOver() async throws {
     visitThreeDays()
     await open()
@@ -385,7 +523,8 @@ final class HistoryInLibraryTests: XCTestCase {
     let popUp = section.sourcePopUp
     XCTAssertEqual(popUp.itemTitles, ["All history", "This Mac", "Imported"])
     XCTAssertEqual(popUp.itemArray.map { $0.badge?.stringValue }, [nil, nil, "1"])
-    XCTAssertEqual(popUp.cell?.accessibilityLabel(), "Show: All history")
+    XCTAssertEqual(popUp.cell?.accessibilityLabel(), "Show")
+    XCTAssertEqual(popUp.cell?.accessibilityValue() as? String, "All history")
     let width = popUp.frame.width
     popUp.selectItem(at: 2)
     popUp.sendAction(popUp.action, to: popUp.target)
@@ -393,7 +532,8 @@ final class HistoryInLibraryTests: XCTestCase {
     library.window?.contentView?.layoutSubtreeIfNeeded()
     XCTAssertEqual(lines, ["Today", "there"])
     XCTAssertEqual(section.resultsLabel.stringValue, "1 result")
-    XCTAssertEqual(popUp.cell?.accessibilityLabel(), "Show: Imported")
+    XCTAssertEqual(popUp.cell?.accessibilityLabel(), "Show")
+    XCTAssertEqual(popUp.cell?.accessibilityValue() as? String, "Imported")
     XCTAssertNotEqual(popUp.frame.width, width, "as wide as its choice")
     section.setSource(.local)
     await section.pendingLoad?.value
@@ -447,10 +587,13 @@ final class HistoryInLibraryTests: XCTestCase {
     section.deleteSelected()
     XCTAssertEqual(lines, ["Today", "a", "b", "Saturday", "e"])
     await settle()
+    library.window?.makeFirstResponder(section.tableView)
     section.tableView.selectAll(nil)
     section.deleteSelected()
     await settle()
     XCTAssertEqual(lines, [])
+    let editor = try XCTUnwrap(section.searchField.currentEditor(), "the empty list gives the keyboard to the search")
+    XCTAssertTrue(library.window?.firstResponder === editor)
     XCTAssertEqual(section.emptyState.titleField.stringValue, "No history yet")
     XCTAssertFalse(section.emptyState.isHidden)
   }
@@ -785,10 +928,31 @@ final class HistoryInLibraryTests: XCTestCase {
     await open()
     XCTAssertTrue(section.clearLink.isHidden)
     var asked: NSWindow?
-    section.clearBrowsingData = { asked = $0 }
+    section.clearBrowsingData = { _ in { asked = $0 } }
     XCTAssertFalse(section.clearLink.isHidden)
     section.clearLink.performClick(nil)
     XCTAssertTrue(asked === library.window)
+  }
+
+  /// With one profile the sheet names none.
+  func testTheLinkClearsTheOnlyProfile() async throws {
+    visit("a")
+    await open()
+    section.clearBrowsingData(with: BrowsingDataClearers(engine: InMemoryEngine()))
+    XCTAssertTrue(section.clearLink.isHidden, "the engine cannot clear")
+
+    let engine = InMemoryEngine(), data = InMemoryDataClearing([.init(.history, at: .now)])
+    engine.dataClearing = data
+    section.clearBrowsingData(with: BrowsingDataClearers(engine: engine))
+    XCTAssertFalse(section.clearLink.isHidden)
+    section.clearLink.performClick(nil)
+    let window = try XCTUnwrap(library.window)
+    let sheet = try XCTUnwrap(window.attachedSheet?.windowController as? ClearBrowsingDataSheet)
+    XCTAssertNil(sheet.content.profileLabel)
+    await browserDataImportUntil("the count") { sheet.model.state.estimate != nil }
+    sheet.content.clearButton.performClick(nil)
+    await browserDataImportUntil("the sheet closing") { window.attachedSheet == nil }
+    XCTAssertTrue(data.entries.isEmpty)
   }
 
   // MARK: Many pages
@@ -870,7 +1034,7 @@ final class HistoryInLibraryTests: XCTestCase {
   func testNothingOverlapsInTheSmallestWindow() async throws {
     visit("a", title: String(repeating: "A long title ", count: 20))
     await open()
-    section.clearBrowsingData = { _ in }
+    section.clearBrowsingData = { _ in { _ in } }
     let window = try XCTUnwrap(library.window)
     window.setContentSize(NSSize(width: 640, height: 420))
     section.tableView.selectRowIndexes([1], byExtendingSelection: false)

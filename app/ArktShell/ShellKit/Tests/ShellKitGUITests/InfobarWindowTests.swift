@@ -26,7 +26,8 @@ final class InfobarWindowTests: XCTestCase {
     second = try sidebar.addTab(url: URL(string: "https://example.com/b")!, title: "B", in: .today(space))
     engine = InMemoryEngine()
     controller = ShellWindowController(engine: engine,
-                                       sidebar: ModelSidebarSource(sidebar: sidebar, now: { .now }))
+                                       sidebar: ModelSidebarSource(sidebar: sidebar, now: { .now }),
+                                       toolbarSetting: .ephemeral())
     controller.window?.setFrame(NSRect(x: 100, y: 100, width: 1200, height: 800), display: false)
     controller.showWindow(nil)
     controller.infobarStrips.reduceMotion = { true }
@@ -277,5 +278,37 @@ final class InfobarWindowTests: XCTestCase {
 
     XCTAssertNil(strip.panel.parent)
     XCTAssertNil(controller.infobarStrips.strip(for: tab))
+  }
+
+  // MARK: Page info from the sharing infobar (#931)
+
+  /// The button opens the page info panel from the address bar that is on screen and closes it again; with no address
+  /// bar on screen the engine's settings for the site open.
+  func testTheSurfaceControlButtonOpensThePageInfo() throws {
+    controller.toolbarSetting.isVisible = false
+    controller.pageInfo.reduceMotion = { true }
+    controller.pageInfo.deniedInMacOS = { [:] }
+    controller.activate(node: first)
+    let tab = try XCTUnwrap(controller.currentTab)
+    engine.finishLoad(tab, title: "A")
+    engine.raiseInfobar(in: tab, message: "Sharing", surfaceControl: InfobarButton(title: "Scrolling and zooming"))
+    let button = try XCTUnwrap(controller.infobarStrips.strip(for: tab)?.rows.first?.surfaceControlButton)
+
+    button.performClick(nil)
+    XCTAssertTrue(controller.pageInfo.isShown)
+    XCTAssertEqual(controller.pageInfo.tab, tab)
+    button.performClick(nil)
+    XCTAssertFalse(controller.pageInfo.isShown)
+    XCTAssertTrue(engine.openedSiteSettings.isEmpty)
+
+    controller.rootView.sidebarVisible = false
+    button.performClick(nil)
+    XCTAssertFalse(controller.pageInfo.isShown)
+    XCTAssertEqual(engine.openedSiteSettings.map(\.origin), ["https://example.com"])
+    XCTAssertEqual(engine.openedSiteSettings.map(\.tab), [tab])
+    // The button closed the panel with a fade, and its window lives until that has ended (#805).
+    waitUntil("the panel faded out") {
+      !(controller.window?.childWindows ?? []).contains { $0 is DialogWindow }
+    }
   }
 }

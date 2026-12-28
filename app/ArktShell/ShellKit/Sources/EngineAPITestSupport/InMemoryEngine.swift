@@ -9,7 +9,8 @@ import EngineAPI
 ///
 /// Windows, activation and held closes follow contract rules 11-16; the engine-side test drivers
 /// (`engineCreateTab`, `engineCloseTab`, `engineCloseWindow`, `engineActivate`, `holdClose`, `answerDialog`,
-/// `openEngineWindow`, `setExtensionActions`) stand in for what a page, an extension or the user does in a real engine.
+/// `openEngineWindow`, `engineQuit`, `setExtensionActions`) stand in for what a page, an extension or the user does in
+/// a real engine.
 @MainActor
 public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporting, EngineDownloads {
   /// What `importCookies` and `importPasswords` received, deduped as the engine does (#512). No profile is written.
@@ -24,6 +25,9 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     return result
   }
   public func importBookmarks(_ batch: [BookmarkRecord]) async -> ImportWriteResult { imports.record(batch) }
+  public func bookmarks(matching text: String, limit: Int) async -> [BookmarkMatch] {
+    imports.bookmarks(matching: text, limit: limit)
+  }
   /// Pretend Web Store ids the stub reports as "not available from the Web Store" (#513).
   public var unavailableExtensionIDs: Set<String> = []
   /// Each newly installed id is reported as `.installed` with `.browserImport` (named by its id), as an install the
@@ -42,6 +46,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     case tab(CloseReason)
     /// The tab's window is closing.
     case window(EngineWindowID, WindowCloseReason)
+    /// The application is quitting (`engineQuit`).
+    case quit
   }
 
   var snapshots: [TabID: TabSnapshot] = [:]
@@ -56,6 +62,26 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   private var activeTabs: [EngineWindowID: TabID] = [:]
   private var lastActiveWindow: EngineWindowID?
   private var heldCloses: [TabID: HeldClose] = [:]
+  /// Profiles (#101, InMemoryEngine+Profiles.swift): the open ones, the profile of each window made for another one
+  /// than Default, and the windows at the back.
+  var openProfiles: Set<EngineProfileID> = [.default]
+  var windowProfiles: [EngineWindowID: EngineProfileID] = [:]
+  var backWindows: Set<EngineWindowID> = []
+  var waitingProfiles: [EngineProfileID: [CheckedContinuation<Bool, Never>]] = [:]
+  /// Profiles whose `openProfile` waits for `finishOpening`, and ones that cannot be opened.
+  public var heldProfiles: Set<EngineProfileID> = []
+  public var failingProfiles: Set<EngineProfileID> = []
+  /// What `offersProfiles` answers, and the profiles `deleteProfile` deleted, in order. `keepsProfiles`: it deletes
+  /// none.
+  public var offersProfiles = false
+  public internal(set) var deletedProfiles: [EngineProfileID] = []
+  public var keepsProfiles = false
+  /// Every `openProfile` call, and every `bringToFront` and `sendToBack` of a listed window, in order.
+  public internal(set) var profileRequests: [EngineProfileID] = []
+  public internal(set) var frontCalls: [FrontCall] = []
+  /// Told of each client call that makes, places, shows or closes a window or a tab, before the engine acts on it. The
+  /// test drivers are not client calls.
+  public var onClientCall: (@MainActor (ClientCall) -> Void)?
   var actions: [EngineWindowID: [ExtensionAction]] = [:]
   /// Find sessions, the page selection and the hovered link of the tabs that have them (rules 22, 23).
   var finds: [TabID: FindSession] = [:]
@@ -78,21 +104,53 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Page info (#582, InMemoryEngine+PageInfo.swift): each origin's permission exceptions, the connections and site
   /// data tests set, and each `openSiteSettings` call.
   var siteExceptions: [String: [SitePermissionKind: PermissionSetting]] = [:]
+  /// Settings a policy or an extension decides, per origin (#781). They win over `siteExceptions`.
+  var managedPermissions: [String: [SitePermissionKind: PermissionSetting]] = [:]
+  /// Permissions the engine blocks for a week (`pausePermission(_:forOrigin:)`).
+  var pausedPermissions: [String: Set<SitePermissionKind>] = [:]
   /// Test hook: the browser's default for Auto Picture in Picture (#651); nil for an engine without that setting.
   public var defaultAutoPictureInPicture: Bool?
+  /// Whether `media` is there (#117); false stands in for an engine without it.
+  public var offersMedia = true
   var autoPictureInPictureExceptions: [String: Bool] = [:]
+  /// Sites with something that has no `SitePermissionKind` (`setOtherPermissions(forOrigin:)`).
+  var otherPermissionOrigins: Set<String> = []
   var connectionOverrides: [TabID: (connection: PageConnection, certificate: CertificateSummary?)] = [:]
   var siteDataByOrigin: [String: SiteData?] = [:]
   /// Tabs whose page info changed a setting since their panel last closed: each gets the reload infobar on close.
   var pendingReloads: Set<TabID> = []
   public internal(set) var openedSiteSettings: [(origin: String, tab: TabID)] = []
+  /// Test hook: an engine that reports full screen and hidden pointers (#613, #626), such as `InMemoryFullScreen`.
+  public var fullScreen: (any EngineFullScreen)?
+  /// Test hook: an engine that reports its pages' notifications (#627), such as `InMemoryWebNotifications`.
+  public var webNotifications: (any EngineWebNotifications)?
   /// Test hook: false for an engine without page info, whose `siteSettings` is nil.
   public var offersSiteSettings = true
-  /// The history (#631, contract rule 28); a test may seed it and set its clock.
+  /// Engine settings (#616, #628, #629): nil until a test sets an `InMemoryPreferences`.
+  public var preferences: (any EnginePreferences)?
+  /// Default's history (#631, contract rule 28); a test may seed it and set its clock.
   public let pageHistory = MemoryBrowsingHistory()
   /// Test hook: true for an engine whose history the shell can read. Off, as in Chromium until its half exists (#631).
   public var offersBrowsingHistory = false
   public var browsingHistory: (any EngineBrowsingHistory)? { offersBrowsingHistory ? pageHistory : nil }
+  /// Test hook (#645, InMemoryBoosts.swift): true for an engine that applies Boosts. Off, as no real engine does yet.
+  public var offersBoosts = false
+  public private(set) lazy var inMemoryBoosts = InMemoryBoosts(engine: self)
+  /// Test hook: true for loads that commit as Chromium's do. The address and the spinner change when one starts, the
+  /// page only with `commitLoad(_:)` or `finishLoad`; `cancelLoad(_:)` leaves the page. Off: a load commits when it
+  /// starts.
+  public var holdsCommits = false
+  /// The loads that have not committed: the tab as it was before.
+  private var heldLoads: [TabID: (before: TabSnapshot, history: (back: [HistoryEntry], forward: [HistoryEntry]))] = [:]
+  /// Clearing browsing data (#637): nil until a test sets an `InMemoryDataClearing`.
+  public var dataClearing: (any EngineDataClearing)?
+  /// The data of the profiles beside Default.
+  public var dataClearingOfProfiles: [EngineProfileID: any EngineDataClearing] = [:]
+  public func dataClearing(of profile: EngineProfileID) -> (any EngineDataClearing)? {
+    profile == .default ? dataClearing : dataClearingOfProfiles[profile]
+  }
+  /// The histories of the other open profiles, each made on first use (`pageHistory(of:)`).
+  var profileHistories: [EngineProfileID: MemoryBrowsingHistory] = [:]
   /// Tabs whose page info panel is open, from `pageInfoDidOpen(tab:)` until `pageInfoDidClose(tab:)` (#782).
   public internal(set) var openPageInfoPanels: Set<TabID> = []
   /// Docked tools (#996, InMemoryEngine+DockedTools.swift): the tools of the tabs that have them, and the tabs whose
@@ -105,6 +163,27 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public private(set) var contentViewCount = 0
   /// Test hook: false for an engine whose tools never dock, whose `dockedTools` is nil.
   public var offersDockedTools = true
+  /// View > Developer's site commands (#630): nil until a test sets an `InMemoryDeveloperCommands`.
+  public var developerCommands: (any EngineDeveloperCommands)?
+  /// Whose site data a window from `openEngineWindow` uses; every other window has the normal profile's.
+  /// Not to be read from a host that says it is private: a Blank window is, and stays on the normal profile. A window
+  /// from `createWindow` follows the engine's off-the-record flag once it has one (#557).
+  private var dataOwners: [EngineWindowID: InMemoryDataOwner] = [:]
+  public func dataOwner(of window: EngineWindowID) -> InMemoryDataOwner {
+    dataOwners[window] ?? InMemoryDataOwner(profile: windowProfiles[window] ?? .default)
+  }
+
+  /// Page prompts (#122, InMemoryEngine+PagePrompts.swift): what is open, what was answered, and what tests set.
+  public var promptState = InMemoryPagePrompts()
+
+  /// Capture (#646, InMemoryEngine+PageCapture.swift). Test hooks: false for an engine without capture, whose
+  /// `pageCapture` is nil, or for one that captures only the visible page; how many parts a full page has; and whether
+  /// each part waits for `finishFullPagePart()`.
+  public var offersPageCapture = true
+  public var capturesFullPage = true
+  public var fullPageParts = 3
+  public var holdsFullPageParts = false
+  var fullPageGate: CheckedContinuation<Void, Never>?
 
   /// Whether a closed active tab's successor is already active when the close is reported. Activating it then changes
   /// nothing and reports nothing, as Chromium does when its own pick and the client's agree. Off: the successor is
@@ -143,6 +222,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public internal(set) var developerModeDisabledIDs: Set<String> = []
   /// The actions of turned-off extensions, by extension and window, restored when they are turned on again.
   var turnedOffActions: [String: [EngineWindowID: [ExtensionAction]]] = [:]
+  /// Their commands with the saved shortcuts, which the engine lists only for enabled extensions (#1033).
+  var turnedOffCommands: [String: [ExtensionCommand]] = [:]
   /// Extensions Chromium turned off for new permissions: turning one on answers `.needsPermissionApproval`.
   public var permissionApprovalIDs: Set<String> = []
   /// The reason the next unpacked loads fail with; nil: they load.
@@ -174,6 +255,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
 
   @discardableResult
   public func createTab(url: URL?) -> TabID {
+    onClientCall?(.createTab(url, in: nil))
     let window = lastActiveWindow.flatMap { windowIDs.contains($0) ? $0 : nil }
     return insertTab(url: url, window: window, opener: nil, origin: .client, activate: false)
   }
@@ -181,13 +263,31 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   @discardableResult
   public func createTab(url: URL?, in window: EngineWindowID) -> TabID {
     precondition(windowIDs.contains(window), "createTab(url:in:) needs a listed window, got \(window)")
+    onClientCall?(.createTab(url, in: window))
     lastActiveWindow = window
     return insertTab(url: url, window: window, opener: nil, origin: .client, activate: false)
+  }
+
+  /// Test hook: false for an engine that cannot open a tab with a list, as Chromium until its half of #612 exists.
+  public var restoresTabHistory = true
+
+  @discardableResult
+  public func createTab(history list: TabHistoryList, in window: EngineWindowID) -> TabID? {
+    precondition(windowIDs.contains(window), "createTab(history:in:) needs a listed window, got \(window)")
+    guard restoresTabHistory, list.entries.indices.contains(list.current) else { return nil }
+    lastActiveWindow = window
+    let page = list.entries[list.current]
+    let id = insertTab(url: nil, window: window, opener: nil, origin: .client, activate: false,
+                       history: (Array(list.entries[..<list.current]),
+                                 Array(list.entries[(list.current + 1)...].reversed())))
+    if let initial = snapshots[id] { load(id, page.url, title: page.title, previous: initial) }
+    return id
   }
 
   public func closeTab(_ id: TabID) { closeTab(id, mode: .honourUnloadHandlers) }
 
   public func closeTab(_ id: TabID, mode: CloseMode) {
+    onClientCall?(.closeTab(id, mode))
     guard let current = snapshots[id], !current.isClosing else { return }
     if mode == .honourUnloadHandlers, current.wouldHoldClose {
       hold(id, .tab(.client))
@@ -199,8 +299,16 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Starts a load and commits it at once: url, loading, then (on a host change) the favicon reset. A new
   /// navigation drops the forward history; navigating to the URL the tab already shows leaves the history alone,
   /// like a reload.
+  /// Test hook: addresses that send the browser on to another one, which is the page the tab gets.
+  public var redirects: [URL: URL] = [:]
+
   public func navigate(_ id: TabID, to url: URL) {
     guard let previous = snapshots[id] else { return }
+    if let target = redirects[url] {
+      history(ofPageIn: id)?.record(url, isListed: false)
+      return navigate(id, to: target)
+    }
+    holdLoad(id)
     if let current = previous.url, current != url {
       history[id, default: ([], [])].back.append(HistoryEntry(url: current, title: previous.title))
       history[id, default: ([], [])].forward.removeAll()
@@ -254,6 +362,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
       }
       target = popped
     }
+    holdLoad(id)
     history[id] = stack
     load(id, target.url, title: target.title, previous: previous)
   }
@@ -267,11 +376,12 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// The copy lands in the source's window, after the source in `tabIDs`, and does not take activation.
   @discardableResult
   public func duplicateTab(_ id: TabID) -> TabID? {
+    onClientCall?(.duplicateTab(id))
     guard let source = snapshots[id] else { return nil }
     let copy = insertTab(url: nil, window: source.window, opener: nil, origin: .client, activate: false,
                          history: history[id] ?? ([], []))
     if let url = source.url, let initial = snapshots[copy] {
-      load(copy, url, title: source.title, previous: initial)
+      load(copy, url, title: source.title, previous: initial, isVisit: false)
     } else {
       reportHistory(copy)
     }
@@ -279,8 +389,9 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   }
 
   public func moveTab(_ id: TabID, to window: EngineWindowID) {
+    onClientCall?(.moveTab(id, to: window))
     guard let moved = snapshots[id], !moved.isClosing, let source = moved.window, source != window,
-          windowIDs.contains(window) else { return }
+          canMoveTab(id, to: window) else { return }
     if activeTabs[source] == id { activeTabs[source] = nil }
     endFindForMove(of: id)
     if !keepsPermissionPromptOnMove { endPermissionPrompt(of: id) }      // it asks again in the new window (rule 20)
@@ -309,8 +420,10 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public func reload(_ id: TabID) {
     guard let current = snapshots[id], current.url != nil, !current.isLoading else { return }
     prepareForLoad(id)              // #576: a crashed tab recovers
+    holdLoad(id)
     snapshots[id]?.isLoading = true
     hub.emit(.loadingChanged(id, isLoading: true))
+    pageReplaced(id)
   }
 
   public func snapshot(of id: TabID) -> TabSnapshot? { snapshots[id] }
@@ -462,11 +575,14 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// button. Reports the tab's new list. Nil for an unknown or closed tab.
   @discardableResult
   public func raiseInfobar(in tab: TabID, message: String, kind: InfobarKind = .other, okTitle: String? = "OK",
-                           cancelTitle: String? = "Cancel", isCloseable: Bool = true) -> InfobarID? {
+                           cancelTitle: String? = "Cancel", isCloseable: Bool = true,
+                           messageLinks: [InfobarLink] = [],
+                           surfaceControl: InfobarButton? = nil) -> InfobarID? {
     guard let current = snapshots[tab], !current.isClosing else { return nil }
     let infobar = Infobar(
-      id: InfobarID(), tab: tab, kind: kind, message: message, ok: okTitle.map { InfobarButton(title: $0) },
-      cancel: cancelTitle.map { InfobarButton(title: $0) }, closeLabel: isCloseable ? "Close" : nil)
+      id: InfobarID(), tab: tab, kind: kind, message: message, messageLinks: messageLinks,
+      ok: okTitle.map { InfobarButton(title: $0) }, cancel: cancelTitle.map { InfobarButton(title: $0) },
+      closeLabel: isCloseable ? "Close" : nil, surfaceControl: surfaceControl)
     infobars[tab, default: []].append(infobar)
     hub.emit(.infobarsChanged(tab, infobars[tab] ?? []))
     return infobar.id
@@ -518,7 +634,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// The size of an in-memory page's frame: a 600 x 360 pt page at 2x.
   public static let framePixelSize = PixelSize(width: 1200, height: 720)
   /// Tabs whose frame cannot be copied (`setFrameAvailable`), as a hidden-and-evicted or discarded tab.
-  private var framesUnavailable: Set<TabID> = []
+  var framesUnavailable: Set<TabID> = []
   /// Test hook: runs after the frame is copied and before the image is returned, as page events can arrive while a
   /// real engine encodes.
   public var beforePageImageReturns: (@MainActor () -> Void)?
@@ -538,10 +654,10 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     if available { framesUnavailable.remove(id) } else { framesUnavailable.insert(id) }
   }
 
-  private static func syntheticFrame(for url: URL) -> CGImage? {
+  static func syntheticFrame(for url: URL, pages: Int = 1) -> CGImage? {
     var hash: UInt64 = 0xCBF2_9CE4_8422_2325
     for byte in url.absoluteString.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100_0000_01B3 }
-    let size = framePixelSize
+    let size = PixelSize(width: framePixelSize.width, height: framePixelSize.height * pages)
     guard let space = CGColorSpace(name: CGColorSpace.sRGB),
           let context = CGContext(data: nil, width: size.width, height: size.height, bitsPerComponent: 8,
                                   bytesPerRow: 0, space: space,
@@ -577,9 +693,16 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
 
   @discardableResult
   public func createWindow(host: any EngineWindowHosting) -> EngineWindowID {
+    onClientCall?(.createWindow(.default))
+    return insertWindow(host: host, profile: .default)
+  }
+
+  func insertWindow(host: any EngineWindowHosting, profile: EngineProfileID) -> EngineWindowID {
     let id = EngineWindowID()
     windowIDs.append(id)
     hosts[id] = host
+    if profile != .default { windowProfiles[id] = profile }
+    if windowsSharing(with: id).contains(where: isInFront) { backWindows.insert(id) }
     lastActiveWindow = id
     host.onCloseRequested = { [weak self] in self?.closeWindow(id) }
     host.forward = EngineCommandForwarding(
@@ -591,7 +714,10 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   }
 
   /// A window close already waiting on a dialog is not started again.
-  public func closeWindow(_ id: EngineWindowID) { closeWindow(id, reason: .userClose) }
+  public func closeWindow(_ id: EngineWindowID) {
+    onClientCall?(.closeWindow(id))
+    closeWindow(id, reason: .userClose)
+  }
 
   private func closeWindow(_ id: EngineWindowID, reason: WindowCloseReason) {
     guard windowIDs.contains(id) else { return }
@@ -606,7 +732,10 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     finishWindowClose(id, reason: reason)
   }
 
-  public func activateTab(_ id: TabID) { setActive(id) }
+  public func activateTab(_ id: TabID) {
+    onClientCall?(.activateTab(id))
+    setActive(id)
+  }
 
   public func activeTab(in window: EngineWindowID) -> TabID? { activeTabs[window] }
 
@@ -648,8 +777,42 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     hub.emit(.titleChanged(id, title))
   }
 
+  /// A load that starts while another one is held takes its place; the page is still the one before both.
+  private func holdLoad(_ id: TabID) {
+    guard holdsCommits, heldLoads[id] == nil, let current = snapshots[id] else { return }
+    heldLoads[id] = (current, history[id] ?? ([], []))
+  }
+
+  /// Test hook (`holdsCommits`): the page that was loading is the tab's page now.
+  public func commitLoad(_ id: TabID) {
+    guard heldLoads.removeValue(forKey: id) != nil else { return }
+    if let url = snapshots[id]?.url { history(ofPageIn: id)?.record(url, title: "") }
+    pageReplaced(id)
+  }
+
+  /// Test hook (`holdsCommits`): the load became a download, had no answer or was stopped. The page stays, and the tab
+  /// shows its address again.
+  public func cancelLoad(_ id: TabID) {
+    guard let held = heldLoads.removeValue(forKey: id), let current = snapshots[id] else { return }
+    history[id] = held.history
+    snapshots[id]?.url = held.before.url
+    snapshots[id]?.isLoading = false
+    if current.url != held.before.url { hub.emit(.urlChanged(id, held.before.url)) }
+    if current.isLoading { hub.emit(.loadingChanged(id, isLoading: false)) }
+    reportHistory(id)
+  }
+
+  /// The address of the page on screen: until a held load commits, the one before.
+  func pageURL(of id: TabID) -> URL? { heldLoads[id].map(\.before.url) ?? snapshots[id]?.url }
+
+  /// Rule 36: only an engine with Boosts tells.
+  private func pageReplaced(_ id: TabID) {
+    if offersBoosts, heldLoads[id] == nil { hub.emit(.pageReplaced(id)) }
+  }
+
   /// Test hook: completes the pending load the way a real engine would.
   public func finishLoad(_ id: TabID, title: String, favicon: Data? = nil) {
+    commitLoad(id)
     guard let current = snapshots[id] else { return }
     noteInHistory(id, title: title, favicon: favicon)
     if current.title != title {
@@ -754,16 +917,63 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
         snapshots[tab]?.isClosing = false
         hub.emit(.closeCancelled(tab))
       }
+    case (.quit, true):
+      if !promptNextQuitTab() { finishQuit() }
+    case (.quit, false):
+      for tab in tabIDs where snapshots[tab]?.isClosing == true {
+        heldCloses[tab] = nil
+        endDialog(of: tab)
+        snapshots[tab]?.isClosing = false
+        hub.emit(.closeCancelled(tab))
+      }
     }
     return true
   }
 
+  /// Test driver: the application quits as Chromium does (`BrowserCloseManager`): every leave-site question of every
+  /// window first, one at a time in the order the windows were made, and only then the windows close (`.appQuit`).
+  /// Staying at any of them ends the quit, and nothing has closed.
+  public func engineQuit() {
+    for tab in tabIDs where snapshots[tab]?.wouldHoldClose == true {
+      heldCloses[tab] = .quit
+      snapshots[tab]?.isClosing = true
+    }
+    if !promptNextQuitTab() { finishQuit() }
+  }
+
+  /// Asks for the next page a quit waits for; false when it waits for none.
+  private func promptNextQuitTab() -> Bool {
+    let held = tabIDs.filter { if case .quit? = heldCloses[$0] { true } else { false } }
+    guard !held.isEmpty else { return false }
+    guard reportsLeaveSiteDialogs, !held.contains(where: { pendingDialogs[$0]?.kind == .beforeUnload }) else {
+      return true
+    }
+    for window in windowIDs {
+      let mine = held.filter { snapshots[$0]?.window == window }
+      guard let next = mine.first(where: { $0 == activeTabs[window] }) ?? mine.first else { continue }
+      setActive(next)
+      raiseLeaveSiteDialog(in: next)
+      return true
+    }
+    return true
+  }
+
+  private func finishQuit() {
+    for window in windowIDs where windowIDs.contains(window) { finishWindowClose(window, reason: .appQuit) }
+  }
+
   /// Test driver: the engine asks for a window of its own (Dock reopen, `chrome.windows.create`). Builds the host
-  /// through `windowHostProvider` and opens `initialURL` in an engine tab; nil without a provider.
+  /// through `windowHostProvider` and opens `initialURL` in an engine tab; nil without a provider. A request for a
+  /// profile that is not open gets a window of Default.
   @discardableResult
   public func openEngineWindow(_ request: EngineWindowRequest) -> EngineWindowID? {
     guard let provider = windowHostProvider else { return nil }
-    let window = createWindow(host: provider(request))
+    let profile = isProfileOpen(request.profile) ? request.profile : .default
+    let window = insertWindow(host: provider(request), profile: profile)
+    if request.isOffTheRecord || request.openerWindow.map(inMemoryBoosts.excludedWindows.contains) == true {
+      inMemoryBoosts.exclude(window)
+    }
+    dataOwners[window] = InMemoryDataOwner(profile: profile, isPrivate: request.isOffTheRecord)
     if let url = request.initialURL {
       insertTab(url: url, window: window, opener: nil, origin: .engine, activate: true)
     }
@@ -796,16 +1006,18 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     return id
   }
 
-  private func load(_ id: TabID, _ url: URL, title: String?, previous: TabSnapshot) {
+  /// `isVisit` false: a copy of a loaded page, which no history lists.
+  private func load(_ id: TabID, _ url: URL, title: String?, previous: TabSnapshot, isVisit: Bool = true) {
     prepareForLoad(id)              // #576: a crashed tab recovers, HTML fullscreen ends
     endDialog(of: id)       // Chromium closes the dialog when a navigation starts
     withdrawPermission(in: id)      // and drops the site's ask
+    endPagePromptsOfPage(in: id)    // and everything else the page asks for
     endFindAndHover(of: id)         // and the page's find and hover go with the old document
     selections[id] = nil            // and its selection
     snapshots[id]?.url = url
     if let title, !title.isEmpty { snapshots[id]?.title = title }
     snapshots[id]?.isLoading = true
-    if reachesHistory(id) { pageHistory.record(url, title: title ?? "") }
+    if isVisit, heldLoads[id] == nil { history(ofPageIn: id)?.record(url, title: title ?? "") }
     hub.emit(.urlChanged(id, url))
     if !previous.isLoading { hub.emit(.loadingChanged(id, isLoading: true)) }
     if previous.url?.host() != url.host(), previous.faviconData != nil {
@@ -813,18 +1025,20 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
       hub.emit(.faviconChanged(id, nil))
     }
     reportHistory(id)
+    pageReplaced(id)
   }
 
-  /// Not a page of a private window (rule 28).
-  private func reachesHistory(_ id: TabID) -> Bool {
-    snapshots[id]?.window.flatMap { hosts[$0] }?.isPrivate == false
+  /// The history of its window's profile (rule 42); nil for a page of a private window (rule 28).
+  private func history(ofPageIn id: TabID) -> MemoryBrowsingHistory? {
+    guard let window = snapshots[id]?.window, hosts[window]?.isPrivate == false else { return nil }
+    return pageHistory(of: profile(of: window))
   }
 
   /// The page's title or icon for its visits.
   private func noteInHistory(_ id: TabID, title: String? = nil, favicon: Data? = nil) {
-    guard reachesHistory(id), let url = snapshots[id]?.url else { return }
-    if let title { pageHistory.setTitle(title, of: url) }
-    if let favicon { pageHistory.setFavicon(favicon, of: url) }
+    guard let history = history(ofPageIn: id), let url = snapshots[id]?.url else { return }
+    if let title { history.setTitle(title, of: url) }
+    if let favicon { history.setFavicon(favicon, of: url) }
   }
 
   /// Syncs `canGoBack` / `canGoForward` with the history and emits `.historyChanged` only on a change (rule 8).
@@ -882,6 +1096,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     dropDockedTools(of: id)
     endDialog(of: id)
     withdrawPermission(in: id)
+    endPagePrompts(of: id)
     dropInfobars(of: id)
     finds[id] = nil
     pageSelections[id] = nil
@@ -899,6 +1114,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
       }
     }
     snapshots[id] = nil
+    heldLoads[id] = nil
     tabIDs.removeAll { $0 == id }
     views[id]?.removeFromSuperview()
     views[id] = nil
@@ -927,6 +1143,9 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     windowIDs.removeAll { $0 == id }
     activeTabs[id] = nil
     actions[id] = nil
+    windowProfiles[id] = nil
+    backWindows.remove(id)
+    dataOwners[id] = nil
     if let host = hosts.removeValue(forKey: id) {
       host.onCloseRequested = nil
       host.forward = nil

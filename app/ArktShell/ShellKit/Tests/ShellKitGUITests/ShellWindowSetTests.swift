@@ -275,4 +275,23 @@ final class ShellWindowSetTests: XCTestCase {
     engine.setAudible(peek, false)
     XCTAssertFalse(set.autoArchiveExempt.contains(world.today[1]))
   }
+
+  /// #117: a page that uses the camera, the microphone or a shared screen is spared like one that plays.
+  func testATabOnACallIsExemptFromAutoArchive() throws {
+    let (set, engine, _, world) = try makeSet()
+    let window = set.openWindow(opensFirstTab: false)
+    window.activate(node: world.today[1])
+    let call = try XCTUnwrap(window.currentTab)
+    window.activate(node: world.today[0])
+    for use in [TabMediaUse.camera, .microphone, .screen] {
+      engine.setMediaUse(call, use)
+      XCTAssertTrue(set.autoArchiveExempt.contains(world.today[1]))
+      engine.setMediaUse(call, [])
+      XCTAssertFalse(set.autoArchiveExempt.contains(world.today[1]))
+    }
+    engine.setPlayback(call, TabPlayback(state: .paused, pictureInPicture: .active))
+    XCTAssertTrue(set.autoArchiveExempt.contains(world.today[1]), "its video is on screen in its own window")
+    engine.setPlayback(call, TabPlayback(state: .paused, pictureInPicture: .available))
+    XCTAssertFalse(set.autoArchiveExempt.contains(world.today[1]))
+  }
 }

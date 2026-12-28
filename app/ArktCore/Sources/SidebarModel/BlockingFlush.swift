@@ -5,7 +5,7 @@ import Synchronization
 /// Chromium's `chrome::SessionEnding()` calls the quit-start seam on the main thread, then blocks that thread in
 /// `EndSession()` and exits the process without running the run loop again, so no main-actor job ever runs after the
 /// seam returns. Shared by `SidebarAutosaver`, `RecoveryPageWriter`, `ArchiveCoordinator`, `ArchiveSettingsModel` and
-/// `OnboardingRecordStore`.
+/// `OnboardingRecordStore`, and by `QuitSaves` for several at once.
 public enum BlockingFlush {
   /// Runs `operation` on the global concurrent executor and blocks the calling thread until it returns or `timeout`
   /// passes. Returns the operation's result, or nil at the timeout (the operation then finishes in the background, if
@@ -25,17 +25,38 @@ public enum BlockingFlush {
       outcome.value.withLock { $0 = result }
       done.signal()
     }
-    if let timeout {
-      let (seconds, attoseconds) = timeout.components
-      let nanoseconds = Int(seconds) * 1_000_000_000 + Int(attoseconds / 1_000_000_000)
-      guard done.wait(timeout: .now() + .nanoseconds(nanoseconds)) == .success else { return nil }
-    } else {
-      done.wait()
-    }
+    guard done.wait(timeout: deadline(timeout)) == .success else { return nil }
     return outcome.value.withLock { $0 }
   }
 
+  /// Blocks the calling thread until each of `calls`, which run already, is done or `timeout` passes, one bound for all
+  /// of them. The answers in their order: true for one that succeeded in time and for nil, which had nothing to write.
+  /// One that is late does not hide that the others landed. A nil `timeout`, and what a call must not need: as in
+  /// `run`.
+  public static func wait(for calls: [Task<Bool, Never>?], atMost timeout: Duration?) -> [Bool] {
+    let landed = Outcome<[Bool]>(calls.map { $0 == nil })
+    let done = DispatchGroup()
+    for (index, call) in calls.enumerated() {
+      guard let call else { continue }
+      done.enter()
+      Task.detached(priority: .high) {                                          // as in `run`
+        let result = await call.value
+        landed.value.withLock { $0?[index] = result }
+        done.leave()
+      }
+    }
+    _ = done.wait(timeout: deadline(timeout))
+    return landed.value.withLock { $0 } ?? []
+  }
+
+  private static func deadline(_ timeout: Duration?) -> DispatchTime {
+    guard let timeout else { return .distantFuture }
+    let (seconds, attoseconds) = timeout.components
+    return .now() + .nanoseconds(Int(seconds) * 1_000_000_000 + Int(attoseconds / 1_000_000_000))
+  }
+
   private final class Outcome<T: Sendable>: Sendable {
-    let value = Mutex<T?>(nil)
+    let value: Mutex<T?>
+    init(_ start: T? = nil) { value = Mutex(start) }
   }
 }

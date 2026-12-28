@@ -43,6 +43,18 @@ final class HistoryScreenshotTests: XCTestCase {
         await $0.pendingCount?.value
         XCTAssertNotNil($0.window?.attachedSheet)
       }
+      // Clear browsing data (#637), for the profile whose history shows.
+      try await shot("clear", flavor, profile: "Work") { section in
+        let engine = InMemoryEngine(), work = InMemoryDataClearing([.init(.cache, at: .now, bytes: 38_000_000)]
+          + (0..<14).map { _ in .init(.history, at: .now) })
+        engine.dataClearing = InMemoryDataClearing()
+        engine.dataClearingOfProfiles[EngineProfileID("shown")] = work
+        section.clearBrowsingData(with: BrowsingDataClearers(engine: engine))
+        section.clearLink.performClick(nil)
+        let sheet = section.window?.attachedSheet?.windowController as? ClearBrowsingDataSheet
+        XCTAssertNotNil(sheet)
+        await browserDataImportUntil("the count") { sheet?.model.state.estimate != nil }
+      }
       try await shot("filter", flavor, opensMenu: true)
       try await shot("several", flavor) { $0.tableView.selectRowIndexes([1, 2, 3], byExtendingSelection: false) }
       try await shot("empty", flavor, pages: 0)
@@ -52,6 +64,10 @@ final class HistoryScreenshotTests: XCTestCase {
       }
       try await shot("failed", flavor, fails: true)
       try await shot("worst", flavor, pages: 12_000) { $0.tableView.selectRowIndexes([1], byExtendingSelection: false) }
+      try await shot("profile", flavor, profile: "Work")
+      try await shot("profile-menu", flavor, opensMenu: true, profile: "Work")
+      try await shot("profile-long", flavor, profile: "The old client with a very long name")
+      try await shot("profile-small", flavor, size: NSSize(width: 640, height: 420), profile: "Work")
       try await shot("small", flavor, size: NSSize(width: 640, height: 420), pages: 40) {
         $0.tableView.selectRowIndexes([1], byExtendingSelection: false)
       }
@@ -68,7 +84,7 @@ final class HistoryScreenshotTests: XCTestCase {
   ]
 
   private func shot(_ name: String, _ flavor: ThemeFlavor, size: NSSize = NSSize(width: 800, height: 540),
-                    pages: Int = 14, fails: Bool = false, opensMenu: Bool = false,
+                    pages: Int = 14, fails: Bool = false, opensMenu: Bool = false, profile: String? = nil,
                     _ change: (HistorySectionController) async -> Void = { _ in }) async throws {
     let memory = MemoryBrowsingHistory()
     memory.calendar = .sample
@@ -93,7 +109,14 @@ final class HistoryScreenshotTests: XCTestCase {
     section.reduceMotion = { true }
     section.toastView.reduceMotion = { true }
     section.announce = { _, _ in }
-    section.clearBrowsingData = { _ in }
+    section.clearBrowsingData = { _ in { _ in } }
+    if let profile {
+      let shown = HistoryProfile(id: EngineProfileID("shown"), name: profile)
+      let all = [HistoryProfile(id: .default, name: "Default"), shown,
+                 HistoryProfile(id: EngineProfileID("old"), name: "Old client")]
+      section.profiles = HistoryProfiles(all: { all }, front: { shown.id },
+                                         history: { _ in memory }, observe: { _ in SidebarObservation {} })
+    }
     let library = LibraryWindowController(
       model: DownloadsModel(engine: InMemoryEngine(), settings: settings), settings: settings,
       archive: ArchiveSectionController(dataSource: ArchiveRowsStub(count: 0)),
@@ -115,7 +138,8 @@ final class HistoryScreenshotTests: XCTestCase {
     settle()
     let file = folder.appendingPathComponent("library-history-\(name)-\(flavor == .dark ? "dark" : "light").png")
     try? FileManager.default.removeItem(at: file)
-    if opensMenu { captureWithMenu(of: section.sourcePopUp, to: file) } else { capture(window, to: file) }
+    let popUp = profile == nil ? section.sourcePopUp : section.profilePopUp
+    if opensMenu { captureWithMenu(of: popUp, to: file) } else { capture(window, to: file) }
     XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "no picture of \(name)")
     if let sheet = window.attachedSheet { window.endSheet(sheet) }
   }

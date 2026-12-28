@@ -136,7 +136,7 @@ The gain is the Space's own theme swatch and icon as the sheet's icon, so the us
 | Quit with "Warn before quitting" on (#487) | Quit Arkt? | A window is still open. (none with no window open) | Cancel (Escape), **Quit** (primary, Return) |
 | Restart in the update banner while downloads run (#722, [`design/restart-downloads`](../../design/restart-downloads/README.md)) | Stop 3 downloads and restart? (one: Stop 1 download and restart?) | Arkt restarts to install the update. Downloads that haven't finished will stop. | **Cancel** (Return, Escape), Restart (destructive) |
 | Restart in the update banner with changes that cannot be saved (#928) | Your latest changes aren't saved. Restart anyway? | as for quitting | **Cancel** (Return, Escape), Restart Anyway (destructive) |
-| Last Incognito window closes while downloads from Incognito run (#557; asked once the engine gives Incognito its own profile, [`design/quitting`](../../design/quitting/README.md)) | Stop 3 downloads and close? (one: Stop 1 download and close?) | This is the last Incognito window. Incognito downloads that haven't finished will stop. | **Keep** (Return, Escape), Close (destructive); a window sheet |
+| Last Incognito window closes while downloads from Incognito run (#557; asked once the engine gives Incognito its own profile, [`design/quitting`](../../design/quitting/README.md)) | Stop 3 downloads and close? (one: Stop 1 download and close?) | This is the last Incognito window. Incognito downloads that haven't finished will stop. / While another profile has one open: This is the last Incognito window of this profile. Its Incognito downloads that haven't finished will stop. | **Keep** (Return, Escape), Close (destructive); a window sheet |
 | Crash report (next launch after a crash, switch off, asked once) | Arkt quit unexpectedly. Send a report? | The report has no web addresses, page titles, file paths or names. Nothing is sent until you review it in your browser. / You can change this in Settings, under Privacy. (secondary) | Don't Send (Escape), Always Send, **Send** (primary, Return); a window sheet on the browser window (#129) |
 | Extension install | Add "<name>"? (Chromium string) | subtitle: rating and users; list "It can:" + permissions in a recessed field | Open in Web Store (text link), Cancel, **Add Extension** |
 | Extension uninstall | Remove "<name>"? (Chromium string) | checkbox Report abuse (Chromium string) | Cancel, **Remove** (destructive) |
@@ -187,7 +187,7 @@ does today; a transient toast over a persistent one hides it only while it is up
 | Restore failed | Couldn't restore from the Archive. |
 | Import failed | Couldn't import browser data. |
 | Recovery | the four `RecoveryNotice` texts, unchanged; action Show Files |
-| Private page cap (Blank and Incognito windows, #668) | This window has 20 pages open, the most it keeps.; action Close Oldest (`design/private-pages`). When every page is shown or playing sound: This window has 20 pages open. Close one to open another. (no action) |
+| Private page cap (Blank and Incognito windows, #668) | This window has 20 pages open, the most it keeps.; action Close Oldest (`design/private-pages`). When every page is shown, playing sound or has open Developer Tools: This window has 20 pages open. Close one to open another. (no action) |
 
 Counts and Space titles only, never a tab title or URL (the `ToastText` rule). The restore toast drops "Click to
 view." when the View button is shown: the button says it. PARITY(NEEDS-RUNTIME-CHECK BH-086): Arc's toast is

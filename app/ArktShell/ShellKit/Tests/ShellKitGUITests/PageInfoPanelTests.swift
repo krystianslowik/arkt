@@ -207,14 +207,15 @@ final class PageInfoPanelTests: XCTestCase {
     XCTAssertEqual(next, "fieldguide.example", "the next page starts from its own host")
   }
 
-  /// A domain too long on its own loses the end of its own label, never its start, and keeps its suffix and port.
+  /// A domain too long on its own loses the end of its own label, never its start, and keeps its suffix. The
+  /// engine's host has no port, so the panel shows none.
   func testADomainTooLongForThePanelKeepsItsStartAndSuffix() throws {
     let longest = String(repeating: "abcdefg-", count: 7) + "google"
     XCTAssertLessThanOrEqual(longest.count, 63, "a label's limit")
     let cases = [
       ("accounts-sign-in-to-continue-with-your-google.example", "accounts-sign-in", "\u{2026}.example"),
       ("\(longest).example", "abcdefg-", "\u{2026}.example"),
-      ("www.\(longest).example:8443", "abcdefg-", "\u{2026}.example:8443"),
+      ("www.\(longest).example:8443", "abcdefg-", "\u{2026}.example"),
       ("xn--bergfhrer-verband-kartenarchiv-q9b-sektion-nordwest-archiv.example", "xn--bergf", "\u{2026}.example"),
     ]
     for (host, start, end) in cases {
@@ -532,5 +533,36 @@ final class PageInfoPanelTests: XCTestCase {
     let animations = panel.entranceAnimations
     XCTAssertEqual(animations["appear.opacity"]?.duration, 0.18)
     XCTAssertNil(animations["appear.transform"], "no scale or movement")
+  }
+
+  // MARK: Managed settings (#781)
+
+  /// A setting of a policy or an extension shows its value with the pop-up off, and the row is free again once nothing
+  /// manages it. The keyboard leaves a pop-up that goes off under it.
+  func testAManagedSettingIsShownAndLocked() throws {
+    let origin = "https://fieldguide.example"
+    try open(origin + "/")
+    engine.setManagedPermission(.location, to: .block, forOrigin: origin)
+    pressGlyph()
+    let location = try row(.location)
+    XCTAssertEqual(location.popUp.titleOfSelectedItem, "Block")
+    XCTAssertFalse(location.popUp.isEnabled)
+    XCTAssertEqual(location.note.stringValue, "Set by a policy or an extension")
+    XCTAssertFalse(location.note.isHidden)
+    XCTAssertGreaterThanOrEqual(location.note.frame.width, location.note.intrinsicContentSize.width,
+                                "the note is whole")
+    XCTAssertTrue(try row(.camera).popUp.isEnabled)
+    XCTAssertEqual(view?.resetButton.isEnabled, false)
+
+    engine.setManagedPermission(.location, to: nil, forOrigin: origin)
+    XCTAssertTrue(try row(.location).popUp.isEnabled, "the open panel follows")
+    XCTAssertTrue(try row(.location).note.isHidden)
+
+    let window = try XCTUnwrap(view?.window)
+    XCTAssertTrue(window.makeFirstResponder(try row(.location).popUp))
+    engine.setManagedPermission(.camera, to: .block, forOrigin: origin)
+    XCTAssertTrue(window.firstResponder === (try row(.location).popUp), "another row's change moves nothing")
+    engine.setManagedPermission(.location, to: .block, forOrigin: origin)
+    XCTAssertTrue(window.firstResponder === view?.firstControl, "the first control that can be used")
   }
 }

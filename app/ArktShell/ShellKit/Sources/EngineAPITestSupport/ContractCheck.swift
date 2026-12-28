@@ -1,7 +1,8 @@
 import EngineAPI
 
-/// Every check of the shared engine contract (rules 1-28, 34 and 39), so the XCTest and Swift Testing suites and the
-/// in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it complete.
+/// Every check of the shared engine contract (rules 1-39, 41-45), so the XCTest and Swift Testing suites
+/// and the in-app runner (W3-9) run the same list. `ChromiumEngineContractTests.everyContractCheckIsListed` keeps it
+/// complete.
 public enum ContractCheck: String, CaseIterable, Sendable {
   // Rules 1-10
   case createdTabIsListedAndAnnounced, navigateReportsURLLoadingAndTitle, titleChangedAfterLoadIsReported
@@ -44,16 +45,54 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   // Rule 28 (#631)
   case loadedPagesAreListedNewestFirst, privatePagesNeverReachTheHistory, deletingTakesOnlyWhatWasNamed
   case deletingLeavesWhatCameAfterTheList, titlesAreFoundByPlainLetters
+  case aRedirectIsNeitherListedNorNamed
+  // Rule 29 (#646)
+  case fullPageCaptureHoldsTheWholePage, stoppedFullPageCaptureGivesNothing
+  // Rule 30 (#637)
+  case clearingRemovesOnlyTheKindsAsked
+  // Rule 31 (#122)
+  case pagePromptIsReportedAnsweredAndEndedOnce, pendingPagePromptEndsBeforeItsTabCloses
+  case navigationEndsItsPagePrompts
+  // Rule 32 (#616, #629)
+  case cookieBlockingIsReadBackAndResetForgetsTheChoice, safeBrowsingIsReadBackAndResetForgetsTheChoice
+  case defaultPermissionsAreReadBackAndRefuseAllow
+  // Rule 33 (#613, #626)
+  case fullScreenIsReportedAndLeftOnce
   // Rule 34 (#568)
   case selectionIsReported
+  // Rule 35 (#639)
+  case bookmarksAreFoundByWordStarts, bookmarksNameTheirFoldersAndKeepTheLimit, bookmarksStayInTheirProfile
+  // Rule 36 (#645)
+  case boostsNameTheSiteOfAPage, noBoostInAWindowAnExcludedOneOpens, pickingEndsOnceWithItsPage
+  // Rule 37 (#612)
+  case aTabOpensWithItsSavedList, aListWithoutACurrentEntryOpensNoTab
+  // Rule 38 (#627)
+  case notificationNamesItsSiteAndLeavesOnce, notificationClickIsTheShellsFirst, notificationKeepsItsPrivateMark
   // Rule 39 (#996)
   case dockedToolsFollowTheirTab, dockedToolsMoveAndCloseWithTheirTab
+  // Rule 41 (#101, #611)
+  case profileIsDeletedOnceItsWindowsAreClosed, downloadNamesTheProfileOfItsPage
+  // Rule 42 (#101, #631)
+  case historyOfAProfileIsThereWhileItIsOpen, visitIsListedOnlyInItsProfile
+  // Rule 43 (#629)
+  case siteChangesWithoutATab, siteResetWithoutATabLeavesTheList, anyChoiceEndsAPause, autoPictureInPictureWithoutATab
+  // Rule 44 (#630)
+  case clearTakesOneKindOfOneSite, clearKeepsPrivateAndNormalDataApart, clearKeepsProfilesApart
+  case clearDoesNotReloadATabThatMovedOn, clearRefusesAPageThatIsNoWebsite
+  case networkInspectorOpensTheTabsTools, networkInspectorFollowsRefusedDocking
+  // Rule 45 (#117)
+  case mediaUseIsReportedOnce, aNewDocumentUsesAndPlaysNothing, playerFollowsItsCommands
 
   /// The rules the Chromium engine does not run yet, each with the issue that adds it here.
-  public static let chromiumDeferredRules: [Int: Int] = [28: 631, 34: 568, 39: 996]
+  public static let chromiumDeferredRules: [Int: Int] = [
+    28: 631, 29: 646, 30: 637, 31: 122, 32: 616, 33: 613, 34: 568, 35: 639, 36: 645, 37: 612, 38: 627, 39: 996, 41: 101,
+    42: 101, 43: 629, 44: 630, 45: 117,
+  ]
   /// Single checks it does not run yet, whatever their rule. The private page: until Incognito windows have a profile
   /// of their own (#557) and the pages of Blank windows, which stay on the normal one, are kept out of its history.
-  static let chromiumDeferredChecks: [ContractCheck: Int] = [.privatePagesNeverReachTheHistory: 557]
+  /// Clearing a private window's data waits for that profile too.
+  static let chromiumDeferredChecks: [ContractCheck: Int] = [.privatePagesNeverReachTheHistory: 557,
+                                                             .clearKeepsPrivateAndNormalDataApart: 557]
 
   private var chromiumIssue: Int? { Self.chromiumDeferredChecks[self] ?? Self.chromiumDeferredRules[rule] }
 
@@ -65,7 +104,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     allCases.compactMap { check in check.chromiumIssue.map { (check, $0) } }
   }
 
-  /// The contract rule (1-28, 34, 39) the check belongs to, as numbered in `EngineContract`'s documentation.
+  /// The contract rule (1-39, 41-45) the check belongs to, as numbered in `EngineContract`'s documentation.
   public var rule: Int {
     switch self {
     case .createdTabIsListedAndAnnounced, .tabIDsKeepCreationOrder: 1
@@ -105,9 +144,31 @@ public enum ContractCheck: String, CaseIterable, Sendable {
          .permissionChangeRaisesTheReloadInfobarOnce: 26
     case .uninstallRemovesTheExtensionFromEveryWindow: 27
     case .loadedPagesAreListedNewestFirst, .privatePagesNeverReachTheHistory, .deletingTakesOnlyWhatWasNamed,
-         .deletingLeavesWhatCameAfterTheList, .titlesAreFoundByPlainLetters: 28
+         .deletingLeavesWhatCameAfterTheList, .titlesAreFoundByPlainLetters,
+         .aRedirectIsNeitherListedNorNamed: 28
+    case .fullPageCaptureHoldsTheWholePage, .stoppedFullPageCaptureGivesNothing: 29
+    case .clearingRemovesOnlyTheKindsAsked: 30
+    case .pagePromptIsReportedAnsweredAndEndedOnce, .pendingPagePromptEndsBeforeItsTabCloses,
+         .navigationEndsItsPagePrompts: 31
+    case .cookieBlockingIsReadBackAndResetForgetsTheChoice, .safeBrowsingIsReadBackAndResetForgetsTheChoice,
+         .defaultPermissionsAreReadBackAndRefuseAllow: 32
+    case .fullScreenIsReportedAndLeftOnce: 33
     case .selectionIsReported: 34
+    case .bookmarksAreFoundByWordStarts, .bookmarksNameTheirFoldersAndKeepTheLimit,
+         .bookmarksStayInTheirProfile: 35
+    case .boostsNameTheSiteOfAPage, .noBoostInAWindowAnExcludedOneOpens, .pickingEndsOnceWithItsPage: 36
+    case .aTabOpensWithItsSavedList, .aListWithoutACurrentEntryOpensNoTab: 37
+    case .notificationNamesItsSiteAndLeavesOnce, .notificationClickIsTheShellsFirst,
+         .notificationKeepsItsPrivateMark: 38
     case .dockedToolsFollowTheirTab, .dockedToolsMoveAndCloseWithTheirTab: 39
+    case .profileIsDeletedOnceItsWindowsAreClosed, .downloadNamesTheProfileOfItsPage: 41
+    case .historyOfAProfileIsThereWhileItIsOpen, .visitIsListedOnlyInItsProfile: 42
+    case .siteChangesWithoutATab, .siteResetWithoutATabLeavesTheList, .anyChoiceEndsAPause,
+         .autoPictureInPictureWithoutATab: 43
+    case .clearTakesOneKindOfOneSite, .clearKeepsPrivateAndNormalDataApart, .clearKeepsProfilesApart,
+         .clearDoesNotReloadATabThatMovedOn, .clearRefusesAPageThatIsNoWebsite, .networkInspectorOpensTheTabsTools,
+         .networkInspectorFollowsRefusedDocking: 44
+    case .mediaUseIsReportedOnce, .aNewDocumentUsesAndPlaysNothing, .playerFollowsItsCommands: 45
     }
   }
 
@@ -186,9 +247,58 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .deletingTakesOnlyWhatWasNamed: try await EngineContract.deletingTakesOnlyWhatWasNamed(h)
     case .deletingLeavesWhatCameAfterTheList: try await EngineContract.deletingLeavesWhatCameAfterTheList(h)
     case .titlesAreFoundByPlainLetters: try await EngineContract.titlesAreFoundByPlainLetters(h)
+    case .aRedirectIsNeitherListedNorNamed: try await EngineContract.aRedirectIsNeitherListedNorNamed(h)
+    case .fullPageCaptureHoldsTheWholePage: try await EngineContract.fullPageCaptureHoldsTheWholePage(h)
+    case .stoppedFullPageCaptureGivesNothing: try await EngineContract.stoppedFullPageCaptureGivesNothing(h)
+    case .clearingRemovesOnlyTheKindsAsked: try await EngineContract.clearingRemovesOnlyTheKindsAsked(h)
+    case .pagePromptIsReportedAnsweredAndEndedOnce:
+      try await EngineContract.pagePromptIsReportedAnsweredAndEndedOnce(h)
+    case .pendingPagePromptEndsBeforeItsTabCloses:
+      try await EngineContract.pendingPagePromptEndsBeforeItsTabCloses(h)
+    case .navigationEndsItsPagePrompts: try await EngineContract.navigationEndsItsPagePrompts(h)
+    case .cookieBlockingIsReadBackAndResetForgetsTheChoice:
+      try await EngineContract.cookieBlockingIsReadBackAndResetForgetsTheChoice(h)
+    case .safeBrowsingIsReadBackAndResetForgetsTheChoice:
+      try await EngineContract.safeBrowsingIsReadBackAndResetForgetsTheChoice(h)
+    case .defaultPermissionsAreReadBackAndRefuseAllow:
+      try await EngineContract.defaultPermissionsAreReadBackAndRefuseAllow(h)
+    case .fullScreenIsReportedAndLeftOnce: try await EngineContract.fullScreenIsReportedAndLeftOnce(h)
     case .selectionIsReported: try await EngineContract.selectionIsReported(h)
+    case .bookmarksAreFoundByWordStarts: try await EngineContract.bookmarksAreFoundByWordStarts(h)
+    case .bookmarksNameTheirFoldersAndKeepTheLimit:
+      try await EngineContract.bookmarksNameTheirFoldersAndKeepTheLimit(h)
+    case .bookmarksStayInTheirProfile: try await EngineContract.bookmarksStayInTheirProfile(h)
+    case .boostsNameTheSiteOfAPage: try await EngineContract.boostsNameTheSiteOfAPage(h)
+    case .noBoostInAWindowAnExcludedOneOpens: try await EngineContract.noBoostInAWindowAnExcludedOneOpens(h)
+    case .pickingEndsOnceWithItsPage: try await EngineContract.pickingEndsOnceWithItsPage(h)
+    case .aTabOpensWithItsSavedList: try await EngineContract.aTabOpensWithItsSavedList(h)
+    case .aListWithoutACurrentEntryOpensNoTab: try await EngineContract.aListWithoutACurrentEntryOpensNoTab(h)
+    case .notificationNamesItsSiteAndLeavesOnce:
+      try await EngineContract.notificationNamesItsSiteAndLeavesOnce(h)
+    case .notificationClickIsTheShellsFirst: try await EngineContract.notificationClickIsTheShellsFirst(h)
+    case .notificationKeepsItsPrivateMark: try await EngineContract.notificationKeepsItsPrivateMark(h)
     case .dockedToolsFollowTheirTab: try await EngineContract.dockedToolsFollowTheirTab(h)
     case .dockedToolsMoveAndCloseWithTheirTab: try await EngineContract.dockedToolsMoveAndCloseWithTheirTab(h)
+    case .profileIsDeletedOnceItsWindowsAreClosed:
+      try await EngineContract.profileIsDeletedOnceItsWindowsAreClosed(h)
+    case .downloadNamesTheProfileOfItsPage: try await EngineContract.downloadNamesTheProfileOfItsPage(h)
+    case .historyOfAProfileIsThereWhileItIsOpen:
+      try await EngineContract.historyOfAProfileIsThereWhileItIsOpen(h)
+    case .visitIsListedOnlyInItsProfile: try await EngineContract.visitIsListedOnlyInItsProfile(h)
+    case .siteChangesWithoutATab: try await EngineContract.siteChangesWithoutATab(h)
+    case .siteResetWithoutATabLeavesTheList: try await EngineContract.siteResetWithoutATabLeavesTheList(h)
+    case .anyChoiceEndsAPause: try await EngineContract.anyChoiceEndsAPause(h)
+    case .autoPictureInPictureWithoutATab: try await EngineContract.autoPictureInPictureWithoutATab(h)
+    case .clearTakesOneKindOfOneSite: try await EngineContract.clearTakesOneKindOfOneSite(h)
+    case .clearKeepsPrivateAndNormalDataApart: try await EngineContract.clearKeepsPrivateAndNormalDataApart(h)
+    case .clearKeepsProfilesApart: try await EngineContract.clearKeepsProfilesApart(h)
+    case .clearDoesNotReloadATabThatMovedOn: try await EngineContract.clearDoesNotReloadATabThatMovedOn(h)
+    case .clearRefusesAPageThatIsNoWebsite: try await EngineContract.clearRefusesAPageThatIsNoWebsite(h)
+    case .networkInspectorOpensTheTabsTools: try await EngineContract.networkInspectorOpensTheTabsTools(h)
+    case .networkInspectorFollowsRefusedDocking: try await EngineContract.networkInspectorFollowsRefusedDocking(h)
+    case .mediaUseIsReportedOnce: try await EngineContract.mediaUseIsReportedOnce(h)
+    case .aNewDocumentUsesAndPlaysNothing: try await EngineContract.aNewDocumentUsesAndPlaysNothing(h)
+    case .playerFollowsItsCommands: try await EngineContract.playerFollowsItsCommands(h)
     }
   }
 }

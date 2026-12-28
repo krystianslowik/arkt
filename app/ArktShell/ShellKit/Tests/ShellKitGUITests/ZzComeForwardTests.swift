@@ -12,6 +12,8 @@ import XCTest
 final class ZzComeForwardTests: XCTestCase {
   private var engine: InMemoryEngine!
   private var set: ShellWindowSet!
+  /// The app that `makeAnotherAppActive` left in front.
+  private var appInFront: pid_t?
 
   override func setUp() async throws {
     _ = NSApplication.shared
@@ -133,6 +135,7 @@ final class ZzComeForwardTests: XCTestCase {
   private func makeAnotherAppActive(hidingArkt: Bool = false) {
     NSApp.hide(nil)
     wait("another app is active") { !NSRunningApplication.current.isActive && NSApp.isHidden }
+    appInFront = NSWorkspace.shared.frontmostApplication?.processIdentifier
     guard !hidingArkt else { return }
     NSApp.unhideWithoutActivation()
     wait("Arkt shows again") { !NSApp.isHidden }
@@ -142,7 +145,33 @@ final class ZzComeForwardTests: XCTestCase {
 
   private func expectInFront(_ window: NSWindow, _ what: String = "") {
     wait("Arkt is active \(what)") { NSRunningApplication.current.isActive }
-    wait("the window is in front \(what)") { frontWindow() == window.windowNumber }
+    guard !comes({ frontWindow() == window.windowNumber }) else { return }
+    // Now and then a window stayed behind the app that was active before, although Arkt was active and ordering it
+    // front again did not help. What is said here tells which step does.
+    let before = "\(windowsFrontToBack()); active \(NSApp.isActive), key \(window.isKeyWindow), "
+      + "macOS has Arkt in front \(NSWorkspace.shared.frontmostApplication == .current)"
+    let steps: [(String, () -> Void)] = [
+      ("ordered front again", { window.orderFront(nil) }),
+      ("activated again", { NSApp.comeForward() }),
+      ("ordered front regardless", { window.orderFrontRegardless() }),
+    ]
+    let helped = steps.first { step in
+      step.1()
+      return comes { frontWindow() == window.windowNumber }
+    }
+    XCTFail("the window is in front \(what): window \(window.windowNumber) behind \(before); "
+      + "what helped: \(helped?.0 ?? "nothing")")
+  }
+
+  /// The ordinary windows on screen, as "owner number". Other apps are not named: they are those of whoever runs this.
+  private func windowsFrontToBack() -> [String] {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+    return (list as? [[String: Any]] ?? []).filter { $0[kCGWindowLayer as String] as? Int == 0 }.map {
+      let owner = $0[kCGWindowOwnerPID as String] as? pid_t
+      let name = owner == ProcessInfo.processInfo.processIdentifier ? "Arkt"
+        : owner == appInFront ? "the app in front" : "another app"
+      return "\(name) \($0[kCGWindowNumber as String] as? Int ?? 0)"
+    }
   }
 
   private func frontWindow() -> Int? {
@@ -152,9 +181,11 @@ final class ZzComeForwardTests: XCTestCase {
   }
 
   /// The window server answers from outside and ends no run loop turn, so this looks again every 20 ms.
-  private func wait(_ what: String, until done: () -> Bool) {
+  private func comes(_ done: () -> Bool) -> Bool {
     let deadline = Date(timeIntervalSinceNow: 5)
     while !done(), Date() < deadline { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02)) }
-    XCTAssertTrue(done(), what)
+    return done()
   }
+
+  private func wait(_ what: String, until done: () -> Bool) { XCTAssertTrue(comes(done), what) }
 }

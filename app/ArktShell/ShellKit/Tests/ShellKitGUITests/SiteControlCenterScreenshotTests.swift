@@ -20,7 +20,7 @@ final class SiteControlCenterScreenshotTests: XCTestCase {
     let pages = [("default", "https://fieldguide.example"), ("insecure", "http://old-mirror.fieldguide.example"),
                  ("long", "https://\(long)"), ("file", "file:///tmp/trail-notes.html"),
                  ("reset", "https://fieldguide.example"), ("reset-long", "https://\(long)"),
-                 ("not-available", "https://fieldguide.example")]
+                 ("not-available", "https://fieldguide.example"), ("paused", "https://fieldguide.example")]
     for dark in [false, true] {
       for (state, origin) in pages {
         let engine = InMemoryEngine()
@@ -40,6 +40,7 @@ final class SiteControlCenterScreenshotTests: XCTestCase {
         engine.setSiteData(SiteData(cookies: 14, bytes: 2_400_000), forOrigin: origin)
         engine.setPermission(.camera, to: .block, forOrigin: origin, from: tab)
         engine.setPermission(.notifications, to: .allow, forOrigin: origin, from: tab)
+        if state == "paused" { engine.pausePermission(.location, forOrigin: origin) }
         if state == "long" {
           for kind in SitePermissionKind.allCases.dropFirst(4) {
             engine.setPermission(kind, to: .block, forOrigin: origin, from: tab)

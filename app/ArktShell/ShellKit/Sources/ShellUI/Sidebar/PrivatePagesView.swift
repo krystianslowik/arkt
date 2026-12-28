@@ -10,6 +10,8 @@ struct PrivatePageRowContent: Equatable {
   var isShown: Bool
   /// The row's sound: a mute button while the page plays or is muted.
   var audio: TabAudio = .silent
+  /// The sign of the camera, the microphone and a shared screen (#117).
+  var mediaUse: TabMediaUse = []
 
   /// The row's text: the page title, else its checked host or address (`HostDisplay`), else "Untitled".
   var displayTitle: String {

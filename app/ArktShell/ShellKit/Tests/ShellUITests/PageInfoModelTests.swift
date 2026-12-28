@@ -213,18 +213,48 @@ struct PageInfoModelTests {
     #expect(try site(SiteSwitch(isOn: false, isDefault: false)).canResetSite)
   }
 
+  /// A permission the engine blocks for a week: no choice is marked, macOS's own block comes first, and it can be
+  /// reset.
+  @Test func aPausedPermissionSaysWhyAndCanBeReset() throws {
+    let location = SitePermission(kind: .location, title: "Location", setting: .block, isDefault: true,
+                                  isBlockedAfterUnansweredQuestions: true)
+    let page = info(.secure, permissions: [location])
+    let model = try #require(PageInfoModel(page))
+    let row = try #require(model.rows.first)
+    #expect(model.canResetSite)
+    #expect(row.isPaused && row.note == "Blocked for a week")
+    #expect(row.noteHelp == "Blocked for a week after several unanswered questions")
+    #expect(row.accessibilityLabel == "Location, blocked for a week after several unanswered questions")
+    #expect(row.height == PageInfoMetrics.notedRowHeight)
+    #expect(row.options.map(\.title) == ["Allow", "Ask", "Block"])
+    let denied = try #require(PageInfoModel(page, deniedInMacOS: [.location: .appAccess])?.rows.first)
+    #expect(denied.note == "Turned off in macOS" && denied.noteHelp == nil)
+    #expect(denied.accessibilityLabel == "Location, turned off in macOS")
+  }
+
+  /// An engine that reports both: the policy decides, so the row is not a paused one.
+  @Test func aManagedPermissionIsNeverPaused() throws {
+    let camera = SitePermission(kind: .camera, title: "Camera", setting: .allow, isDefault: false, isManaged: true,
+                                isBlockedAfterUnansweredQuestions: true)
+    let row = try #require(PageInfoModel(info(.secure, permissions: [camera]))?.rows.first)
+    #expect(!row.isPaused && row.setting == .allow)
+    #expect(row.note == PageInfoModel.managedNote && row.noteHelp == nil)
+  }
+
   @Test func resetQuestionNamesWhatThePanelShows() throws {
     let question = try site(SiteSwitch(isOn: true, isDefault: true)).resetQuestion
     #expect(question.title == "Reset settings for fieldguide.example?")
     #expect(question.paragraphs.map(\.text) == [
-      "Permissions and Auto Picture in Picture go back to their defaults. Cookies and site data stay.",
+      "The permissions and Auto Picture in Picture shown here go back to their defaults. Cookies, site data and "
+        + "any settings for the whole domain stay.",
     ])
     #expect(question.primaryTitle == "Reset Site")
     #expect(question.cancelTitle == "Cancel")
     #expect(question.isDestructive)
     #expect(question.defaultButton == .none, "Return resets nothing")
     #expect(try site(nil).resetQuestion.paragraphs.map(\.text) == [
-      "Permissions go back to their defaults. Cookies and site data stay.",
+      "The permissions shown here go back to their defaults. Cookies, site data and any settings for the whole domain "
+        + "stay.",
     ])
   }
 
@@ -300,5 +330,47 @@ struct PageInfoModelTests {
       SitePermission(kind: $0, title: "\($0)", setting: .ask, isDefault: true)
     })))
     #expect(model.rows.count == 10)
+  }
+
+  // MARK: Managed settings (#781)
+
+  private func camera(managed: Bool, isDefault: Bool = false) -> SitePermission {
+    SitePermission(kind: .camera, title: "Camera", setting: .block, isDefault: isDefault, isManaged: managed)
+  }
+
+  @Test func aManagedSettingSaysSoAndKeepsItsValue() throws {
+    let model = try #require(PageInfoModel(info(.secure, permissions: [camera(managed: true)])))
+    let row = try #require(model.rows.first)
+    #expect(row.isManaged)
+    #expect(row.setting == .block)
+    #expect(row.note == "Set by a policy or an extension")
+    #expect(row.accessibilityLabel == "Camera, set by a policy or an extension")
+    #expect(row.height == PageInfoMetrics.notedRowHeight)
+  }
+
+  /// macOS keeps the permission off whatever the setting is, so its note is the one shown; VoiceOver hears both.
+  @Test func theMacOSNoteComesBeforeTheManagedOne() throws {
+    let model = try #require(PageInfoModel(info(.secure, permissions: [camera(managed: true)]),
+                                           deniedInMacOS: [.camera: .appAccess]))
+    #expect(model.rows.first?.note == "Turned off in macOS")
+    #expect(model.rows.first?.accessibilityLabel == "Camera, turned off in macOS, set by a policy or an extension")
+  }
+
+  /// Reset is offered only for a setting the user can put back.
+  @Test func onlyTheUsersOwnSettingsCanBeReset() throws {
+    func canReset(_ permissions: [SitePermission]) throws -> Bool {
+      try #require(PageInfoModel(info(.secure, permissions: permissions))).canResetSite
+    }
+    #expect(try !canReset([camera(managed: true)]))
+    #expect(try !canReset([camera(managed: true, isDefault: true)]))
+    #expect(try canReset([camera(managed: false)]))
+    #expect(try canReset([camera(managed: true),
+                          SitePermission(kind: .location, title: "Location", setting: .allow, isDefault: false)]))
+    // Auto Picture in Picture is the user's own too (#651).
+    for isDefault in [true, false] {
+      var page = info(.secure, permissions: [camera(managed: true)])
+      page.autoPictureInPicture = SiteSwitch(isOn: false, isDefault: isDefault)
+      #expect(try #require(PageInfoModel(page)).canResetSite == !isDefault)
+    }
   }
 }

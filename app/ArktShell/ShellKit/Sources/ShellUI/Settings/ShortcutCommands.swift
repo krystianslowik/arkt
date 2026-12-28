@@ -95,7 +95,7 @@ enum ShortcutCommands {
       // File
       "newTab:", "newWindow:", "newIncognitoWindow:", "newBlankWindow:", "newLittleArktWindow:", "openLocation:",
       "reopenClosedTab:", "clearTodayTabs:", "performClose:", "pinCurrentTab:", "resetTab:", "shareCurrentPage:",
-      "importFromArc:",
+      "capturePage:", "captureFullPage:", "importFromArc:",
       // Edit
       "copyCurrentURL:", "copyCurrentURLAsMarkdown:", "copyCurrentURLAsQuote:", "pasteURLAsNewTab:",
       "centerSelectionInVisibleArea:",
@@ -103,6 +103,8 @@ enum ShortcutCommands {
       "toggleSidebarVisibility:", "toggleToolbar:", "addSplitPane:", "closeSplitPane:", "separatePageFromSplit:",
       "expandCurrentSplit:", "convertSplitOrientation:", "addSplitRight:", "addSplitLeft:", "addSplitTop:",
       "addSplitBottom:", "nextSplitPane:", "previousSplitPane:", "toggleFullScreen:",
+      "clearSiteCookiesAndReload:", "clearSiteCacheAndReload:", "openNetworkInspector:",
+      "togglePictureInPicture:",
       // Spaces
       "newSpace:", "renameSpace:", "moveSpaceLeft:", "moveSpaceRight:", "resetSpace:", "togglePinnedSection:",
       "nextSpace:", "previousSpace:", "deleteSpace:",

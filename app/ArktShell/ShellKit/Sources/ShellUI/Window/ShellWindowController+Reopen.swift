@@ -143,7 +143,7 @@ extension ShellWindowController {
   }
 
   /// Engine events of tabs without a row that concern parked copies. True when `event` was about one.
-  func handleParkedTabEvent(_ event: EngineEvent) -> Bool {
+  func handleParkedTabEvent(_ event: EngineEvent, in slot: EngineWindowSlot) -> Bool {
     guard parkedTabs.contains(event.tabID) else { return false }
     switch event {
     case .tabClosed(let tab, _):
@@ -154,8 +154,9 @@ extension ShellWindowController {
       // A parked copy is outside the window's tab strip until it is shown (#380), so it is not activated on its own;
       // this guards an engine that does make it active (Chromium did before #380): what the shell last asked for
       // stays active, else the current tab.
-      guard let engineWindow, engine.latestActiveTab(in: engineWindow) == tab,
-            let mine = [engineActiveTab, currentTab].compactMap({ $0 }).first(where: { !parkedTabs.contains($0) })
+      guard let window = slot.window, engine.latestActiveTab(in: window) == tab,
+            let mine = [slot.activeTab, slot === frontSlot ? currentTab : nil].compactMap({ $0 })
+              .first(where: { !parkedTabs.contains($0) })
       else { break }
       activateEngineTab(mine)
     default:
@@ -216,7 +217,7 @@ extension ShellWindowController {
     for (page, copy) in closed.parked {
       parkedTabs.remove(copy)
       if node == closed.node, case .tab? = sidebar.node(page), tabsByNode[page] == nil,
-         engine.snapshot(of: copy) != nil {
+         engine.snapshot(of: copy) != nil, slot(ofTab: copy) === slot(of: engineProfile(of: page)) {
         adoptParked(copy, as: page)
       } else {
         engine.closeTab(copy, mode: .skipUnloadHandlers)

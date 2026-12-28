@@ -102,6 +102,12 @@ protocol MessageCardContent: MessageItemView {
   var countText: String? { get set }
   /// Lays the card out for `width` and returns the height it needs.
   func layoutContent(width: CGFloat) -> CGFloat
+  /// The buttons that answer: when one of them moves, the card is protected again.
+  var answerButtons: [NSButton] { get }
+}
+
+extension MessageCardContent {
+  var answerButtons: [NSButton] { keyboardControls }
 }
 
 // MARK: - Question
@@ -336,6 +342,7 @@ final class StatusLineView: InfobarRowView {
   func layoutContent(maxWidth: CGFloat) -> NSSize {
     let bar = ControlStyle.barHeight, gap = ControlStyle.gap
     let leading = ControlStyle.barPadding + (hasIcon ? look.iconSize + gap : 0)
+    fitButtons(in: maxWidth - ControlStyle.barPadding - ControlStyle.barButtonPadding)
     let group = buttonGroup
     let close = closeButton.map { $0.size.height } ?? 0
     let buttons = group.row.isEmpty ? 0 : group.rowWidth

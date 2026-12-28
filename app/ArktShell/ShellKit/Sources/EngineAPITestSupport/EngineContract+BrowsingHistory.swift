@@ -10,7 +10,7 @@ extension EngineContract {
   }
 
   /// The engine's history without the pages of earlier checks: the app's runner has one profile for all of them.
-  private static func emptyHistory(_ engine: any EngineClient) async throws -> any EngineBrowsingHistory {
+  static func emptyHistory(_ engine: any EngineClient) async throws -> any EngineBrowsingHistory {
     let history = try browsingHistory(engine)
     guard try await history.count(matching: BrowsingHistoryQuery()) > 0 else { return history }
     var changes = 0
@@ -23,7 +23,7 @@ extension EngineContract {
   }
 
   /// Waits until the history lists `count` pages: a real engine writes them on a thread of its own.
-  private static func waitForVisits(_ count: Int, in history: any EngineBrowsingHistory) async throws {
+  static func waitForVisits(_ count: Int, in history: any EngineBrowsingHistory) async throws {
     let deadline = ContinuousClock.now + .seconds(10)
     while try await history.count(matching: BrowsingHistoryQuery()) != count {
       if ContinuousClock.now > deadline {
@@ -97,6 +97,8 @@ extension EngineContract {
     let left = try requireValue(
       try await history.visits(matching: BrowsingHistoryQuery(), after: nil, limit: 10).visits.first, "the other visit")
     try require(left.url == second, "the other page stays")
+    let visited = try await history.visited(among: [first, second])
+    try require(visited == [second], "only the other page still has a visit: \(visited)")
 
     try await history.delete([left], source: .imported)
     try await history.delete(matching: BrowsingHistoryQuery(source: .imported), listedAt: nil)
@@ -110,6 +112,21 @@ extension EngineContract {
     try await waitForVisits(1, in: history)
     try await history.delete(matching: BrowsingHistoryQuery(text: host, interval: since), listedAt: nil)
     try await waitForVisits(0, in: history)
+  }
+
+  /// A redirect is a visit to Chromium, but no list shows it, so it must not keep a page the user deleted (#612).
+  public static func aRedirectIsNeitherListedNorNamed(_ h: EngineHarness) async throws {
+    guard let redirectingPage = h.redirectingPage else { throw ContractNotApplicable(driver: "redirectingPage") }
+    let engine = h.makeEngine()
+    let history = try await emptyHistory(engine)
+    let (target, _) = try h.pagesOnTwoHosts()
+    let redirect = try redirectingPage(engine, target)
+    try await h.settle(engine, engine.createTab(url: redirect, in: engine.createWindow(host: h.makeWindowHost())))
+    try await waitForVisits(1, in: history)
+    let all = try await history.visits(matching: BrowsingHistoryQuery(), after: nil, limit: 10)
+    try require(all.visits.map(\.url) == [target], "only the page it led to is listed: \(all.visits.map(\.url))")
+    let visited = try await history.visited(among: [redirect, target])
+    try require(visited == [target], "the redirect is not named: \(visited)")
   }
 
   public static func deletingLeavesWhatCameAfterTheList(_ h: EngineHarness) async throws {

@@ -1,4 +1,5 @@
 import AppKit
+import EngineAPI
 import Motion
 
 /// The Little Arkt top bar (docs/design/little-arkt.md, Layout): 40 pt, the traffic lights at x 12, the lock and the
@@ -11,6 +12,8 @@ final class LittleArktTopBar: WindowDragView {
   let copyButton = LittleArktIconButton(symbol: "link", label: LittleArktCopy.copyLink)
   let openButton = LittleArktSegmentButton()
   let chooserButton = LittleArktSegmentButton()
+  /// The page's camera, microphone and screen sign (#117), left of Copy Link.
+  let mediaSign = MediaUseSign()
   private let split = NSView()
   let divider = CALayer()
   let dividerLine = CALayer()
@@ -58,7 +61,7 @@ final class LittleArktTopBar: WindowDragView {
     split.layer?.addSublayer(divider)
     split.addSubview(openButton)
     split.addSubview(chooserButton)
-    for view in [lockView, hostLabel, copyButton, split] as [NSView] { addSubview(view) }
+    for view in [lockView, hostLabel, mediaSign, copyButton, split] as [NSView] { addSubview(view) }
   }
 
   @available(*, unavailable)
@@ -69,13 +72,15 @@ final class LittleArktTopBar: WindowDragView {
   /// The host, its full URL as help and tooltip, and the primary action's label and swatch. `securityNote`: page info's
   /// words for a connection that is not secure. The bar draws no sign for it, so VoiceOver reads it before the host, in
   /// the text's value as in the address bar.
-  func configure(host: String, fullURL: String, secure: Bool, securityNote: String? = nil, openLabel: String,
-                 openHelp: String, accent: Bool, swatch: [RGBA]) {
+  func configure(host: String, fullURL: String, secure: Bool, securityNote: String? = nil,
+                 mediaUse: TabMediaUse = [], openLabel: String, openHelp: String, accent: Bool, swatch: [RGBA]) {
     site = SiteText(hostOrAddress: host)
     hostLabel.stringValue = host
     hostLabel.toolTip = fullURL
     lockView.isHidden = !secure
-    hostLabel.setAccessibilityValueWithCell(securityNote.map { "\($0), \(host)" } ?? host)
+    mediaSign.use = mediaUse
+    hostLabel.setAccessibilityValueWithCell([securityNote, host, mediaUse.spoken].compactMap { $0 }
+      .joined(separator: ", "))
     hostLabel.setAccessibilityHelpWithCell(fullURL)
     openButton.title = openLabel
     openButton.setAccessibilityHelpWithCell(openHelp)
@@ -108,7 +113,14 @@ final class LittleArktTopBar: WindowDragView {
     lockView.frame = CGRect(x: Self.hostX, y: ((height - 12) / 2).rounded(), width: 12, height: 12)
     let labelX = lockView.isHidden ? Self.hostX : lockView.frame.maxX + 7
     let labelHeight = ceil(hostLabel.intrinsicContentSize.height)
-    let labelWidth = max(0, copyButton.frame.minX - 8 - labelX)
+    var labelEnd = copyButton.frame.minX - 8
+    if !mediaSign.use.isEmpty {
+      let name = site.nameWidths(font: ShellType.bodyEmphasis.font)
+      let detail = MediaUseSign.detail(of: mediaSign.use, room: labelEnd - labelX, space: 8, whole: name.whole,
+                                       least: name.least) ?? .dot
+      labelEnd = mediaSign.place(maxX: labelEnd, midY: height / 2, detail) - 8
+    }
+    let labelWidth = max(0, labelEnd - labelX)
     hostLabel.frame = CGRect(x: labelX, y: ((height - labelHeight) / 2).rounded(), width: labelWidth,
                              height: labelHeight)
     let shown = labelWidth > 0 ? site.fitted(width: labelWidth, font: ShellType.bodyEmphasis.font) : site.text
@@ -141,6 +153,7 @@ final class LittleArktTopBar: WindowDragView {
       button.textColor = text.littleArktColor
       button.setFills(rest: fill(), hovered: fill(hovering: true), pressed: fill(pressing: true))
     }
+    mediaSign.flavor = flavor
     hostLabel.textColor = ShellTokens.primaryText.resolve(flavor).littleArktColor
     lockView.contentTintColor = ShellTokens.secondaryText.resolve(flavor).littleArktColor
   }
