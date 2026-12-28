@@ -143,6 +143,12 @@ public struct EngineHarness {
   public let raisePagePrompt: RaisePagePrompt?
   /// Site data to clear (rule 44, #630). Nil: not applicable.
   public let siteData: SiteDataDrivers?
+  /// Sends a key down to the page of a tab, which uses it or not (rule 40, #441).
+  /// For Chromium a real press, in the page and in a cross-site frame of it: only that makes the extra events of one
+  /// press, and the frame's own answers. Nil: not applicable.
+  public typealias PressPageKey = @MainActor (_ engine: any EngineClient, _ id: TabID, _ event: NSEvent,
+                                              _ used: Bool) async throws -> Void
+  public let pressPageKey: PressPageKey?
 
   public init(makeEngine: @escaping @MainActor () -> any EngineClient,
               pageURL: @escaping @MainActor (String) throws -> URL,
@@ -178,7 +184,8 @@ public struct EngineHarness {
               raisePagePrompt: RaisePagePrompt? = nil,
               siteData: SiteDataDrivers? = nil,
               useMedia: UseMedia? = nil,
-              playVideo: EngineTabAction? = nil) {
+              playVideo: EngineTabAction? = nil,
+              pressPageKey: PressPageKey? = nil) {
     self.makeEngine = makeEngine; self.pageURL = pageURL; self.settle = settle
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
@@ -203,6 +210,7 @@ public struct EngineHarness {
     self.raisePagePrompt = raisePagePrompt
     self.siteData = siteData
     self.useMedia = useMedia; self.playVideo = playVideo
+    self.pressPageKey = pressPageKey
   }
 
   /// In-memory pages: the title is the last path component; every finished load carries a favicon. Every driver is
@@ -217,6 +225,7 @@ public struct EngineHarness {
         engine.developerCommands = InMemoryDeveloperCommands(engine: engine)
         engine.preferences = InMemoryPreferences()
         engine.defaultAutoPictureInPicture = true
+        engine.reportsPageKeys = true
         prepare(engine)
         return engine
       },
@@ -312,7 +321,8 @@ public struct EngineHarness {
       useMedia: { engine, id, use in try inMemory(engine).setMediaUse(id, use) },
       playVideo: { engine, id in
         try inMemory(engine).setPlayback(id, TabPlayback(state: .playing, pictureInPicture: .available))
-      }
+      },
+      pressPageKey: { engine, tab, event, used in try inMemory(engine).pressPageKey(event, in: tab, used: used) }
     )
   }
 
@@ -525,6 +535,13 @@ public struct EngineHarness {
 ///     (a command in no menu, as Command-E, stays out of reach), and an unused F6 to `handleUnhandledKeyDown` with the
 ///     inspected tab. Not applicable to an engine whose `dockedTools` is nil.
 ///
+/// 40. Shortcuts in a page (#441). With `reportsPageKeys` each key down with Command or Control, and each F1 to F20,
+///     that goes to a page is told to its window's host once, with the tab: `keyDownUsedByPage` when the page used it
+///     (`preventDefault`, or an editing command of its own), else `handleUnhandledKeyDown`. An unused one with Command
+///     goes to the main menu instead. Typing is never told. Three presses may stay untold: one an extension's shortcut
+///     took, one the page never answers, and an unused one whose page was hidden before it answered. Needs
+///     `pressPageKey`. Not applicable to an engine whose `reportsPageKeys` is false.
+///
 /// 41. Deleting a profile (#101, #611). `deleteProfile` is false, and changes nothing, for Default and while a window
 ///     of the profile is open. Once its windows are closed it is true, and the profile is not open any more. Not
 ///     applicable while `offersProfiles` is false. An engine that offers profiles names the profile of the page that
@@ -574,7 +591,6 @@ public struct EngineHarness {
 ///     with `.playbackChanged`; a page without a player ignores the commands. A muted page keeps
 ///     its state and can be paused. Needs `useMedia`, `playVideo` (one video with sound, over 5 seconds) and
 ///     `crashTab`; the commands are not applicable to an engine whose `media` is nil.
-///     (Rule 40 belongs to other open work.)
 ///
 /// Engines may deliver events one main-actor turn after the call that caused them (the Chromium engine does, except
 /// for the synchronous parts of rules 1 and 4), so rules 11-16 wait for events and snapshot values.

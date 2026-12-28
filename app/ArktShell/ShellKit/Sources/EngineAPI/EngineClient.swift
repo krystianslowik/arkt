@@ -472,6 +472,11 @@ public protocol EngineClient: AnyObject {
   /// View > Developer's site commands; nil for an engine that has none, so the menu does not list them. Default: nil.
   var developerCommands: (any EngineDeveloperCommands)? { get }
 
+  /// Whether the engine tells a window's host what became of each shortcut that went to its page (#441,
+  /// `NSEvent.isPageShortcut`): `keyDownUsedByPage` when the page used it, `handleUnhandledKeyDown` when it did not. An
+  /// unused one with Command still goes to the main menu instead. Default: false, and only an unused Esc or F6 is told.
+  var reportsPageKeys: Bool { get }
+
   /// Ordered, main-thread delivery of every event. Delivery is synchronous, except that an
   /// event emitted from inside a handler is queued behind the event being delivered, so it
   /// arrives after the call that caused it returns. During queued delivery `snapshot(of:)`

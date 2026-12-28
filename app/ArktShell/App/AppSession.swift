@@ -104,6 +104,7 @@ final class AppSession {
        faviconStore: FaviconStore?, shortcutEditor: ShortcutEditorModel, boosts: [SiteBoost]?,
        hostLookup: ShellWindowSet.HostLookup? = nil) {
     self.shortcutEditor = shortcutEditor
+    shortcutEditor.pagesReturnAllKeys = engine.reportsPageKeys                                 // #441
     self.location = location
     self.database = state.database
     self.engine = engine
@@ -302,6 +303,7 @@ final class AppSession {
     window.onManageExtensions = { [weak self, weak window] id in                               // #600, #610
       self?.showSettings(pane: .extensions, extensionID: id, profile: window?.profileOfExtensions)
     }
+      window.onEditShortcut = { [weak self] id in self?.editShortcut(id) }                       // BH-195, #441
     window.onTabHidden = { [weak self] id in self?.source.markInactive([id], at: .now) }       // decision 10
     window.onFaviconChanged = { [weak self] id, data in
       self?.faviconWriter?.record(data, for: id)
@@ -595,13 +597,21 @@ final class AppSession {
   /// `extensionID`: Manage Extension... (#600), Extensions with that extension's details open.
   /// `profile`: the one whose extensions it shows (#610).
   func showSettings(pane: SettingsPane? = nil, extensionID: String? = nil, profile: EngineProfileID? = nil) {
-    let controller = settingsWindow ?? SettingsWindowController(settings: settings, services: settingsServices())
-    settingsWindow = controller
+    let controller = settingsController()
     if let extensionID {
       controller.show(extensionID: extensionID, profile: profile)
     } else {
       controller.show(pane: pane, profile: profile)
     }
+  }
+
+  private func editShortcut(_ id: ShortcutActionID) { settingsController().show(shortcut: id) }
+
+  private func settingsController() -> SettingsWindowController {
+    if let settingsWindow { return settingsWindow }
+    let controller = SettingsWindowController(settings: settings, services: settingsServices())
+    settingsWindow = controller
+    return controller
   }
 
   /// What Settings asks the app for: the default browser (LaunchServices; `ARKT_DEFAULT_BROWSER` in Debug runs), the

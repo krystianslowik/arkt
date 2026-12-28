@@ -67,7 +67,7 @@ enum MainMenu {
   /// `hasDeveloperCommands`: the engine has the commands of `EngineDeveloperCommands` (#630), so View > Developer lists
   /// them.
   static func make(commands: AppCommands, hasDeveloperCommands: Bool = false) -> Built {
-    let main = NSMenu()
+    let main = ShortcutMenu()                                                           // #441
     let services = NSMenu(title: "Services")
     let windows = NSMenu(title: "Window")
     let help = NSMenu(title: "Help")
