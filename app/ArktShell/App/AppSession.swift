@@ -38,7 +38,13 @@ final class AppSession {
   let archiveStore: ArchiveStore
   let settingsStore: SettingsStore
   /// The engine, for the import's writes (`EngineImporting`) next to what `windows` does with it.
-  private let engine: any EngineClient
+  let engine: any EngineClient
+  /// The pages the command bar's History group searches, by profile; nil for an engine without a history (#631).
+  private lazy var historySuggestions = ProfileHistorySuggestions(engine: engine)
+  /// The tabs' back and forward lists (#612); nil for an engine that cannot restore them, or without their file.
+  private let tabHistories: TabHistoryKeeper?
+  /// Clears browsing data, per profile (#637).
+  private let browsingDataClearers: BrowsingDataClearers
   let importer: ArcImportCoordinator
   /// Archive and restore: the model first, then an outbox to `archiveStore` (decision 11).
   let archive: ArchiveCoordinator
@@ -49,6 +55,8 @@ final class AppSession {
   /// The archive thresholds Settings edits (#448): each change reaches `autoArchive` at once and is stored. Little
   /// Arkt reads its threshold here (`littleArktThreshold`, 6 hours by default).
   let archiveSettings: ArchiveSettingsModel
+  /// The profiles in Settings (#611).
+  let profiles: ProfilesModel
   /// The archive held an item, or a copy from before an update was kept (#1087), at the last check (Window > Clear
   /// Archive... is enabled then); refreshed off the main actor each time the menu is validated, like
   /// `isArcImportAvailable`.
@@ -56,18 +64,22 @@ final class AppSession {
   private var archiveCountCheck: Task<Void, Never>?
   /// Arc's folder; read only when the user asks for an import.
   let arcFiles = ArcSourceFiles(directory: AppEnvironment.arcDirectory)
-  /// Arc's sidebar file existed at the last check (existence only, off the main actor): at launch and again each
-  /// time the File menu is validated (`refreshArcImportAvailability`), so Arc installed or removed while Arkt runs
-  /// shows up the next time the menu opens.
+  /// A browser to import from was there at the last check (existence only, off the main actor): at launch and again
+  /// each time the File menu is validated (`refreshArcImportAvailability`). It decides what offers the import by
+  /// itself: the empty state, the first page and the first run.
   private(set) var isArcImportAvailable = false
   /// The availability check in flight; at most one at a time.
   private var availabilityCheck: Task<Void, Never>?
   /// The import sheet's model while the sheet shows (#514); one at a time.
-  private var browserDataImport: BrowserDataImportModel?
+  private var browserDataImport: BrowserDataImportPicker? {
+    didSet { for window in windows.controllers { window.browserDataImportRuns(browserDataImport != nil) } }
+  }
   private var profileImporterStorage: (any ProfileImporting)?
   /// nil when the favicon folder was refused (it never is for Arkt's own data folder).
   private let faviconStore: FaviconStore?
   private var faviconWriter: FaviconWriter?
+  /// Stores the user's Boosts (#645); nothing changes them while the engine applies none.
+  private let boostSaver: BoostSaver
   private var backupTimer: Timer?
   private var changedSinceBackup = false
   /// The latest backup task; the DEBUG smoke phases await it before printing and quitting (E6), so a quick quit
@@ -85,15 +97,22 @@ final class AppSession {
   }
 
   /// `hostLookup` pairs the engine's own windows with the windows built for them (`ChromiumEngine.host(of:)`); nil
-  /// for an engine that never asks for a window (FakeEngine).
+  /// for an engine that never asks for a window (FakeEngine). `boosts`: the stored ones; nil when they could not be
+  /// read, and then none are offered, so none of them is overwritten (#645).
   init(state: LaunchState, recoveryState: RecoveryPageState, location: DatabaseLocation, engine: any EngineClient,
-       faviconStore: FaviconStore?, shortcutEditor: ShortcutEditorModel, hostLookup: ShellWindowSet.HostLookup? = nil) {
+       tabHistory: (store: TabHistoryStore, lists: [NodeID: SavedTabHistory])?,
+       faviconStore: FaviconStore?, shortcutEditor: ShortcutEditorModel, boosts: [SiteBoost]?,
+       hostLookup: ShellWindowSet.HostLookup? = nil) {
     self.shortcutEditor = shortcutEditor
     self.location = location
     self.database = state.database
     self.engine = engine
     let source = ModelSidebarSource(sidebar: state.sidebar ?? SidebarModel.Sidebar())
     self.source = source
+    tabHistories = tabHistory.map { saved in
+      TabHistoryKeeper(lists: saved.lists, saving: saved.store, sidebar: { source.sidebar })
+    }
+    tabHistories?.onFailure = { Self.log.error("tab lists not saved") }
     profilesWithSpacesAtLaunch = Set(source.sidebar.spaces.values.map(\.profile))
     // Toolbar on / off is an app-level setting in the user defaults (`topBarURLEnabled`; Debug test runs use the
     // `ARKT_DEFAULTS_SUITE` suite), not in the database: see ToolbarSetting.
@@ -106,7 +125,15 @@ final class AppSession {
                                  recoveryPageSource: recoveryPages)
     // BH-196: the one-off Copy URL tip remembers what it showed (#404).
     windows.copyLinkEducation = CopyLinkEducation(defaults: AppEnvironment.userDefaults)
+    windows.captureFolder = CaptureFolder(url: AppEnvironment.captureDirectory(in: location))         // #646
     self.windows = windows
+    tabHistories?.owner = { [engine] in engine.dataProfile(of: EngineProfileID($0)).rawValue }   // #101
+    tabHistories?.openPages = { [weak windows] in windows?.openPages(of: EngineProfileID($0)) ?? [] }   // #612
+    if let history = engine.browsingHistory { tabHistories?.follow(history) }
+    let browsingDataClearers = BrowsingDataClearers(
+      engine: engine, note: RunningClearingNote(defaults: AppEnvironment.userDefaults))
+    self.browsingDataClearers = browsingDataClearers
+    tabHistories?.follow(browsingDataClearers, atMost: Self.tabListFlushTimeout)                // #637
     let archiveStore = ArchiveStore(database: state.database)
     let settingsStore = SettingsStore(database: state.database)
     self.archiveStore = archiveStore
@@ -117,6 +144,8 @@ final class AppSession {
     self.importer = ArcImportCoordinator(
       source: source, archive: archiveStore, archiveState: settingsStore, importRecord: settingsStore,
       persistSidebar: { await autosaver.flush() })     // the import record waits for the merged sidebar on disk
+    let boostSaver = BoostSaver(store: BoostStore(database: state.database))
+    self.boostSaver = boostSaver
     let archive = ArchiveCoordinator(source: source, store: archiveStore)
     self.archive = archive
     littleArktQuit = LittleArktQuit(windows: windows, archive: archive)
@@ -133,10 +162,12 @@ final class AppSession {
       state: settingsStore, profiles: { source.sidebar.profiles.map(\.id) })
     archiveSettings.onChange = { [weak autoArchive] in autoArchive?.apply($0) }
     self.archiveSettings = archiveSettings
+    profiles = ProfilesModel(source: source, archive: archive, times: archiveSettings, engine: engine, windows: windows)
     self.faviconStore = faviconStore
     source.onDidChange = { [weak self] sidebar in
       guard let self else { return }
       autosaver.scheduleSave(sidebar)                 // every model change
+      tabHistories?.sidebarChanged()                  // #612
       crashCapture.updateRedactions(from: sidebar)    // #129: the names reports must not carry
       changedSinceBackup = true
     }
@@ -147,12 +178,22 @@ final class AppSession {
       archive?.archiveLittleArkt(url: closed.url, title: closed.title, reason: closed.isIdle ? .auto : .manual).id
     }
     windows.onLittleArktTakeBack = { [weak archive] id in archive?.takeBackLittleArkt(id) ?? false }
+    // Boosts (#645): only for an engine that applies them.
+    windows.boosts = boosts.flatMap { BoostsCenter(engine: engine, boosts: $0) }
+    windows.boosts?.onChange = { [weak self, weak boostSaver] site, boost in
+      boostSaver?.changed(site, to: boost)
+      self?.changedSinceBackup = true
+    }
     // Downloads (#132) and the Archive (#1199): the Library button, popover and window, for an engine that has
     // downloads.
     windows.downloads = DownloadsCenter(engine: engine, settings: settings, archive: { [weak self] in
       self?.makeArchiveSection()
     }, spaces: { [weak self] in
       self?.makeSpacesSection()
+    }, history: { [weak self] in
+      self?.makeHistorySection()
+    }, boosts: { [weak self] in
+      self?.makeBoostsSection()
     })
     windows.downloads?.onChangeLocation = { [weak self] in self?.showSettings(pane: .general) }
     // #648: the sidebar banner. The updater (#126) will be its notice source; until then a Debug build shows the
@@ -160,15 +201,16 @@ final class AppSession {
     let banner = SidebarBannerModel(source: AppEnvironment.sidebarNoticeSource(),
                                     dismissals: SidebarNoticeDismissals(defaults: AppEnvironment.userDefaults))
     windows.sidebarBanner = SidebarBannerCenter(model: banner)
-    // #1069: the sidebar, the archive's entries or its thresholds keep failing to save.
+    // #1069: the sidebar, the archive's entries, its thresholds or the Boosts keep failing to save.
     let updateSaveFailure: @MainActor (Bool) -> Void = {
-      [weak banner, weak autosaver, weak archive, weak archiveSettings] _ in
+      [weak banner, weak autosaver, weak archive, weak archiveSettings, weak boostSaver] _ in
       banner?.isSaveFailing = autosaver?.isFailing == true || archive?.isFailing == true
-        || archiveSettings?.isFailing == true
+        || archiveSettings?.isFailing == true || boostSaver?.isFailing == true
     }
     archive.onFailingChange = updateSaveFailure
     autosaver.onFailingChange = updateSaveFailure
     archiveSettings.onFailingChange = updateSaveFailure
+    boostSaver.onFailingChange = updateSaveFailure
     settings.addObserver(self)
     ReorderHapticGate.bind(settings)
   }
@@ -180,6 +222,7 @@ final class AppSession {
     crashCapture.updateRedactions(from: source.sidebar)
     crashCapture.start()                              // #129: before anything else can crash
     startFavicons(prune: outcome == .opened)          // before a window can create engine tabs
+    engine.preferences?.setPageColorScheme(settings.websiteColorScheme)   // #628: before the first page
     launchNotice = Self.notice(for: outcome)
     if let notice = launchNotice {
       // The notice case only: `OpenOutcome` carries file names, which never go to the log.
@@ -212,15 +255,19 @@ final class AppSession {
   /// the shown tab. The Chromium engine passes false when the windows it queued before ready (a startup URL, an
   /// extension's `chrome.windows.create`) opened one already; then the default homepage stays out too (#809).
   func finishLaunch(opensWindow: Bool, links: [URL] = []) {
+    if extensionShortcutCheck == nil, let extensions = engine as? any EngineExtensions {
+      extensionShortcutCheck = ExtensionShortcutCheck(engine: extensions, editor: shortcutEditor)
+    }
     let window = opensWindow ? windows.openWindow() : windows.primary
     let homepage = opensWindow ? AppEnvironment.homepage : nil
     if let window {
-      presentOnboardingIfNeeded(on: window, homepage: homepage)
+      presentOnboardingIfNeeded(on: window)
     }
     windows.openLaunchPages(links: links, homepage: homepage)
     askAboutCrashIfNeeded()
     if let window { presentLaunchNotice(on: window) }
     windows.beginSessionRecovery(engine.sessionRecovery)
+    windows.startWebNotifications()                  // #627: a click that started the app waited for this
     startAutoArchive()
   }
 
@@ -246,6 +293,10 @@ final class AppSession {
   private func wire(_ window: ShellWindowController) {
     presentLaunchNotice(on: window)
     window.onImportFromArc = { [weak self] in self?.importFromArc() }
+    window.onImportFromFirstPage = { [weak self, weak window] in self?.importFromArc(firstPageOf: window) }     // #1050
+    window.isSetupShowingAnywhere = { [weak self] in
+      self?.windows.controllers.contains(where: \.isShowingOnboarding) ?? false
+    }
     window.onArchive = { [weak self] ids in self?.archive.archive(ids, reason: .manual) }      // Cmd-W, BH-071
     window.onReopenArchived = { [weak self, weak window] rows in                              // Cmd-Shift-T, BH-074
       guard let self else { return [:] }
@@ -260,6 +311,7 @@ final class AppSession {
       self?.faviconWriter?.record(data, for: id)
       self?.windows.downloads?.faviconChanged(data, of: id)
     }
+    window.tabHistories = tabHistories                                                          // #612
     window.isArcImportAvailable = isArcImportAvailable
     // Settings (#307): Cmd-1 ... Cmd-9 counting, and the Peek link switches read from the app's defaults suite.
     window.tabNavigationSettings = settings.tabNavigation
@@ -268,6 +320,7 @@ final class AppSession {
       self?.settings.opensLittleArktOnOptionCommandClick ?? true
     }
     window.showsSitePreviews = { [weak self] in self?.settings.showsSitePreviews($0) ?? false }     // #650, BH-030
+    if let historySuggestions { window.suggestHistory(from: historySuggestions) }              // #993, #631
     guard let writer = faviconWriter else { return }
     let load = writer.loadStored(Set(source.sidebar.nodes.keys))
     Task { [weak window] in
@@ -408,6 +461,32 @@ final class AppSession {
     return section
   }
 
+  /// The Library's History (#631), made with its window; nil for an engine without one to read. Its Clear browsing data
+  /// link clears the profile shown (#637); it is hidden while the engine cannot clear.
+  private func makeHistorySection() -> HistorySectionController? {
+    guard let history = engine.browsingHistory else { return nil }
+    let section = HistorySectionController(
+      history: tabHistories.map { ListForgettingHistory(history, keeper: $0) } ?? history)
+    section.profiles = profiles.forHistory(lists: tabHistories)                        // #101
+    section.onOpen = { [weak self, weak section] visit, inBackground in
+      guard let self else { return }
+      let open = self.windows.primaryRegular
+      let window = open ?? self.windows.openWindow(opensFirstTab: false)
+      let isBehind = inBackground && open != nil                 // a new window shows its page
+      if !isBehind { window.showWindow(nil) }
+      window.openFromHistory(visit.url, title: visit.title, of: section?.shownProfile?.id, inBackground: isBehind)
+    }
+    section.clearBrowsingData(with: browsingDataClearers)
+    return section
+  }
+
+  private func makeBoostsSection() -> BoostsSectionController? {
+    guard let center = windows.boosts else { return nil }
+    let section = BoostsSectionController(center: center)
+    section.onOpenSite = { [weak self] url in self?.shownWindow().openInNewTab(url) }
+    return section
+  }
+
   /// Window > Clear Archive... (BH-087): shows the Archive and asks there once its count is loaded, so the
   /// question, the empty list and the cleared toast are seen in one place (design open question 3).
   func clearArchive() {
@@ -466,13 +545,15 @@ final class AppSession {
   private var lookupBar: LittleArktLookupController?
   /// The system-wide ⌥⌘N (KB-045), created on the first sync; nil until then.
   private var littleArktHotKey: LittleArktHotKeyMonitor?
+  /// An extension turned on again does not take a key back from Arkt (#1033).
+  private var extensionShortcutCheck: ExtensionShortcutCheck?
 
   /// File > New Little Arkt Window (Cmd-Opt-N, KB-044) and the system-wide hotkey (KB-045): the quick lookup bar over
   /// the current desktop. Return opens the result in a new Little Arkt window.
   func showLittleArktLookup() {
     let bar = lookupBar ?? makeLittleArktLookup()
     lookupBar = bar
-    bar.show(on: Self.screenWithPointer())
+    bar.show(on: NSScreen.main)                            // the screen with the keyboard focus
   }
 
   private func makeLittleArktLookup() -> LittleArktLookupController {
@@ -487,12 +568,6 @@ final class AppSession {
     return bar
   }
 
-  /// The display with the pointer (docs/design/little-arkt.md, edge cases), else the main one.
-  private static func screenWithPointer() -> NSScreen? {
-    let point = NSEvent.mouseLocation
-    return NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
-  }
-
   /// Applies Settings > Links to the hotkey. Off by default (decision 2026-10-25), so a fresh launch registers
   /// nothing; the monitor ignores a repeated value, so an observer call cannot register twice.
   private func syncLittleArktHotKey() {
@@ -502,16 +577,11 @@ final class AppSession {
     } else {
       monitor = LittleArktHotKeyMonitor()
       monitor.onPress = { [weak self] in self?.showLittleArktLookup() }
-      monitor.onStateChange = { [weak self] state in self?.littleArktHotKeyDidChange(state) }
+      monitor.onStateChange = { [weak self] state in self?.settings.applyLittleArktHotKeyState(state) }
       littleArktHotKey = monitor
     }
     monitor.setEnabled(settings.opensLittleArktWithHotKey)
     shortcutEditor.setLittleArktHotKey(isOn: settings.opensLittleArktWithHotKey)
-  }
-
-  /// A taken combination reaches the Settings window's conflict line; a free one takes it away.
-  private func littleArktHotKeyDidChange(_ state: LittleArktHotKeyMonitor.State) {
-    settings.setLittleArktHotKeyTaken(state == .taken)
   }
 
   // MARK: - Library window (#132)
@@ -540,21 +610,24 @@ final class AppSession {
     var services = SettingsServices()
     services.shortcutEditor = shortcutEditor
     services.extensions = engine as? any EngineExtensions                               // #597
+    services.siteSettings = engine.siteSettings                                        // #629
     services.openInBrowser = { [weak self] url in self?.openInBrowserTab(url) }       // #600
     services.openWebStore = { [weak self] in self?.openInBrowserTab(OnboardingController.Options.chromeWebStore) }
+    services.offersCapture = engine.pageCapture != nil                                // #646
     services.openLibrary = { [weak self] in self?.showLibrary() }                     // #132
     services.isDefaultBrowser = { DefaultBrowser.isDefault() }
     services.makeDefaultBrowser = { await DefaultBrowser.makeDefault() }
-    services.canImportBrowserData = { [weak self] in
-      self?.refreshArcImportAvailability()            // off main; applies from the next check
-      return self?.canImportFromArc ?? false
-    }
+    services.canImportBrowserData = { [weak self] in self?.canImportFromArc ?? false }
     services.importBrowserData = { [weak self] in self?.importFromArc() }
     services.showDataFolder = { [location] in NSWorkspace.shared.activateFileViewerSelecting([location.directory]) }
     services.crashReportCount = { [weak self] in self?.crashCapture.storedCount ?? 0 }     // #129
     services.sendCrashReport = { [weak self] in self?.crashCapture.sendNewest() }
+    services.passwordPage = { [engine] in engine.pagePrompts?.passwordPage }               // #632
     services.spaces = { [weak self] in self.map { SettingsSpaceSummary.list(from: $0.source) } ?? [] }
     services.archiveRows = archiveSettings.settingsRows                                // #448
+    services.browsingDataTarget = browsingDataClearers.target(in: profiles.forHistory())   // #637
+    services.profiles = profiles                                                       // #611
+    services.enginePreferences = engine.preferences                                    // #616, #628, #629
     return services
   }
 
@@ -568,47 +641,55 @@ final class AppSession {
 
   // MARK: - Arc import (E4c)
 
+  /// Safari's file can always be chosen, so it needs no browser on this Mac (#654).
   /// Off while a first run covers a window: it runs its own import, and a second one would collide with it.
   var canImportFromArc: Bool {
-    isArcImportAvailable && !importer.isRunning && browserDataImport == nil
+    !importer.isRunning && browserDataImport == nil
       && !windows.controllers.contains(where: \.isShowingOnboarding)
   }
 
-  /// Re-checks whether Arc's sidebar file exists, off the main actor, unless a check is already running. The menu
-  /// validation that calls it returns the cached answer; the fresh one applies from the next validation and updates
-  /// the empty state's button right away.
+  /// Re-checks whether a browser to import from is on this Mac, off the main actor, unless a check is already
+  /// running. The menu validation calls it; the empty state's button follows right away.
   func refreshArcImportAvailability() {
     guard availabilityCheck == nil else { return }
     availabilityCheck = Task { [weak self, arcFiles] in
-      let available = await arcFiles.isAvailable()
+      let available = await Self.hasBrowser(arcFiles)
       guard let self else { return }
       self.availabilityCheck = nil
-      if self.isArcImportAvailable != available {
-        self.isArcImportAvailable = available
-        for window in self.windows.controllers { window.isArcImportAvailable = available }
-      }
+      self.arcImportAvailabilityFound(available)
     }
+  }
+
+  /// A look for browsers ended: here, or in the first run and on its first page (#1050).
+  func arcImportAvailabilityFound(_ available: Bool) {
+    guard isArcImportAvailable != available else { return }
+    isArcImportAvailable = available
+    for window in windows.controllers { window.isArcImportAvailable = available }
   }
 
   /// File > Import Browser Data... and the empty state's button: the consent, progress and result sheet (#514) on the
-  /// window the user is in. Arc's folder is read only after the user chose what to import.
-  func importFromArc() {
+  /// window the user is in, or on `firstPageWindow`, whose first page asked (#1050).
+  func importFromArc(firstPageOf firstPageWindow: ShellWindowController? = nil) {
     guard canImportFromArc else { return }
     let model = makeBrowserDataImport()
     browserDataImport = model
-    model.onFinish = { [weak self] outcome in
+    model.onFinish = { [weak self, weak firstPageWindow] outcome in
+      // The result first: when the page hears that no import runs, its row is done and the focus goes on (#1050).
+      for window in self?.windows.controllers ?? [] {
+        window.browserDataImportEnded(outcome, startedHere: window === firstPageWindow)
+      }
       self?.browserDataImport = nil
       Self.log.notice("browser data import finished imported \(outcome.importedAnything, privacy: .public)")
     }
-    let window = windows.primaryRegular ?? windows.openWindow()
+    let window = firstPageWindow ?? windows.primaryRegular ?? windows.openWindow()
     if window.presentBrowserDataImport(source: model) == nil { browserDataImport = nil }
   }
 
-  /// The import behind the sheet and the first run's Import step: the sidebar part (Spaces, tabs, Favorites) through
+  /// The import from the browser with Spaces: the sidebar part (Spaces, tabs, Favorites) through
   /// the existing coordinator, the rest (history, bookmarks, cookies, passwords, extensions) through the one
   /// `ProfileImportCoordinator`. `knownSidebar` is a count the caller already has (the first run's), so the sidebar
   /// file is counted once.
-  func makeBrowserDataImport(knownSidebar: SpacesAndTabsCount? = nil) -> BrowserDataImportModel {
+  func makeSidebarBrowserImport(knownSidebar: SpacesAndTabsCount? = nil) -> BrowserDataImportModel {
     let spaces = SpacesAndTabsStep(
       count: { [arcFiles] in
         if let knownSidebar { return knownSidebar }
@@ -622,10 +703,15 @@ final class AppSession {
         }
         return SpacesAndTabsResult(outcome.summary, importedSpaces: outcome.importedSpaces)
       })
-    return BrowserDataImportModel(
+    let model = BrowserDataImportModel(
       coordinator: profileImporter, root: arcFiles.directory.appendingPathComponent("User Data", isDirectory: true),
-      spaces: spaces)
+      spaces: spaces, after: lastSidebarImport)
+    lastSidebarImport = model
+    return model
   }
+
+  /// Alive as long as its run is, also after its sheet closed.
+  private weak var lastSidebarImport: BrowserDataImportModel?
 
   /// One coordinator for the session: a second run is refused while one is going.
   private var profileImporter: any ProfileImporting {
@@ -633,7 +719,8 @@ final class AppSession {
     let made: any ProfileImporting
     if let importing = engine as? any EngineImporting {
       made = ProfileImportCoordinator(engine: importing, importRecord: settingsStore,
-                                      keyProvider: KeychainSafeStorageKeyProvider())
+                                      keyProvider: KeychainSafeStorageKeyProvider(),
+                                      configuration: .init(scratchParent: AppEnvironment.scratchDirectory))
     } else {
       made = UnavailableProfileImporter()
     }
@@ -673,11 +760,12 @@ final class AppSession {
 
   // MARK: - Termination
 
-  /// A sidebar change, an archived entry or an archive threshold is not on disk yet (#1069). An entry counts by
-  /// itself: a Little Arkt page has no row, so no sidebar change waits with it. A page still open there counts too: the
-  /// quit makes its entry (#1128).
+  /// A sidebar change, an archived entry, an archive threshold or a Boost (#645) is not on disk yet (#1069). An entry
+  /// counts by itself: a Little Arkt page has no row, so no sidebar change waits with it. A page still open there
+  /// counts too: the quit makes its entry (#1128).
   var hasUnsavedChanges: Bool {
     autosaver.needsFlush || littleArktQuit.hasUnsavedEntries || archiveSettings.hasUnsavedChanges
+      || boostSaver.hasUnsavedChanges
   }
 
   /// Before a quit is decided (#1069): archives the open Little Arkt pages (#1128; `quitDeclined` takes them back),
@@ -687,10 +775,13 @@ final class AppSession {
   /// no save back (#1138), so it asks nothing.
   func savingFailsBeforeQuit() async -> Bool {
     let thresholds = Task { [archiveSettings] in await archiveSettings.flush(atMost: Self.thresholdFlushTimeout) }
+    let boosts = Task { [boostSaver] in await boostSaver.flush(atMost: Self.thresholdFlushTimeout) }
     await littleArktQuit.saveBeforeQuestion()         // before the sidebar, as in `flush()`
     _ = await autosaver.flush()
     _ = await thresholds.value
+    _ = await boosts.value
     return autosaver.hasFailedSave || archive.hasFailedSave || archiveSettings.hasFailedSave
+      || boostSaver.hasFailedSave
   }
 
   /// The quit did not start: the user chose Cancel, or the engine's own question kept it from starting. The entries
@@ -700,10 +791,13 @@ final class AppSession {
   }
 
   /// True while a sidebar change is unsaved or being written, an archived entry is not yet in the archive store, a
-  /// favicon batch is pending, or the onboarding record (#344, #1136) or an archive threshold (#1069) is not stored.
+  /// favicon batch is pending, or the onboarding record (#344, #1136), an archive threshold (#1069) or a Boost
+  /// (#645) is not stored.
   var needsFlush: Bool {
     autosaver.needsFlush || archive.hasPendingWrites || (faviconWriter?.needsFlush ?? false)
       || onboardingRecords.needsFlush || recoveryPages.needsFlush || archiveSettings.hasUnsavedChanges
+      || (tabHistories?.needsFlush ?? false)
+      || boostSaver.hasUnsavedChanges
   }
 
   /// Runs before the termination flush: stops the auto-archive timer, archives the pages of the open Little Arkt
@@ -735,9 +829,9 @@ final class AppSession {
 
   /// Writes what is pending: the archive outbox first (#213: the on-disk sidebar never gets ahead of the archive
   /// store; a Little Arkt entry that is slow or fails does not hold it back, #1138), then the sidebar, each bounded by
-  /// its own flush timeout (1 s, decision 11); favicons, the onboarding record and the archive thresholds flush
-  /// concurrently, each with its own bound (#344, #1069). Last, and not part of the result, the entries of restored
-  /// items the sidebar now has leave the archive (#1071).
+  /// its own flush timeout (1 s, decision 11); favicons, the onboarding record, the archive thresholds, Boosts and the
+  /// tabs' lists flush concurrently, each with its own bound (#344, #1069, #612). Not part of the result: the favicons,
+  /// the tabs' lists and, last, the entries of restored items the sidebar now has, which leave the archive (#1071).
   func flush() async -> Bool {
     let favicons = Task { [faviconWriter] in
       if let faviconWriter { await faviconWriter.flush() }
@@ -746,38 +840,42 @@ final class AppSession {
       await onboardingRecords.flush(atMost: Self.onboardingFlushTimeout)
     }
     let thresholds = Task { [archiveSettings] in await archiveSettings.flush(atMost: Self.thresholdFlushTimeout) }
+    let tabLists = Task { [tabHistories] in await tabHistories?.flush(atMost: Self.tabListFlushTimeout) }
+    let boosts = Task { [boostSaver] in await boostSaver.flush(atMost: Self.thresholdFlushTimeout) }
     let archived = await archive.flush()
     littleArktQuit.entriesFlushed()                     // #1128: a clean quit's recovery list goes once they landed
     let sidebar = archived || !archive.holdsBackSidebar ? await autosaver.flush() : false
     await Self.wait(for: favicons, atMost: Self.faviconFlushTimeout)
     let onboardingSaved = await onboarding.value
     let thresholdsSaved = await thresholds.value
+    let boostsSaved = await boosts.value
     let recoverySaved = await recoveryPages.flush()
+    _ = await tabLists.value                            // #612: not part of the result
     if sidebar { await archive.flush() }                // #1071: last, as one that fails only stays as a duplicate
-    return sidebar && archived && onboardingSaved && thresholdsSaved && recoverySaved
+    return sidebar && archived && onboardingSaved && thresholdsSaved && boostsSaved && recoverySaved
   }
 
   /// `flush()` for a quit whose main thread never runs again (#298: Chromium's SIGTERM path blocks the main thread
   /// right after the quit-start seam, then exits). The recovery pages first, as they name the entries the quit made
   /// (#1070); then the archive outbox (#213, #1138: as in `flush()`), the sidebar, the archive thresholds (#1069), the
-  /// onboarding record (#1136) and the archive entries of restored items (#1071). Each is bounded by its flush timeout
-  /// while this thread waits, the thresholds and the record by one together; favicons are skipped (the engine fetches
-  /// them again).
+  /// Boosts (#645), the onboarding record (#1136), the tabs' lists (#612) and the archive entries of restored items
+  /// (#1071). Each is bounded by its flush timeout while this thread waits; the thresholds, Boosts, the record and the
+  /// lists are written side by side and share one (`QuitSaves`). Favicons are skipped (the engine fetches them again).
   func flushBlocking() -> Bool {
     let recoverySaved = recoveryPages.flushBlocking()
     let archived = archive.flushBlocking()
     let sidebar = archived || !archive.holdsBackSidebar ? autosaver.flushBlocking() : false
-    // One second for both: they do not depend on each other, and a logout does not wait for long.
-    let deadline = ContinuousClock.now + Self.thresholdFlushTimeout
-    let thresholdsSaved = archiveSettings.flushBlocking(atMost: Self.thresholdFlushTimeout)
-    let onboardingSaved = onboardingRecords.flushBlocking(atMost: max(.zero, deadline - .now))
+    // One second for all four: a logout does not wait for long.
+    let smallSaved = QuitSaves(thresholds: archiveSettings, boosts: boostSaver, onboarding: onboardingRecords,
+                               tabLists: tabHistories).flushBlocking(atMost: Self.thresholdFlushTimeout)
     if sidebar { archive.flushRemovalsBlocking() }      // #1071, last, as in `flush()`
-    return archived && sidebar && recoverySaved && thresholdsSaved && onboardingSaved
+    return archived && sidebar && recoverySaved && smallSaved
   }
 
   static let faviconFlushTimeout: Duration = .seconds(1)
   static let onboardingFlushTimeout: Duration = .seconds(1)
   static let thresholdFlushTimeout: Duration = .seconds(1)
+  static let tabListFlushTimeout: Duration = .seconds(1)
 
   private static func wait(for task: Task<Void, Never>, atMost timeout: Duration) async {
     await withTaskGroup(of: Void.self) { group in
@@ -872,5 +970,6 @@ extension AppSession: AppSettingsObserver {
     windows.applyKeyHolds(settings)                   // #561: Settings > Shortcuts > Hold a key
     syncLittleArktHotKey()                            // #354: the Links switch turns the system-wide hotkey on
     crashCapture.settingsDidChange()                  // #129: the Privacy switch gates what is kept
+    engine.preferences?.setPageColorScheme(settings.websiteColorScheme)   // #628
   }
 }

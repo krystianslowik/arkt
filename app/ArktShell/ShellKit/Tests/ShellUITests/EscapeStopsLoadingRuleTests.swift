@@ -5,10 +5,11 @@ import Testing
 struct EscapeStopsLoadingRuleTests {
   private static func stops(isLoading: Bool = true, peekOpen: Bool = false, findBarOpen: Bool = false,
                             commandBarVisible: Bool = false, dialogShown: Bool = false, tabFullscreen: Bool = false,
-                            sheetAttached: Bool = false) -> Bool {
+                            sheetAttached: Bool = false, windowFullScreen: Bool = false) -> Bool {
     ShellWindowController.escapeStopsLoading(
       isLoading: isLoading, peekOpen: peekOpen, findBarOpen: findBarOpen, commandBarVisible: commandBarVisible,
-      dialogShown: dialogShown, tabFullscreen: tabFullscreen, sheetAttached: sheetAttached)
+      dialogShown: dialogShown, tabFullscreen: tabFullscreen, sheetAttached: sheetAttached,
+      windowFullScreen: windowFullScreen)
   }
 
   @Test func aLoadingPageWithNoOtherOwnerStops() {
@@ -26,5 +27,6 @@ struct EscapeStopsLoadingRuleTests {
     #expect(!Self.stops(dialogShown: true), "a page dialog")
     #expect(!Self.stops(tabFullscreen: true), "HTML fullscreen")
     #expect(!Self.stops(sheetAttached: true), "a sheet")
+    #expect(!Self.stops(windowFullScreen: true), "window full screen")
   }
 }

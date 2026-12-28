@@ -265,9 +265,32 @@ What `ReplaceHost` does not do yet:
    `~ArktModalDialogHost` sends `OnHostDestroying`, which closes the dialogs (read). So today a swap closes a tab dialog
    that is up. Keep the hosts of tabs that stay in the browser, and only tell them that their position changed. Do this
    first, with its test; it decides whether the design holds.
-5. Nothing handles a page in full screen. Leave full screen before the swap.
+5. Nothing handles a page in full screen. **The swap has to end it itself**, on the old browser, before its host changes:
+   `ExclusiveAccessManager::From(browser)->OnTabDeactivated(browser->GetTabStripModel()->GetActiveWebContents())`,
+   skipped without an active tab. Chromium makes this call when the active tab of a browser changes (read, 156 and 160:
+   `Browser::OnTabStripModelChanged`); a swap changes no tab, and hiding the page does not end it (read in the browser
+   process only).
+   - **What it ends:** the page's full screen, and its pointer or keyboard lock. A window the user put in full screen
+     stays there (read, `FullscreenController::ExitFullscreenModeForTab`). A page whose tab is being captured is left
+     alone, as at a tab change. Not `ExitExclusiveAccess()`: without a page in full screen it ends the user's own.
+   - **Tell both browsers afterwards.** `UnbindHost()` removes the full screen observers, and leaving is an animation
+     that ends after the swap, so the old browser would stay "in transition". Once both hosts are bound, call
+     `ArktBrowserWindow::OnFullscreenChanged()` on each browser whose `IsFullscreen()` changed, and always on the old one
+     if its page was in full screen or about to be.
+   - **A page that is just entering.** The call does nothing to the window then, and the real window would go on into
+     full screen. Before the swap, `IsWindowFullscreenForTabOrPending()` is true and `IsFullscreen()` false: leave full
+     screen once the window has entered. When AppKit sets the style bit was not checked.
+   - **Hand over `bounds_before_fullscreen_`** when the user's window stays in full screen, or the new browser's
+     `GetRestoredBounds()` answers the full screen size.
+   - Leaving can destroy the page: hold it by a weak pointer.
+   - The shell cannot do any of this: the swap runs in one turn, and `EngineFullScreen.exitFullScreen(in:)` (#613) leaves
+     in a later one and takes the user's own full screen with it.
+   - **Smoke:** a video in full screen, then a Space of another profile, with the window in full screen before and not;
+     the same during the animation into full screen; go back and start full screen again in the first profile. Where the
+     user's window was in full screen, it stays, and View > Exit Full Screen works in the new Space.
 
-Order of a swap: old browser to its stand-in, new browser to the real host, then the shell mounts the tab view. All of
+Order of a swap: end the page's full screen, old browser to its stand-in, new browser to the real host, tell both about
+full screen, then the shell mounts the tab view. All of
 it happens in one main-thread turn, outside a notification (`CheckNotInNotification`).
 
 **Data that is already there.** Nothing has to be moved. Every Space is in Default today: the Arc import puts all Spaces
@@ -462,6 +485,28 @@ have been necessary. Step 6 would have to be undone, and the design picked again
 **Read:** the shell files named here, `InMemoryEngine`, #1223, `browser_close_manager.cc`. **Assumed:** closing the
 panels at a change of profile is acceptable; keeping them open would need them per slot.
 
+#### Browsing history of each profile
+
+The shell's half is built: `EngineClient.browsingHistory(of:)`, contract rule 42. The engine's half has to follow before
+`offersProfiles` is true. `EngineClient.browsingHistory` (#631) stays the history of Default.
+
+- **Engine.** One history for each open profile. A visit is listed only in the profile of its window; an Incognito or
+  Blank window writes none.
+- **Suggestions.** The command bar searches the history of the profile whose Space is in front.
+- **Library.** It shows one profile at a time, picked left of the search field (section 10, question 10). A page opens in
+  a Space of its profile (question 11).
+- **Delete.** A visit, a day or everything goes in the shown profile only, with the saved back and forward lists of that
+  profile (#612). The other profiles keep theirs.
+
+#### Before `offersProfiles` becomes true
+
+- **Extension shortcuts.** `extensionCommands` and `setExtensionCommandShortcut` name no profile, so Settings lists and
+  changes those of one profile only (`ExtensionShortcutsModel`). They need the profile, and a key has to be checked
+  against every open profile: the same key can belong to an extension in each.
+- **Archive entries of Little Arkt.** `ArchiveCoordinator.archiveLittleArkt` keeps no profile, so a page of Work that is
+  restored from the Archive opens with the sign-ins of the Space it goes to. Reopen Closed Tab does know the profile.
+- **Bookmarks.** The command bar must ask for those of the profile in front (#639).
+
 ### 4.5 Part 2: smoke
 
 Swap 50 times between two browsers in one window with a page dialog, a permission question and an extension popup open;
@@ -490,21 +535,24 @@ issue says "discarded when it closes", which is true for the last window. This i
 **Lifetime.** When the last browser of the off-the-record profile is deleted, `BrowserManagerService` starts its end
 ([browser_manager_service.cc:161]). The destroyer waits for the renderer processes, at most one second
 ([profile_destroyer.cc:37]), and then deletes the profile in any case ([profile_destroyer.cc:445]) (read).
+Developer Tools in their own window count as a browser of the profile. Tools of a service worker would keep the profile,
+and its sign-ins, after the last private window has closed; the engine closes them with it (#996).
 
 - **Trap: a new private window during that second.** `GetPrimaryOTRProfile` returns the existing object as long as the
   parent holds it (`ProfileImpl::GetOffTheRecordProfile`, [profile_impl.cc:1063]). No check for "already ending" was
-  found (read). The new window would get the old cookies and then lose its profile (assumed). Remember the profile in
-  `OnProfileWillBeDestroyed`. If it is still there when a private window is requested, call
-  `ProfileDestroyer::DestroyOTRProfileImmediately` first. That covers only the facade's own call:
-  `chrome.windows.create({incognito: true})` picks the profile inside Chromium. Test that route in the first second as
-  well.
+  found (read). The new window would get the old cookies and then lose its profile (assumed). Do not call
+  `ProfileDestroyer::DestroyOTRProfileImmediately`: it can reach a `CHECK` in `~ProfileDestroyer` exactly when a
+  renderer process is still there (read). Instead the engine asks `profile->ShutdownStarted()` and refuses the window
+  (nil), and the shell tries again for up to two seconds. A window that Chromium opens itself in that time, as with
+  `chrome.windows.create({incognito: true})`, is closed unseen. Test that route in the first second as well.
 - **Trap: page copies.** Copies for Reopen Closed Tab (`ParkDuplicate`) are `WebContents` outside every strip. They
   close with their window (`CloseParkedOf`), before the browser is deleted (built). Keep that order. No copy may outlive
   the last private window.
 - **Trap: watchers.** `PostProfileInit` does not run for off-the-record profiles ([profile_manager_observer.h:21])
   (read). Observe each regular profile and use `ProfileObserver::OnOffTheRecordProfileCreated`
   ([profile_observer.h:20]). Without this, downloads in private windows stay invisible to the facade. `DownloadWatcher`
-  holds a raw download manager, so it must go in `OnProfileWillBeDestroyed`.
+  holds a raw download manager, so it must go in `OnProfileWillBeDestroyed`. It reports each private download as
+  removed there, before Chromium ends the download manager.
 - **Trap: which window asks.** `IsExtensionApiCallInFlight` looks at the browser's own profile (read). An extension in
   "spanning" mode runs in the regular profile, so its `chrome.windows.remove` on a private window would read as a user's
   close (assumed). Ask for `GetOriginalProfile()` as well.
@@ -513,9 +561,10 @@ issue says "discarded when it closes", which is true for the last window. This i
 archive, page pictures and download list; crash reports. Downloaded files stay, as in Chrome. The regular profile's
 closed-tab service is not made for off-the-record profiles ([tab_restore_service_factory.cc:22]) (read).
 
-**Downloads.** Closing the last private window cancels its downloads (read). `ConfirmBrowserCloseWithPendingDownloads`
-answers "go on" without asking (#589) (read). That was a corner case; now it is normal use. Recommendation: ask, with
-the dialog of #928. Also look at the Save panel that came up in the #589 runs although the prompt setting was off.
+**Downloads.** Closing the last private window cancels its downloads (read). The shell asks before it closes
+the last private window of a profile, and so before the engine hears of it (#1268).
+`ConfirmBrowserCloseWithPendingDownloads` keeps answering "go on" (#589); a question there would be the second one for
+the same close. A close by an extension asks nothing. Also look at the Save panel that came up in the #589 runs although the prompt setting was off.
 
 **Shell.** `ensureEngineWindow()` creates the private engine window with `offTheRecord: true`. A Blank window stays on
 the normal profile. Any path that moves a live page between a private and a normal window must reopen by address.
@@ -526,8 +575,7 @@ seconds. Close with three tabs, a running download and a kept copy: no crash. Th
 loopback address; nothing may be found.
 
 **Read:** profile creation and destruction, the browser service, the close and download code on both sides. **Assumed:**
-the trap of the first second can really be hit, and ending the old profile at once is safe from a facade call; test this
-first. The Save panel was not traced.
+the trap of the first second can really be hit; test this first. The Save panel was not traced.
 
 ### 5.2 #558: extensions only when allowed (size S)
 
@@ -568,23 +616,37 @@ Only a visible tab loads ([browser_tabrestore.cc:113]) (read). A background tab 
 shows it (assumed), which also makes a restart cheap.
 
 **Leave the page state out.** `PageState` ([page_state.h:30]) holds form values and scroll positions. Chromium removes
-password data only for entries with post data (read). Saved in our database, it would be a new kind of private data on
-disk, and in backups too. Without it, Chromium builds the state from the address: Back works, pages open at the top, and
+password data only for entries with post data (read). Saved with the list, it would be a new kind of private data on
+disk. Without it, Chromium builds the state from the address: Back works, pages open at the top, and
 an entry that was a form post loads as a plain address (read).
 
 **Traps**
 
 - An index out of range makes `Restore` return without doing anything (read). Check it and the count in the facade.
-- The addresses come from our database, not from Chromium. Apply the same filter as `navigateToURL:` and drop the rest,
+- The addresses come from our own file, not from Chromium. Apply the same filter as `navigateToURL:` and drop the rest,
   correcting the index.
 - With `from_session_restore = false` and an active tab, the function activates the window (read).
 - `GetURL()` and the virtual address can differ, for example on a new tab page (read). Save what the menus show today.
 - Chromium limits a tab's list to 50 entries (`kMaxSessionHistoryEntries`) (read). Limit it on our side as well, around
   the current entry.
 
-**Shell.** Save the list with the tab's session record, off the main thread, with the existing delayed save. A restored
+**Shell.** Save the lists in a small database file of their own, off the main thread and with a delay: not in our
+database, whose backups would keep deleted addresses. Time Machine leaves the file out. A restored
 row that was never shown keeps its saved list; do not overwrite it with an empty one. Never save lists of private or
 Blank windows. Clear history must clear the saved lists too, or the menus show deleted addresses.
+
+**Deletions the shell does not make.** The shell takes a page out of the saved lists when it is deleted in the Library.
+An extension can delete from the history too (`chrome.history`), and Chromium itself drops old visits. Rows that are not
+open would keep such a page. The engine must report deletions (`HistoryServiceObserver::OnHistoryDeletions`), and say
+which are only visits that got too old: those stay in the lists. A deletion of all history names no addresses.
+
+**Entries without a time.** `NavigationEntryRemover` takes deleted pages out of the lists of open tabs, but never the
+page shown (read). For a time range it compares the time of each entry. Our lists store none, and a restored
+entry has none until it loads (read), so it stays in the Back menu after a deletion by time. The engine has to take such
+entries out itself.
+
+**Addresses with a user name and password.** The saved lists hold them without. `visited(among:)` should name a page
+whether or not its address in the history has them.
 
 **Test.** Contract check for both fakes: create with five entries at index 2; back has two, forward has two. Smoke:
 visit four loopback pages, go back one, quit, start; both menus are right; Back loads the page; the server log shows no
@@ -635,9 +697,10 @@ use-after-free (assumed). Keeping the profile alive instead would keep the login
 - Extensions cannot see it, as there is no page. Nothing reaches the disk. The limit of 20 windows stays.
 - What is lost against page copies: scroll position, form text and session storage.
 
-**Privacy.** Today the list lives as long as the app. #557 says that nothing survives closing. Recommendation: drop the
-list when the last private window closes, together with the cookies. That changes what #746 does today, so it is a
-decision for the maintainer.
+**Privacy.** Today the list lives as long as the app. The maintainer chose that in #746 on
+2026-11-07 ("for as long as the app runs"), and it stands until there is a new answer. Recommendation: drop the list when
+the last private window closes, together with the cookies, as #557 says that nothing survives closing. That would change
+what #746 does today, so it is a decision for the maintainer.
 
 **Test.** Swift tests with `InMemoryEngine`; a check that `ClosedPrivateWindow` cannot be encoded.
 
@@ -720,12 +783,14 @@ held. **Assumed:** the same with no window open. The bug itself was inferred in 
 | 1 | Text before a move to another profile: say that Back and Forward are lost too? | Yes, a few words more. |
 | 2 | Private windows of one profile share logins until the last closes? | Yes, as Chrome; else no extensions. |
 | 3 | Which profile does a new private window belong to? | The profile of the Space in front. |
-| 4 | Forget closed private windows when the last private window closes? | Yes (section 8). |
-| 5 | Ask before closing the last private window cancels a download? | Yes, with the dialog of #928. |
+| 4 | Forget closed private windows when the last private window closes? | Open; recommendation: yes (section 8). The answer in #746 (2026-11-07) is no: "for as long as the app runs". |
+| 5 | Ask before closing the last private window cancels a download? | Yes, in the shell (#1268). |
 | 6 | Restore only addresses and titles, without scroll position and form text? | Yes (section 6). |
 | 7 | An extension closes "its" window: only the pages of its profile go? | Yes; the window stays (4.4). |
-| 8 | Does a Blank window stay on the normal profile? | Yes, as today. |
+| 8 | Does a Blank window stay on the normal profile? | Yes: its sign-ins, but no visit is written (#631). |
 | 9 | Import: keep Arc's profiles apart, or all in Default as today? | Offer it once #101 is done (part 3). |
+| 10 | How does the Library choose whose history it shows? | Decided 2026-12-27: one profile at a time, with a picker left of the search field. |
+| 11 | A page opened from the history of another profile than the Space in front has: where? | Open; built as recommended: in the Space of the picked profile that was shown last, and in the Space in front only when that profile has none. Otherwise the page has the wrong sign-ins and is written to the other history. |
 
 **Decided, no answer needed:** several browsers per window (4.2), from the picked design of 2026-12-25. The risk that is
 left: the swap has not been tried. If it fails, the design has to be picked again (end of 4.4). Questions 1, 7

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// What a toast is for (alerts design 4.1): its default glyph and how long it stays.
@@ -34,13 +35,26 @@ public enum ToastKind: Hashable, Sendable {
   }
 }
 
+/// The picture a toast shows instead of a glyph (a capture's, #646). Two are the same when they are one image.
+public struct ToastPicture: Equatable, Sendable {
+  public let image: CGImage
+
+  public init(_ image: CGImage) { self.image = image }
+
+  public static func == (a: ToastPicture, b: ToastPicture) -> Bool { a.image === b.image }
+}
+
 /// A short, non-blocking notice drawn over the bottom of the content card.
 public struct Toast: Equatable, Sendable {
   public var text: String
   public var kind: ToastKind
   /// The leading SF Symbol; nil: none.
   public var glyph: String?
+  /// Drawn in the glyph's place, 28 x 20 pt.
+  public var picture: ToastPicture?
   public var actionTitle: String?
+  /// The action has no fill until the pointer comes (Show, #646).
+  public var hasQuietAction: Bool
   /// The action's key, drawn after its title at half strength ("Reopen" with "\u{2318}Z", #346). The Undo pill has
   /// none (alerts design, decision on the Undo hint).
   public var shortcut: String?
@@ -51,12 +65,15 @@ public struct Toast: Equatable, Sendable {
   public var isPolite: Bool
 
   /// `glyph` nil takes the kind's own glyph.
-  public init(text: String, kind: ToastKind = .notice, glyph: String? = nil, actionTitle: String? = nil,
-              shortcut: String? = nil, announcement: String? = nil, isPolite: Bool = false) {
+  public init(text: String, kind: ToastKind = .notice, glyph: String? = nil, picture: ToastPicture? = nil,
+              actionTitle: String? = nil, hasQuietAction: Bool = false, shortcut: String? = nil,
+              announcement: String? = nil, isPolite: Bool = false) {
     self.text = text
     self.kind = kind
     self.glyph = glyph ?? kind.defaultGlyph
+    self.picture = picture
     self.actionTitle = actionTitle
+    self.hasQuietAction = hasQuietAction
     self.shortcut = shortcut
     self.announcement = announcement
     self.isPolite = isPolite

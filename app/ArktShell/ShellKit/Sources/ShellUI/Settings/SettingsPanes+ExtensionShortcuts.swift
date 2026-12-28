@@ -492,17 +492,24 @@ extension SettingsWindowController {
   }
 }
 
-/// The small tile before an extension's name: its initial on a neutral plate (no icon comes with the commands).
+/// The small tile before an extension's name: its initial on a neutral plate (no icon comes with the commands). A
+/// site's tile (#629) is the quiet one, dark on a light plate, as a site without an icon has in the sidebar.
 @MainActor
 final class ExtensionLetterTile: NSView {
   private let text = CATextLayer()
+  private let isQuiet: Bool
 
-  init(name: String) {
+  convenience init(name: String) {
+    self.init(letter: name.first.map { String($0).uppercased() } ?? "", quiet: false)
+  }
+
+  init(letter: String, quiet: Bool = true) {
+    isQuiet = quiet
     super.init(frame: .zero)
     wantsLayer = true
     layer?.cornerRadius = SettingsMetrics.swatchRadius
     layer?.cornerCurve = .continuous
-    text.string = name.first.map { String($0).uppercased() } ?? ""
+    text.string = letter
     text.alignmentMode = .center
     text.font = ShellType.sectionHeader.font
     text.fontSize = ShellType.sectionHeader.size
@@ -527,7 +534,9 @@ final class ExtensionLetterTile: NSView {
 
   private func restyle() {
     let flavor = archiveFlavor
-    layer?.backgroundColor = ShellTokens.primaryText.resolve(flavor).cgColor
-    text.foregroundColor = ShellTokens.commandBarSurfaceOpaque.resolve(flavor).cgColor
+    let plate = isQuiet ? ShellTokens.controlFill1 : ShellTokens.primaryText
+    let ink = isQuiet ? ShellTokens.primaryText : ShellTokens.commandBarSurfaceOpaque
+    layer?.backgroundColor = plate.resolve(flavor).cgColor
+    text.foregroundColor = ink.resolve(flavor).cgColor
   }
 }

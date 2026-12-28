@@ -90,6 +90,8 @@ public enum BrowserDataRowStatus: Equatable, Sendable {
 public enum BrowserDataImportPhase: Equatable, Sendable {
   /// The sheet is open and the snapshot and count are running.
   case counting
+  /// The source hands its data over in a file, and the user has not chosen one yet (#654).
+  case file
   case consent
   case progress
   case result
@@ -123,6 +125,15 @@ public struct BrowserDataImportState: Equatable, Sendable {
   /// Cancel was pressed while importing; the run stops after the batch it is writing.
   public var isStopping = false
   public var result = BrowserDataImportResult()
+  /// The From list, and the entry chosen in it; empty when there is no choice (#654).
+  public var sources: [BrowserDataSource] = []
+  public var sourceID: BrowserDataSource.ID?
+  /// The kinds this source has, in row order; nil: every kind, in its two groups.
+  public var kinds: [BrowserDataKind]?
+  /// The source is being read: its counts are not there yet, and Import need not wait for them.
+  public var isReading = false
+  public var notes: [BrowserDataKind: BrowserDataRowNote] = [:]
+  public var file: BrowserDataFileStep?
   /// How numbers are written; tests pin it.
   public var locale = Locale.current
 

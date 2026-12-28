@@ -3,7 +3,8 @@ import XCTest
 /// The first run end to end (onboarding spec, #310), like U7: both branches through the accessibility identifiers to
 /// the browser, Make it yours after an import ("Imported" selected, Skip restores it), the Skip setup alert (cancel,
 /// confirm, confirm during an import), Escape in the Name field, the arrow rules, and no "Arc" in anything the
-/// flow shows. The default browser is never touched (`Sandbox` sets `ARKT_DEFAULT_BROWSER=notDefault`).
+/// flow shows, except as the browser chosen in the import's From list. The default browser is never
+/// touched (`Sandbox` sets `ARKT_DEFAULT_BROWSER=notDefault`).
 final class OnboardingTests: ArktUITestCase {
   private typealias ID = AXID.Onboarding
 
@@ -41,6 +42,11 @@ final class OnboardingTests: ArktUITestCase {
     Shell.element(app, ID.step(identifier))
   }
 
+  /// The "Skip setup?" question: our own dialog, which has the dialog role and not that of a system sheet.
+  private func skipQuestion(_ app: XCUIApplication) -> XCUIElement {
+    app.dialogs["Skip setup?"]
+  }
+
   private func swatch(_ app: XCUIApplication, _ title: String) -> XCUIElement {
     app.radioButtons.matching(NSPredicate(format: "identifier == %@ AND label == %@", ID.swatch, title)).firstMatch
   }
@@ -57,9 +63,17 @@ final class OnboardingTests: ArktUITestCase {
     return strings.filter { !$0.isEmpty }
   }
 
+  /// The import's From list may show the name of the browser chosen in it, and nothing else may.
   private func assertNoArc(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) throws {
     let word = try Regex("\\bArc\\b")
-    for string in visibleStrings(app) {
+    var strings = visibleStrings(app)
+    let list = app.popUpButtons[AXID.BrowserDataImport.source]
+    if list.exists {
+      for own in [list.label, list.title, list.value as? String ?? ""] where own == "Arc" {
+        if let index = strings.firstIndex(of: own) { strings.remove(at: index) }
+      }
+    }
+    for string in strings {
       XCTAssertNil(string.firstMatch(of: word), "\"\(string)\" names Arc", file: file, line: line)
     }
   }
@@ -121,7 +135,11 @@ final class OnboardingTests: ArktUITestCase {
     XCTAssertTrue(Waits.until("\(ArcFixture.expected.spaces) Space dots") { dots.count == ArcFixture.expected.spaces },
                   "the import's Spaces, no fresh one")
     XCTAssertTrue(Shell.waitForCommandBar(app, open: true))
-    XCTAssertTrue(Shell.todayRow(app, label: "New Tab").exists || waitFor(Shell.todayRow(app, label: "New Tab")))
+    XCTAssertTrue(waitFor(Shell.element(app, AXID.FirstPage.root)), "the steps that were skipped (#1050)")
+    XCTAssertTrue(Shell.element(app, AXID.FirstPage.defaultButton).exists)
+    XCTAssertFalse(Shell.element(app, AXID.FirstPage.importRow).exists, "the import finished")
+    Waits.stays("no tab added") { !Shell.todayRow(app, label: "New Tab").exists }
+    XCTAssertFalse(Shell.todayRow(app, label: "New Tab").exists, "no tab is added")
     XCTAssertTrue(try checksums.unchanged(in: sandbox.arcDirectory), "the Arc copy is only read")
   }
 
@@ -157,20 +175,21 @@ final class OnboardingTests: ArktUITestCase {
 
     // Skip setup asks first; Cancel returns to the same step.
     press(app, ID.skipSetup)
-    let sheet = app.sheets.firstMatch
-    XCTAssertTrue(waitFor(sheet))
-    XCTAssertTrue(sheet.staticTexts["Skip setup?"].exists)
-    sheet.buttons["Cancel"].click()
-    XCTAssertTrue(waitUntilGone(sheet))
+    let question = skipQuestion(app)
+    XCTAssertTrue(waitFor(question))
+    XCTAssertTrue(question.staticTexts["Skip setup?"].exists)
+    question.buttons["Cancel"].click()
+    XCTAssertTrue(waitUntilGone(question))
     XCTAssertTrue(step(app, "default").exists)
     try assertNoArc(app)
 
     press(app, ID.skipSetup)
-    XCTAssertTrue(waitFor(sheet))
-    sheet.buttons["Skip setup"].click()
+    XCTAssertTrue(waitFor(question))
+    question.buttons["Skip setup"].click()
     XCTAssertTrue(waitUntilGone(Shell.element(app, ID.root)))
     let dots = Shell.spaceDots(app)
     XCTAssertTrue(Waits.until("one Space dot") { dots.count == 1 })
+    Waits.stays("one Space") { dots.count == 1 }
     XCTAssertEqual(dots.firstMatch.label, "Space 1", "the Space Make it yours created, no second one")
   }
 
@@ -186,12 +205,13 @@ final class OnboardingTests: ArktUITestCase {
     XCTAssertTrue(waitForEnabled(primary, title: "Import"))
     primary.click()
     press(app, ID.skipSetup)
-    let sheet = app.sheets.firstMatch
-    XCTAssertTrue(waitFor(sheet))
-    sheet.buttons["Skip setup"].click()
+    let question = skipQuestion(app)
+    XCTAssertTrue(waitFor(question))
+    question.buttons["Skip setup"].click()
     XCTAssertTrue(waitUntilGone(Shell.element(app, ID.root)))
     let dots = Shell.spaceDots(app)
     XCTAssertTrue(Waits.until("\(ArcFixture.expected.spaces) Space dots") { dots.count == ArcFixture.expected.spaces })
+    Waits.stays("no Space added") { dots.count == ArcFixture.expected.spaces }
   }
 
   // MARK: - Help > Welcome to Arkt
@@ -200,14 +220,15 @@ final class OnboardingTests: ArktUITestCase {
     let sandbox = try onboardingSandbox()
     var app = try launch(sandbox)
     press(app, ID.skipSetup)
-    let sheet = app.sheets.firstMatch
-    XCTAssertTrue(waitFor(sheet))
-    sheet.buttons["Skip setup"].click()
+    let question = skipQuestion(app)
+    XCTAssertTrue(waitFor(question))
+    question.buttons["Skip setup"].click()
     XCTAssertTrue(waitUntilGone(Shell.element(app, ID.root)))
     quit(app)
 
     app = try launch(sandbox)
     XCTAssertTrue(Waits.until("one Space dot") { Shell.spaceDots(app).count == 1 })
+    Waits.stays("no first run") { !Shell.element(app, ID.root).exists }
     XCTAssertFalse(Shell.element(app, ID.root).exists, "a finished first run does not show again")
     app.menuBars.menuBarItems["Help"].click()
     app.menuBars.menuItems["Welcome to Arkt"].click()

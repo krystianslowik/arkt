@@ -155,6 +155,22 @@ struct InMemoryEngineInstalledExtensionTests {
     #expect(recorder.windowEvents.count == 4)
   }
 
+  /// Removed while it is off and installed again: nothing of the first one comes back.
+  @Test func removingATurnedOffExtensionForgetsItsActionsAndCommands() {
+    let engine = InMemoryEngine()
+    let window = engine.createWindow(host: StubWindowHost())
+    engine.setExtensionActions([ExtensionAction(id: "a", name: "A")], in: window)
+    engine.setExtensionCommands([ExtensionCommand(id: ExtensionCommandID(extensionID: "a", name: "clip"),
+                                                  extensionName: "A", description: "Clip", shortcut: nil)])
+    engine.setInstalledExtensions([info("a", "A")])
+    #expect(engine.setExtensionEnabled("a", enabled: false) == .applied)
+    engine.uninstallExtension("a", reportAbuse: false)
+    engine.setInstalledExtensions([info("a", "A", enabled: false)])
+    #expect(engine.setExtensionEnabled("a", enabled: true) == .applied)
+    #expect(engine.extensionActions(in: window).isEmpty)
+    #expect(engine.extensionCommands.isEmpty)
+  }
+
   // MARK: - Developer mode and Load unpacked
 
   @Test func developerModeOffLocksTheUnpackedExtensionsItTurnedOff() {

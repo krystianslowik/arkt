@@ -32,7 +32,7 @@ final class ExtensionsPanelTests: XCTestCase {
     // fading panels outlived the class (#868). Wait for the fades to end; the panel leaves its window when they do.
     let parent = harness.controller.window
     waitUntil("the panel faded out") { !(parent?.childWindows ?? []).contains { $0 is DialogWindow } }
-    parent?.orderOut(nil)
+    harness.controller.close()
     harness = nil
   }
 
@@ -759,20 +759,31 @@ final class ExtensionsPanelTests: XCTestCase {
   @MainActor
   private final class OpenMenu: NSObject {
     private(set) var hasRun = false
-    private(set) var gaveUp = false
+    /// What the app looked like when nothing had closed the menu in time; nil when it closed.
+    private(set) var stuck: String?
+    private var timer: Timer?
     private let step: () -> Void
     private var menu: NSMenu?
 
     init(_ step: @escaping () -> Void) { self.step = step }
 
+    /// Handles what earlier tests left in the event queue: they turn the run loop, which reads no events, so the menu
+    /// would be the first to read them. An old deactivation closes it, and an old key press moves its highlight.
+    private func handleOldEvents() {
+      while let event = NSApp.nextEvent(matching: .any, until: Date(timeIntervalSinceNow: 0.05), inMode: .default,
+                                        dequeue: true) {
+        if event.type == .appKitDefined { NSApp.sendEvent(event) }
+      }
+    }
+
     func run(_ show: () -> Void) {
+      handleOldEvents()
       let center = NotificationCenter.default
       center.addObserver(self, selector: #selector(opened), name: NSMenu.didBeginTrackingNotification, object: nil)
-      // Only for a menu that nothing closes: it would block the test for good.
-      let timer = Timer(timeInterval: 5, target: self, selector: #selector(giveUp), userInfo: nil, repeats: false)
-      RunLoop.main.add(timer, forMode: .common)
+      giveUp(after: 30)                                     // a menu whose step never runs
       show()
-      timer.invalidate()
+      timer?.invalidate()
+      timer = nil
       center.removeObserver(self)
       menu = nil
       NSApp.discardEvents(matching: .keyDown, before: nil)
@@ -786,10 +797,25 @@ final class ExtensionsPanelTests: XCTestCase {
     @objc private func runStep() {
       hasRun = true
       step()
+      giveUp(after: 5)                                      // from here on: a menu may be slow to open
     }
 
-    @objc private func giveUp() {
-      gaveUp = true
+    /// Only for a menu that nothing closes: it would block the test for good.
+    private func giveUp(after seconds: TimeInterval) {
+      timer?.invalidate()
+      let timer = Timer(timeInterval: seconds, target: self, selector: #selector(closeMenu), userInfo: nil,
+                        repeats: false)
+      RunLoop.main.add(timer, forMode: .common)
+      self.timer = timer
+    }
+
+    @objc private func closeMenu() {
+      let keyWaits = NSApp.nextEvent(matching: .keyDown, until: .distantPast, inMode: .eventTracking,
+                                     dequeue: false) != nil
+      let keyWindow = NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "none"
+      stuck = "highlighted item: \(menu?.highlightedItem?.title ?? "none"), key press still queued: \(keyWaits), "
+        + "app active: \(NSApp.isActive), key window: \(keyWindow), "
+        + "app in front: \(NSWorkspace.shared.frontmostApplication?.localizedName ?? "none")"
       menu?.cancelTrackingWithoutAnimation()
     }
   }
@@ -801,7 +827,7 @@ final class ExtensionsPanelTests: XCTestCase {
     let open = OpenMenu(step)
     autoreleasepool { open.run { row.showMenu() } }
     XCTAssertTrue(open.hasRun, "the menu was open")
-    XCTAssertFalse(open.gaveUp, "the menu closed")
+    if let stuck = open.stuck { XCTFail("the menu did not close by itself; \(stuck)") }
     waitUntil("the menu's windows to go") {
       autoreleasepool { WindowLeakGuard.leftOpen(before: before, after: NSApp.windows).isEmpty }
     }
@@ -816,17 +842,21 @@ final class ExtensionsPanelTests: XCTestCase {
 
   func testTheOpenMenuOfAnotherExtensionStaysAndWorks() throws {
     open([action("a", pinned: true), action("b")])
-    // Backed by system events, as the keyboard's are; posted to this app only.
-    let keys = try [kVK_DownArrow, kVK_Return].map { code in
-      try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: true)
-        .flatMap(NSEvent.init(cgEvent:)))
+    // Backed by system events, as the keyboard's are; posted to this app only. The letter picks Unpin wherever the
+    // highlight is; an arrow key would go on from there, and Return on the item below Unpin opens a submenu. Without
+    // a source an event takes over the modifier keys held on the Mac at that moment.
+    let keys = try [(kVK_ANSI_U, "u"), (kVK_Return, "\r")].map { code, character in
+      let event = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: true))
+      event.flags = []
+      event.keyboardSetUnicodeString(stringLength: 1, unicodeString: Array(character.utf16))
+      return try XCTUnwrap(NSEvent(cgEvent: event))
     }
     try whileTheMenuIsOpen(of: "a") { [engine] in
       engine.uninstallExtension("b", reportAbuse: false)
       for key in keys { NSApp.postEvent(key, atStart: false) }
     }
     XCTAssertEqual(engine.performedExtensionContextCommands.map(\.0), [ExtensionContextCommand.togglePin],
-                   "the first enabled item, Unpin")
+                   "Unpin")
   }
 
   /// A menu item chosen just as the extension goes away.

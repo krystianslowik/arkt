@@ -22,6 +22,11 @@ public final class ShellWindow: NSWindow {
     setAccessibilityIdentifier(AXID.Shell.window)
   }
 
+  public override func removeChildWindow(_ child: NSWindow) {
+    super.removeChildWindow(child)
+    child.tellClicksEnd()                           // ordering a child out ends here too, and AppKit tells nobody else
+  }
+
   /// Where the traffic lights sit (#102): in the docked sidebar's top strip, in the hover-revealed overlay's, or nowhere
   /// while the sidebar is hidden, so no buttons float over the page.
   /// PARITY(NEEDS-RUNTIME-CHECK RT-10): that Arc hides them with the sidebar.
@@ -137,11 +142,46 @@ public final class ShellWindow: NSWindow {
     super.selectPreviousKeyView(sender)
   }
 
+  /// Asked before `view` gets the keyboard; true when another view took it instead (#996).
+  var takesKeyboardInstead: (@MainActor (_ view: NSView) -> Bool)?
+  /// Told after `view` got the keyboard.
+  var keyboardDidMove: (@MainActor (_ view: NSView) -> Void)?
+
+  public override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+    let view = responder as? NSView
+    if let view, takesKeyboardInstead?(view) == true { return true }
+    guard super.makeFirstResponder(responder) else { return false }
+    if let view { keyboardDidMove?(view) }
+    return true
+  }
+
+  /// True while one Esc must not leave full screen (#613): AppKit leaves on the first one that no view took.
+  public var keepsFullScreenOnEscape: (@MainActor () -> Bool)?
+
+  public override func cancelOperation(_ sender: Any?) {
+    if keepsFullScreenOnEscape?() == true { return }
+    super.cancelOperation(sender)
+  }
+
+  public override func keyDown(with event: NSEvent) {
+    if event.keyCode == 53, keepsFullScreenOnEscape?() == true { return }
+    super.keyDown(with: event)
+  }
+
+  /// Test seam: real full screen takes over the display.
+  var toggleFullScreenByKey: @MainActor (NSWindow) -> Void = { $0.toggleFullScreen(nil) }
+
+  private func takesFullScreenKey(_ event: NSEvent) -> Bool {
+    guard FullScreenKey.matches(event) else { return false }
+    if !event.isARepeat { toggleFullScreenByKey(self) }
+    return true
+  }
+
   /// Mouse buttons 3 and 4 switch to the previous / next Space anywhere in the window (GS-002, BH-035, #98).
   public override func sendEvent(_ event: NSEvent) {
     switch event.type {
     case .keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown:
-      if eventInterceptor?(event) == true { return }
+      if eventInterceptor?(event) == true || takesFullScreenKey(event) { return }
     default:
       break
     }
@@ -167,7 +207,12 @@ public final class ShellWindow: NSWindow {
   /// the usual way. This is where Chromium reserves its own keys on macOS (the window's command dispatcher runs before
   /// the first responder), and it covers the FakeEngine build too.
   public override func performKeyEquivalent(with event: NSEvent) -> Bool {
-    if keyEquivalentHandler?(event) == true { return true }
+    // Docked Developer Tools with the keyboard get their keys before any command of Arkt's (#996), except the few no
+    // page may ever hold. A key they leave goes to the menu.
+    if DockedToolsView.contains(firstResponder), !ShortcutCatalog.isAlwaysArktFirst(event, in: NSApp.mainMenu) {
+      return super.performKeyEquivalent(with: event) || keyEquivalentHandler?(event) == true
+    }
+    if keyEquivalentHandler?(event) == true || takesFullScreenKey(event) { return true }
     if (reservedKeys.matches(event) || ShortcutCatalog.reserves(event, in: NSApp.mainMenu)),
        NSApp.mainMenu?.performKeyEquivalent(with: event) == true { return true }
     return super.performKeyEquivalent(with: event)
@@ -194,7 +239,7 @@ public final class ShellWindow: NSWindow {
   public override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
     switch item.action {
     case #selector(commandDispatch(_:)), #selector(commandDispatchUsingKeyModifiers(_:)):
-      guard let host = commandHost else { return false }
+      guard attachedSheet == nil, let host = commandHost else { return false }    // as `validateMenuItem`
       return host.validate(EngineCommand(rawValue: item.tag))
     default:
       return super.validateUserInterfaceItem(item)

@@ -49,6 +49,29 @@ final class FakeEngineContractTests: XCTestCase {
   func testHistoryAvailabilityIsReported() async throws { try await EngineContract.historyAvailabilityIsReported(harness) }
   func testHistoryEntriesAndOffsetNavigation() async throws { try await EngineContract.historyEntriesAndOffsetNavigation(harness) }
   func testDuplicateTabCopiesURLTitleAndHistory() async throws { try await EngineContract.duplicateTabCopiesURLTitleAndHistory(harness) }
+  func testATabOpensWithItsSavedList() async throws { try await EngineContract.aTabOpensWithItsSavedList(harness) }
+  func testAListWithoutACurrentEntryOpensNoTab() async throws {
+    try await EngineContract.aListWithoutACurrentEntryOpensNoTab(harness)
+  }
+
+  /// A page the page itself opens, as a link does, joins a restored list (#612).
+  func testAPageOpenedFromARestoredPageJoinsTheList() async throws {
+    let engine = FakeEngine()
+    let pages = try ["RestoredA", "RestoredB", "RestoredC"].map {
+      HistoryEntry(url: try harness.pageURL($0), title: $0)
+    }
+    let window = engine.createWindow(host: harness.makeWindowHost())
+    let id = try XCTUnwrap(engine.createTab(history: TabHistoryList(entries: pages, current: 1), in: window))
+    try await harness.settle(engine, id)
+    let next = try harness.pageURL("Linked")
+    await engine.runScript("location.href = '\(next.absoluteString)'; true", in: id)
+    try await EngineContract.waitUntil(timeout: .seconds(10)) { engine.history(of: id)?.back.count == 2 }
+    try await harness.settle(engine, id)
+    let list = try XCTUnwrap(engine.historyList(of: id))
+    XCTAssertEqual(list.entries.map(\.url), [pages[0].url, pages[1].url, next])
+    XCTAssertEqual(list.current, 2)
+  }
+
   // Rules 11, 12 and 15 apply; 13, 14 and 16 need engine drivers FakeEngine does not have and are skipped.
   func testWindowIsListedAndAnnounced() async throws { try await EngineContract.windowIsListedAndAnnounced(harness) }
   func testCloseWindowClosesItsTabsThenReportsWindowClosed() async throws {
@@ -87,6 +110,12 @@ final class FakeEngineContractTests: XCTestCase {
   }
   // Rule 18 (#370): WKWebView's takeSnapshot of a page shown in a window.
   func testPageImageFitsTheCaps() async throws { try await EngineContract.pageImageFitsTheCaps(harness) }
+  func testFullPageCaptureHoldsTheWholePage() async throws {
+    try await EngineContract.fullPageCaptureHoldsTheWholePage(harness)
+  }
+  func testStoppedFullPageCaptureGivesNothing() async throws {
+    try await EngineContract.stoppedFullPageCaptureGivesNothing(harness)
+  }
   func testPageImageOfAClosedTabIsNil() async throws { try await EngineContract.pageImageOfAClosedTabIsNil(harness) }
   // Rule 19 (#400): WKWebView dialogs go through its own UI delegate; the FakeEngine raises none.
   func testDialogIsReportedAnsweredAndEndedOnce() async throws {
@@ -136,6 +165,14 @@ final class FakeEngineContractTests: XCTestCase {
   }
   // Rule 34 (#568)
   func testSelectionIsReported() async throws { try await EngineContract.selectionIsReported(harness) }
+  // Rule 43 (#629)
+  func testSiteChangesWithoutATab() async throws { try await EngineContract.siteChangesWithoutATab(harness) }
+  func testSiteResetWithoutATabLeavesTheList() async throws {
+    try await EngineContract.siteResetWithoutATabLeavesTheList(harness)
+  }
+  func testAutoPictureInPictureWithoutATab() async throws {
+    try await EngineContract.autoPictureInPictureWithoutATab(harness)
+  }
 
   /// FakeEngine only: a tab that is not in a window has nothing to snapshot.
   func testPageImageOfAnUnshownTabIsNil() async throws {

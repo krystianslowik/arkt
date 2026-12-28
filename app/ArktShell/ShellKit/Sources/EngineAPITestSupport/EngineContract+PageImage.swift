@@ -50,7 +50,7 @@ extension EngineContract {
     try require(await engine.pageImage(of: id, .thumbnail) == nil, "a closed tab must give nil")
   }
 
-  private static func decode(_ data: Data) -> CGImage? {
+  static func decode(_ data: Data) -> CGImage? {
     guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
     return CGImageSourceCreateImageAtIndex(source, 0, nil)
   }

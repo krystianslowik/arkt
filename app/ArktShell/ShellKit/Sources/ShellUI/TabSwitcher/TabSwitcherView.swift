@@ -1,8 +1,9 @@
 import AppKit
+import EngineAPI
 import Motion
 
-/// What one switcher row shows: favicon, title, then a split marker and the Space chip (design "Look"). The
-/// recording indicator of the design waits for the engine to report camera and microphone use.
+/// What one switcher row shows: favicon, title, then a split marker, the sign of a page that uses the
+/// camera, the microphone or a shared screen (#117) and the Space chip (design "Look").
 public struct TabSwitcherRow {
   public var node: NodeID
   public var title: String
@@ -10,11 +11,13 @@ public struct TabSwitcherRow {
   public var spaceTitle: String?
   public var spaceColor: RGBA?
   public var isSplitPane: Bool
+  public var mediaUse: TabMediaUse
 
   public init(node: NodeID, title: String, favicon: NSImage, spaceTitle: String?, spaceColor: RGBA?,
-              isSplitPane: Bool) {
+              isSplitPane: Bool, mediaUse: TabMediaUse = []) {
     self.node = node; self.title = title; self.favicon = favicon
     self.spaceTitle = spaceTitle; self.spaceColor = spaceColor; self.isSplitPane = isSplitPane
+    self.mediaUse = mediaUse
   }
 }
 
@@ -368,6 +371,7 @@ public final class TabSwitcherRowView: NSView {
   public let titleField = NSTextField(labelWithString: "")
   public let spaceField = NSTextField(labelWithString: "")
   public let splitView = NSImageView()
+  let mediaSign = MediaUseSign()
   private let dot = CALayer()
   /// 1-based position and row count, for the accessibility label.
   var position = (1, 1) {
@@ -394,6 +398,7 @@ public final class TabSwitcherRowView: NSView {
       view.hideFromAccessibility()
       addSubview(view)
     }
+    addSubview(mediaSign)
     dot.cornerRadius = Self.dotSize / 2
     layer?.addSublayer(dot)
     setAccessibilityElement(true)
@@ -411,6 +416,8 @@ public final class TabSwitcherRowView: NSView {
     spaceTitle = row.spaceTitle
     isSplitPane = row.isSplitPane
     faviconView.image = row.favicon
+    mediaSign.flavor = flavor
+    mediaSign.use = row.mediaUse
     titleField.stringValue = row.title
     titleField.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
     spaceField.stringValue = row.spaceTitle ?? ""
@@ -431,13 +438,14 @@ public final class TabSwitcherRowView: NSView {
     needsLayout = true
   }
 
-  /// "title, Space, k of n", with ", split" for a pane (design "VoiceOver").
+  /// "title, Space, k of n", with ", split" for a pane and ", camera in use" (design "VoiceOver").
   private func updateAccessibilityLabel() {
     var parts = [title]
     if let spaceTitle { parts.append(spaceTitle) }
     parts.append("\(position.0) of \(position.1)")
     var label = parts.joined(separator: ", ")
     if isSplitPane { label += ", split" }
+    if let use = mediaSign.use.spoken { label += ", \(use)" }
     setAccessibilityLabel(label)
   }
 
@@ -458,6 +466,10 @@ public final class TabSwitcherRowView: NSView {
                          height: Self.dotSize)
       CATransaction.commit()
       trailing -= Self.dotSize
+    }
+    if !mediaSign.use.isEmpty {
+      if !spaceField.isHidden { trailing -= Self.markerGap }
+      trailing = mediaSign.place(maxX: trailing, midY: midY)
     }
     if !splitView.isHidden {
       trailing -= Self.markerGap

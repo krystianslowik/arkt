@@ -67,14 +67,34 @@ extension InMemoryEngine: EngineSiteSettings {
     return url.port.map { "\(scheme)://\(host):\($0)" } ?? "\(scheme)://\(host)"
   }
 
+  /// Without the port, as Chromium's `url.host()`: two ports of one host have the same.
   private static func host(ofOrigin origin: String) -> String {
-    origin.range(of: "://").map { String(origin[$0.upperBound...]) } ?? origin
+    let address = origin.range(of: "://").map { String(origin[$0.upperBound...]) } ?? origin
+    return address.replacingOccurrences(of: #":\d+$"#, with: "", options: .regularExpression)
   }
 
   private func permission(_ kind: SitePermissionKind, origin: String) -> SitePermission {
-    let exception = siteExceptions[origin]?[kind]
-    return SitePermission(kind: kind, title: Self.title(kind), setting: exception ?? Self.defaultSetting(kind),
-                          isDefault: exception == nil, options: Self.options(kind))
+    let managed = managedPermissions[origin]?[kind]
+    let set = managed ?? siteExceptions[origin]?[kind]
+    let isPaused = isPaused(kind, origin: origin)
+    return SitePermission(kind: kind, title: Self.title(kind),
+                          setting: isPaused ? .block : set ?? Self.defaultSetting(kind),
+                          isDefault: set == nil, options: Self.options(kind), isManaged: managed != nil,
+                          isBlockedAfterUnansweredQuestions: isPaused)
+  }
+
+  /// As in Chromium, a pause counts only while the setting is Ask: an Allow or a Block of the user's wins, and so does
+  /// a managed setting (#781).
+  private func isPaused(_ kind: SitePermissionKind, origin: String) -> Bool {
+    pausedPermissions[origin]?.contains(kind) == true && managedPermissions[origin]?[kind] == nil
+      && (siteExceptions[origin]?[kind] ?? Self.defaultSetting(kind)) == .ask
+  }
+
+  /// The permissions the site has something of its own for.
+  private func ownKinds(_ origin: String) -> [SitePermissionKind] {
+    SitePermissionKind.allCases.filter {
+      siteExceptions[origin]?[$0] != nil || managedPermissions[origin]?[$0] != nil || isPaused($0, origin: origin)
+    }
   }
 
   public func pageInfo(of tab: TabID) -> PageInfo? {
@@ -87,35 +107,109 @@ extension InMemoryEngine: EngineSiteSettings {
     }
     let override = connectionOverrides[tab]
     let connection = override?.connection ?? (scheme == "https" ? .secure : .notSecure)
-    let changed = SitePermissionKind.allCases.filter {
-      !Self.commonPermissions.contains($0) && siteExceptions[origin]?[$0] != nil
-    }
+    let changed = ownKinds(origin).filter { !Self.commonPermissions.contains($0) }
     let siteData: SiteData? = if let entry = siteDataByOrigin[origin] { entry } else { SiteData.none }
     return PageInfo(tab: tab, origin: origin, host: Self.host(ofOrigin: origin), connection: connection,
                     certificate: override?.certificate, siteData: siteData,
-                    permissions: (Self.commonPermissions + changed).map { permission($0, origin: origin) })
+                    permissions: (Self.commonPermissions + changed).map { permission($0, origin: origin) },
+                    autoPictureInPicture: autoPictureInPicture(origin: origin))
+  }
+
+  private func autoPictureInPicture(origin: String) -> SiteSwitch? {
+    defaultAutoPictureInPicture.map {
+      let exception = autoPictureInPictureExceptions[origin]
+      return SiteSwitch(isOn: exception ?? $0, isDefault: exception == nil)
+    }
+  }
+
+  public func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String, from tab: TabID) {
+    setAutoPictureInPicture(isOn, forOrigin: origin)
+  }
+
+  public func setAutoPictureInPicture(_ isOn: Bool, forOrigin origin: String) {
+    guard let current = autoPictureInPicture(origin: origin), current.isOn != isOn else { return }
+    autoPictureInPictureExceptions[origin] = isOn == defaultAutoPictureInPicture ? nil : isOn
+    announce(origin)
   }
 
   public func sitesWithPermissions() -> [SitePermissions] {
-    siteExceptions.filter { !$0.value.isEmpty }.map { origin, exceptions in
+    let origins = otherPermissionOrigins.union(siteExceptions.keys).union(managedPermissions.keys)
+      .union(pausedPermissions.keys.filter { !ownKinds($0).isEmpty })
+      .union(defaultAutoPictureInPicture == nil ? [] : Array(autoPictureInPictureExceptions.keys))
+    return origins.map { origin in
       SitePermissions(origin: origin, host: Self.host(ofOrigin: origin),
-                      permissions: SitePermissionKind.allCases.filter { exceptions[$0] != nil }
-                        .map { permission($0, origin: origin) })
-    }.sorted { $0.host < $1.host }
+                      permissions: ownKinds(origin).map { permission($0, origin: origin) },
+                      autoPictureInPicture: autoPictureInPicture(origin: origin).flatMap { $0.isDefault ? nil : $0 },
+                      hasOtherPermissions: otherPermissionOrigins.contains(origin))
+    }.sorted { ($0.host, $0.origin) < ($1.host, $1.origin) }
   }
 
   public func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String,
                             from tab: TabID) {
-    guard Self.options(kind).contains(setting), permission(kind, origin: origin).setting != setting else { return }
+    if change(kind, to: setting, of: origin) { changed(origin, from: tab) }
+  }
+
+  public var changesSitesWithoutTab: Bool { true }
+
+  public func setPermission(_ kind: SitePermissionKind, to setting: PermissionSetting, forOrigin origin: String) {
+    if change(kind, to: setting, of: origin) { announce(origin) }
+  }
+
+  private func change(_ kind: SitePermissionKind, to setting: PermissionSetting, of origin: String) -> Bool {
+    let current = permission(kind, origin: origin)
+    // During a pause every choice counts, Block too.
+    guard !current.isManaged, Self.options(kind).contains(setting),
+          current.setting != setting || current.isBlockedAfterUnansweredQuestions else { return false }
+    endPause(of: kind, origin: origin)
     siteExceptions[origin, default: [:]][kind] = setting == Self.defaultSetting(kind) ? nil : setting
     if siteExceptions[origin]?.isEmpty == true { siteExceptions[origin] = nil }
-    changed(origin, from: tab)
+    return true
   }
 
   public func resetPermissions(forOrigin origin: String, from tab: TabID) {
-    guard siteExceptions.removeValue(forKey: origin) != nil else { return }
-    changed(origin, from: tab)
+    let hadSwitch = autoPictureInPictureExceptions.removeValue(forKey: origin) != nil
+    if removePermissions(of: origin) {
+      changed(origin, from: tab)
+    } else if hadSwitch {
+      announce(origin)                                  // no permission changed: nothing to reload
+    }
   }
+
+  public func resetPermissions(forOrigin origin: String) {
+    let hadSwitch = autoPictureInPictureExceptions.removeValue(forKey: origin) != nil
+    if removePermissions(of: origin) || hadSwitch { announce(origin) }
+  }
+
+  private func removePermissions(of origin: String) -> Bool {
+    // What a policy or an extension decides stays, and so does what lies under it (#781).
+    let managed = managedPermissions[origin] ?? [:]
+    let set = siteExceptions[origin] ?? [:], paused = pausedPermissions[origin] ?? []
+    let keptSet = set.filter { managed[$0.key] != nil }, keptPaused = paused.filter { managed[$0] != nil }
+    siteExceptions[origin] = keptSet.isEmpty ? nil : keptSet
+    pausedPermissions[origin] = keptPaused.isEmpty ? nil : keptPaused
+    let others = otherPermissionOrigins.remove(origin) != nil
+    return keptSet.count < set.count || keptPaused.count < paused.count || others
+  }
+
+  private func endPause(of kind: SitePermissionKind, origin: String) {
+    pausedPermissions[origin]?.remove(kind)
+    if pausedPermissions[origin]?.isEmpty == true { pausedPermissions[origin] = nil }
+  }
+
+  /// Test hook: the site's question was left unanswered too often, so the engine blocks it for a week. It
+  /// shows only while the setting is Ask.
+  public func pausePermission(_ kind: SitePermissionKind, forOrigin origin: String) {
+    pausedPermissions[origin, default: []].insert(kind)
+    announce(origin)
+  }
+
+  /// Test hook: the week is over. As in Chromium, nothing is announced.
+  public func endPause(ofPermission kind: SitePermissionKind, forOrigin origin: String) {
+    endPause(of: kind, origin: origin)
+  }
+
+  /// Test hook: the site keeps a permission without a `SitePermissionKind`, such as a chosen USB device.
+  public func setOtherPermissions(forOrigin origin: String) { otherPermissionOrigins.insert(origin) }
 
   /// Records the open panel (`openPageInfoPanels`). Site data comes from `setSiteData(_:forOrigin:)` and costs
   /// nothing to read, so it is reported whether a panel is open or not.
@@ -154,6 +248,14 @@ extension InMemoryEngine: EngineSiteSettings {
   public func setConnection(_ tab: TabID, _ connection: PageConnection, certificate: CertificateSummary? = nil) {
     connectionOverrides[tab] = (connection, certificate)
     if snapshots[tab] != nil { hub.emit(.pageInfoChanged(tab)) }
+  }
+
+  /// Test hook: a policy or an extension decides the site's setting for `kind`; nil gives it back to the user.
+  public func setManagedPermission(_ kind: SitePermissionKind, to setting: PermissionSetting?,
+                                   forOrigin origin: String) {
+    managedPermissions[origin, default: [:]][kind] = setting
+    if managedPermissions[origin]?.isEmpty == true { managedPermissions[origin] = nil }
+    announce(origin)
   }
 
   /// Test hook: what the site keeps on this Mac; nil while the engine is still counting.

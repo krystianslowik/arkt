@@ -19,6 +19,10 @@ struct InMemoryEngineContractTests {
   @Test func hostChangeClearsFavicon() async throws { try await EngineContract.hostChangeClearsFavicon(harness) }
   @Test func historyMovesBackAndForward() async throws { try await EngineContract.historyMovesBackAndForward(harness) }
   @Test func historyAvailabilityIsReported() async throws { try await EngineContract.historyAvailabilityIsReported(harness) }
+  @Test func aTabOpensWithItsSavedList() async throws { try await EngineContract.aTabOpensWithItsSavedList(harness) }
+  @Test func aListWithoutACurrentEntryOpensNoTab() async throws {
+    try await EngineContract.aListWithoutACurrentEntryOpensNoTab(harness)
+  }
   @Test func historyEntriesAndOffsetNavigation() async throws { try await EngineContract.historyEntriesAndOffsetNavigation(harness) }
   @Test func duplicateTabCopiesURLTitleAndHistory() async throws { try await EngineContract.duplicateTabCopiesURLTitleAndHistory(harness) }
   // Rules 11-16
@@ -48,6 +52,16 @@ struct InMemoryEngineContractTests {
   // Rule 18
   @Test func pageImageFitsTheCaps() async throws { try await EngineContract.pageImageFitsTheCaps(harness) }
   @Test func pageImageOfAClosedTabIsNil() async throws { try await EngineContract.pageImageOfAClosedTabIsNil(harness) }
+  // Rule 32
+  @Test func cookieBlockingIsReadBackAndResetForgetsTheChoice() async throws {
+    try await EngineContract.cookieBlockingIsReadBackAndResetForgetsTheChoice(harness)
+  }
+  @Test func safeBrowsingIsReadBackAndResetForgetsTheChoice() async throws {
+    try await EngineContract.safeBrowsingIsReadBackAndResetForgetsTheChoice(harness)
+  }
+  @Test func defaultPermissionsAreReadBackAndRefuseAllow() async throws {
+    try await EngineContract.defaultPermissionsAreReadBackAndRefuseAllow(harness)
+  }
   // Rule 19
   @Test func dialogIsReportedAnsweredAndEndedOnce() async throws {
     try await EngineContract.dialogIsReportedAnsweredAndEndedOnce(harness)
@@ -104,13 +118,156 @@ struct InMemoryEngineContractTests {
     try await EngineContract.dangerousDownloadIsHeldUntilDecided(harness)
   }
   @Test func savePreferenceDecidesTheFolder() async throws { try await EngineContract.savePreferenceDecidesTheFolder(harness) }
+  // Rule 35 (#639)
+  @Test func bookmarksAreFoundByWordStarts() async throws {
+    try await EngineContract.bookmarksAreFoundByWordStarts(harness)
+  }
+  @Test func bookmarksNameTheirFoldersAndKeepTheLimit() async throws {
+    try await EngineContract.bookmarksNameTheirFoldersAndKeepTheLimit(harness)
+  }
+  @Test func bookmarksStayInTheirProfile() async throws {
+    try await EngineContract.bookmarksStayInTheirProfile(offering)
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.bookmarksStayInTheirProfile(harness)
+    }
+  }
   // Rule 27 (#721)
   @Test func uninstallRemovesTheExtensionFromEveryWindow() async throws {
     try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(harness)
   }
+  // Rule 29 (#646)
+  @Test func fullPageCaptureHoldsTheWholePage() async throws {
+    try await EngineContract.fullPageCaptureHoldsTheWholePage(harness)
+  }
+  @Test func stoppedFullPageCaptureGivesNothing() async throws {
+    try await EngineContract.stoppedFullPageCaptureGivesNothing(harness)
+  }
+  // Rule 31 (#122)
+  @Test func pagePromptIsReportedAnsweredAndEndedOnce() async throws {
+    try await EngineContract.pagePromptIsReportedAnsweredAndEndedOnce(harness)
+  }
+  @Test func pendingPagePromptEndsBeforeItsTabCloses() async throws {
+    try await EngineContract.pendingPagePromptEndsBeforeItsTabCloses(harness)
+  }
+  @Test func navigationEndsItsPagePrompts() async throws {
+    try await EngineContract.navigationEndsItsPagePrompts(harness)
+  }
+  // Rule 33 (#613, #626)
+  @Test func fullScreenIsReportedAndLeftOnce() async throws {
+    try await EngineContract.fullScreenIsReportedAndLeftOnce(harness)
+  }
+
+  /// An engine without full screen, as every engine is by itself, is not applicable; one that leaves inside the call fails.
+  @Test func fullScreenNeedsAnEngineThatLeavesLater() async throws {
+    func check(_ makeEngine: @escaping @MainActor () -> any EngineClient) async throws {
+      let harness = harness
+      try await EngineContract.fullScreenIsReportedAndLeftOnce(EngineHarness(
+        makeEngine: makeEngine, pageURL: harness.pageURL, settle: harness.settle, retitle: harness.retitle,
+        pagesOnTwoHosts: harness.pagesOnTwoHosts, enterFullScreen: harness.enterFullScreen))
+    }
+    await #expect(throws: ContractNotApplicable.self) { try await check { InMemoryEngine() } }
+    await #expect(throws: ContractViolation.self) {
+      try await check {
+        let engine = InMemoryEngine()
+        let seam = InMemoryFullScreen(of: engine)
+        seam.leavesInsideTheCall = true
+        engine.fullScreen = seam
+        return engine
+      }
+    }
+  }
+  // Rule 38 (#627)
+  @Test func notificationNamesItsSiteAndLeavesOnce() async throws {
+    try await EngineContract.notificationNamesItsSiteAndLeavesOnce(harness)
+  }
+  @Test func notificationClickIsTheShellsFirst() async throws {
+    try await EngineContract.notificationClickIsTheShellsFirst(harness)
+  }
+  @Test func notificationKeepsItsPrivateMark() async throws {
+    try await EngineContract.notificationKeepsItsPrivateMark(harness)
+  }
+  /// The app runs all checks in one profile, and notifications outlive the engine object that showed them.
+  @Test(arguments: [ContractCheck.notificationNamesItsSiteAndLeavesOnce, .notificationClickIsTheShellsFirst,
+                    .notificationKeepsItsPrivateMark])
+  func notificationsOfAnEarlierCheckDoNotCount(_ check: ContractCheck) async throws {
+    let used = EngineHarness.inMemory { engine in
+      let notifications = engine.webNotifications as? InMemoryWebNotifications
+      for isPrivate in [false, true] {
+        notifications?.show(url: URL(string: "arkt-test://alpha.test/Before")!, isPrivate: isPrivate)
+      }
+    }
+    try await check.run(used)
+  }
+  // Rule 41 (#101, #611)
+  @Test func profileIsDeletedOnceItsWindowsAreClosed() async throws {
+    try await EngineContract.profileIsDeletedOnceItsWindowsAreClosed(offering)
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.profileIsDeletedOnceItsWindowsAreClosed(harness)
+    }
+  }
+  @Test func downloadNamesTheProfileOfItsPage() async throws {
+    try await EngineContract.downloadNamesTheProfileOfItsPage(offering)
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.downloadNamesTheProfileOfItsPage(harness)
+    }
+  }
+
+  // Rule 42 (#101, #631)
+  @Test func historyOfAProfileIsThereWhileItIsOpen() async throws {
+    try await EngineContract.historyOfAProfileIsThereWhileItIsOpen(offering)
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.historyOfAProfileIsThereWhileItIsOpen(harness)
+    }
+  }
+  @Test func visitIsListedOnlyInItsProfile() async throws {
+    try await EngineContract.visitIsListedOnlyInItsProfile(offering)
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.visitIsListedOnlyInItsProfile(harness)
+    }
+  }
+
+  /// The same harness for an engine that offers profiles, and a history of each.
+  private var offering: EngineHarness {
+    EngineHarness(makeEngine: {
+      let engine = InMemoryEngine()
+      engine.offersProfiles = true
+      engine.offersBrowsingHistory = true
+      return engine
+    }, pageURL: harness.pageURL, settle: harness.settle, retitle: harness.retitle,
+                  pagesOnTwoHosts: harness.pagesOnTwoHosts, downloads: .inMemory())
+  }
 
   // Rule 34 (#568)
   @Test func selectionIsReported() async throws { try await EngineContract.selectionIsReported(harness) }
+
+  // Rule 39 (#996)
+  @Test func dockedToolsFollowTheirTab() async throws { try await EngineContract.dockedToolsFollowTheirTab(harness) }
+  @Test func dockedToolsMoveAndCloseWithTheirTab() async throws {
+    try await EngineContract.dockedToolsMoveAndCloseWithTheirTab(harness)
+  }
+
+  // Rule 44 (#630)
+  @Test func clearTakesOneKindOfOneSite() async throws {
+    try await EngineContract.clearTakesOneKindOfOneSite(harness)
+  }
+  @Test func clearKeepsPrivateAndNormalDataApart() async throws {
+    try await EngineContract.clearKeepsPrivateAndNormalDataApart(harness)
+  }
+  @Test func clearKeepsProfilesApart() async throws {
+    try await EngineContract.clearKeepsProfilesApart(harness)
+  }
+  @Test func clearDoesNotReloadATabThatMovedOn() async throws {
+    try await EngineContract.clearDoesNotReloadATabThatMovedOn(harness)
+  }
+  @Test func clearRefusesAPageThatIsNoWebsite() async throws {
+    try await EngineContract.clearRefusesAPageThatIsNoWebsite(harness)
+  }
+  @Test func networkInspectorOpensTheTabsTools() async throws {
+    try await EngineContract.networkInspectorOpensTheTabsTools(harness)
+  }
+  @Test func networkInspectorFollowsRefusedDocking() async throws {
+    try await EngineContract.networkInspectorFollowsRefusedDocking(harness)
+  }
 
   /// A harness without engine drivers reports rules 13, 14, 16 and 17's audible check as not applicable, never as passed.
   @Test func missingDriversAreNotApplicable() async throws {
@@ -120,6 +277,10 @@ struct InMemoryEngineContractTests {
     await #expect(throws: ContractNotApplicable.self) {
       try await EngineContract.uninstallRemovesTheExtensionFromEveryWindow(bare)
     }
+    await #expect(throws: ContractNotApplicable.self) { try await EngineContract.fullScreenIsReportedAndLeftOnce(bare) }
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.notificationClickIsTheShellsFirst(bare)
+    }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.engineCloseIsTerminal(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.selectionIsReported(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.heldCloseKeepsTheTabUntilAnswered(bare) }
@@ -127,11 +288,15 @@ struct InMemoryEngineContractTests {
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.cancelledWindowCloseKeepsTheWindow(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.audibleStateIsReported(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.pageImageFitsTheCaps(bare) }
+    await #expect(throws: ContractNotApplicable.self) { try await EngineContract.fullPageCaptureHoldsTheWholePage(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.dialogIsReportedAnsweredAndEndedOnce(bare) }
     await #expect(throws: ContractNotApplicable.self) {
       try await EngineContract.permissionIsReportedAnsweredAndEndedOnce(bare)
     }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.infobarIsReportedActedOnAndRemoved(bare) }
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.pagePromptIsReportedAnsweredAndEndedOnce(bare)
+    }
     await #expect(throws: ContractNotApplicable.self) {
       try await EngineContract.extensionWindowCloseReportsExtension(bare)
     }
@@ -139,11 +304,39 @@ struct InMemoryEngineContractTests {
       try await EngineContract.downloadIsReportedProgressesAndCompletes(bare)
     }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.dangerousDownloadIsHeldUntilDecided(bare) }
+    await #expect(throws: ContractNotApplicable.self) { try await EngineContract.dockedToolsFollowTheirTab(bare) }
+    await #expect(throws: ContractNotApplicable.self) { try await EngineContract.clearTakesOneKindOfOneSite(bare) }
   }
 }
 
 @MainActor
 struct InMemoryEngineTests {
+  /// Refused tools are open all the time, also for who asks at the event that says they left the card (#996).
+  @Test func refusedToolsStayOpenWhileTheyMove() {
+    let engine = InMemoryEngine()
+    let id = engine.createTab(url: URL(string: "arkt-test://page/A")!)
+    engine.dockTools(of: id, .right)
+    var open: [Bool] = []
+    let observation = engine.observe { event in
+      if event == .dockedToolsChanged(id) { open.append(engine.hasOpenTools(id)) }
+    }
+    engine.setDockingAllowed(false, in: id)
+    #expect(open == [true])
+    withExtendedLifetime(observation) {}
+  }
+
+  /// Rule 39 takes a rectangle that a zoomed tools page rounded, and none that leaves the tools no side (#996).
+  @Test func thePagesPlaceMayBeAPointOff() {
+    let size = CGSize(width: 900, height: 600)
+    func fits(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat, _ side: DockedToolsSide) -> Bool {
+      EngineContract.leavesTheToolsTheirSide(CGRect(x: x, y: y, width: width, height: height), of: size, at: side)
+    }
+    #expect(fits(1, 0, 600, 601, .right) && fits(300, 0, 599, 600, .left) && fits(0, 1, 901, 400, .bottom))
+    #expect(!fits(0, 0, 900, 600, .right) && !fits(0, 0, 900, 600, .left) && !fits(0, 0, 900, 600, .bottom))
+    #expect(!fits(2, 0, 600, 600, .right) && !fits(300, 0, 598, 600, .left) && !fits(0, 0, 903, 400, .bottom))
+    #expect(!fits(0, 0, 0, 600, .right))
+  }
+
   @Test func reloadEmitsOnlyWhenLoadingStarts() {
     let engine = InMemoryEngine()
     let id = engine.createTab(url: URL(string: "arkt-test://page/A")!)

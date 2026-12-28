@@ -36,6 +36,7 @@ final class LittleArktTests: ArktUITestCase {
   func test_BH132_GS028_optionCommandClickOpensTheLinkInLittleArkt() async throws {
     let server = try await fixtureServer()
     let (app, _) = try openLittleArkt(server)
+    Waits.stays("one Today row") { Shell.todayRows(app).count == 1 }
     XCTAssertEqual(Shell.todayRows(app).count, 1, "the link gets no Today row")
     let source = Shell.todayRow(app, label: FixtureServer.title(ofPage: "alpha"))
     XCTAssertTrue(source.exists, "the source tab did not navigate")
@@ -63,6 +64,9 @@ final class LittleArktTests: ArktUITestCase {
     little.click()                                             // key: the window takes Cmd-W
     app.typeKey("w", modifierFlags: .command)
     XCTAssertTrue(waitUntilGone(little), "Cmd-W closes the Little Arkt window")
+    Waits.stays("the source tab and its window") {
+      Shell.todayRows(app).count == 1 && self.shellWindow(of: app).exists
+    }
     XCTAssertEqual(Shell.todayRows(app).count, 1, "the source tab stays")
     XCTAssertTrue(shellWindow(of: app).exists, "the browser window stays")
   }

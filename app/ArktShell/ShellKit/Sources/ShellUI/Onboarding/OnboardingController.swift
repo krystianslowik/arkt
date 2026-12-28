@@ -13,10 +13,14 @@ public enum OnboardingImportResult: Equatable, Sendable {
 /// files.
 @MainActor
 public protocol OnboardingServices: AnyObject {
-  /// Whether Arc's sidebar file exists (existence only).
+  /// The first run's look for browsers with data to import. It may read their profiles' names, no more.
   func checkArc() async -> Bool
+  /// Whether a browser to import from is there: existence only. The first page asks each time Arkt becomes active.
+  func hasBrowserData() async -> Bool
   /// The read-only count pass: cumulative counts as it walks the data.
   func countArcData() -> AsyncThrowingStream<OnboardingCounts, any Error>
+  /// The run moved on from the Import step, or has not come to it: what was read for its numbers is not needed.
+  func importStepLeft()
   /// The browser data import the Import step hands off to (#514): Import opens its consent in place of the step, and
   /// finishing returns to the step's Imported state. nil: the step imports at once through `importArcData`.
   func makeBrowserDataImport() -> (any BrowserDataImportSource)?
@@ -34,6 +38,7 @@ public protocol OnboardingServices: AnyObject {
 }
 
 extension OnboardingServices {
+  public func importStepLeft() {}
   public func makeBrowserDataImport() -> (any BrowserDataImportSource)? { nil }
 }
 
@@ -49,16 +54,13 @@ public final class OnboardingController {
     public var resume: OnboardingFlow.Snapshot?
     /// The Chrome Web Store's address for the extensions option.
     public var webStoreURL: URL
-    /// The default homepage a first run ends on (#809). Nil: a blank New Tab.
-    public var homepage: URL?
 
     public init(mode: OnboardingMode, includesExtensions: Bool, resume: OnboardingFlow.Snapshot? = nil,
-                webStoreURL: URL = Options.chromeWebStore, homepage: URL? = nil) {
+                webStoreURL: URL = Options.chromeWebStore) {
       self.mode = mode
       self.includesExtensions = includesExtensions
       self.resume = resume
       self.webStoreURL = webStoreURL
-      self.homepage = homepage
     }
 
     // A constant literal that always parses.
@@ -81,6 +83,8 @@ public final class OnboardingController {
   public private(set) var createdSpace: SpaceID?
   /// The Spaces the import added.
   public private(set) var importedSpaces: [SpaceID] = []
+  /// The Import step brought something over, in this run or before it was resumed.
+  public var importedBrowserData: Bool { if case .imported = flow.importPhase { true } else { false } }
   /// Called once the flow ended and the overlay is gone.
   public var onFinish: (@MainActor () -> Void)?
   /// Test seam: runs instead of the dialog; answer true to confirm Skip setup.
@@ -100,6 +104,9 @@ public final class OnboardingController {
   private var themeOpened: OnboardingTheme?
   private var countTask: Task<Void, Never>?
   private var pendingCounts: OnboardingCounts?
+  private var hasCounts = false
+  /// Nothing is known yet, not even what will be counted: no zeros, and room for the numbers or the mark.
+  private var awaitsCounts: Bool { flow.importPhase == .counting && !hasCounts }
   private var countTimer: Timer?
   private var lastCountApply: TimeInterval = 0
   private var landed: Set<OnboardingCounts.Kind> = []
@@ -174,9 +181,14 @@ public final class OnboardingController {
     if options.mode == .firstRun, let resume = options.resume { takeSpace(of: resume, in: window.sidebar) }
     showStep(animated: false, firstReveal: options.resume == nil)
     window.window?.makeFirstResponder(view)
-    Task { [weak self, services] in
+    // The window lets this controller go soon after the end, so an answer after it goes to the first page (#1050).
+    Task { [weak self, weak window, services, mode = options.mode] in
       let found = await services.checkArc()
-      self?.arcChecked(found)
+      if let self, !self.isFinished {
+        self.arcChecked(found)
+      } else if found, mode == .firstRun {
+        window?.firstPage?.send(.dataFound)
+      }
     }
   }
 
@@ -246,7 +258,7 @@ public final class OnboardingController {
     }
     view.stage.show(formation(for: stepView), appearance: view.appearanceModel, animated: animated || firstReveal)
     view.setWash(flow.step == .theme ? theme.map(drawn) : nil, animated: animated)
-    if flow.step == .importData { startCountingIfNeeded() }
+    if flow.step == .importData { startCountingIfNeeded() } else { services.importStepLeft() }
     // Welcome too: a link can make the profile's first Space under it, and without saved progress the first run would
     // not come back after a quit (#1098).
     saveProgress()
@@ -306,10 +318,12 @@ public final class OnboardingController {
       default: B(title: C.startFresh, identifier: AXID.Onboarding.startFresh, isEnabled: phase != .importing)
       }
       return .init(step: step, eyebrow: C.importEyebrow(phase, mode: options.mode), title: C.importTitle(phase),
-                   titleRole: .importTitle, lede: C.importNote(phase, mode: options.mode), ledeRole: .note,
+                   titleRole: .importTitle,
+                   lede: C.importNote(phase, mode: options.mode, browser: counts.browser), ledeRole: .note,
                    extra: .counts, secondary: secondary,
                    primary: B(title: C.importPrimaryTitle(phase), identifier: primaryID,
-                              isEnabled: phase != .counting && phase != .importing))
+                              isEnabled: phase != .counting && phase != .importing),
+                   stageLabel: counts.kinds.isEmpty ? C.markLabel : nil)
     case .theme:
       let lede = importedSpace != nil ? C.themeLedeImported : C.themeLedeFresh
       return .init(step: step, eyebrow: C.themeEyebrow, title: theme?.resolvedName ?? "", titleRole: .nameField,
@@ -349,7 +363,7 @@ public final class OnboardingController {
     stepView.secondaryButton?.onPress = { [weak self] in self?.secondary() }
     if let countsView = stepView.countsView {
       countsView.drawsDigits = !view.stage.drawsCounts
-      countsView.update(counts, state: countState, failed: flow.importPhase == .failed)
+      countsView.update(counts, state: countState, hidesNumbers: flow.importPhase == .failed || awaitsCounts)
       if case .imported = flow.importPhase { countsView.landAll() } else { countsView.land(landed, reduceMotion: true) }
     }
     if stepView.nameField != nil { configureTheme(stepView) }
@@ -374,7 +388,7 @@ public final class OnboardingController {
     case .welcome:
       return .welcome(mark: CGRect(x: rect.minX + rect.width * 0.04, y: rect.minY + rect.height * 0.04,
                                    width: rect.width * 0.92, height: rect.height * 0.92))
-    case .importData: return .counts(countFormation(stepView))
+    case .importData: return counts.kinds.isEmpty ? .welcome(mark: mark(150)) : .counts(countFormation(stepView))
     case .theme:
       let preview = stepView.preview.map { stepView.convert($0.frame, to: view) } ?? rect
       return .theme(preview: preview, theme: theme?.resolvedTheme ?? SpaceThemeCatalog.defaultFamily.light,
@@ -387,7 +401,7 @@ public final class OnboardingController {
   }
 
   private func countFormation(_ stepView: OnboardingStepView) -> OnboardingCountFormation {
-    let numbers = stepView.countsView?.numberFrames().map { item in
+    let numbers = awaitsCounts ? [] : stepView.countsView?.numberFrames().map { item in
       OnboardingCountFormation.Number(kind: item.kind, text: item.text,
                                       frame: stepView.countsView.map { $0.convert(item.frame, to: view) } ?? item.frame,
                                       fontSize: item.size)
@@ -406,6 +420,8 @@ public final class OnboardingController {
 
   private func primary() {
     guard lock.acceptsNavigation, let action = flow.primaryAction else { return }
+    // The store opens when setup ends; a resumed run no longer knows that, so the first page has to offer it.
+    if flow.step == .extensions { flow.setExtensionsDone(!webStoreOn) }
     switch action {
     case .getStarted, .continue, .nextTip, .finishTour:
       leaveTheme(keeping: true)
@@ -421,7 +437,10 @@ public final class OnboardingController {
     switch action {
     case .askSkipSetup: askSkipSetup()
     case .startFresh, .notNow, .skipExtensions:
-      if action == .skipExtensions { webStoreOn = false }
+      if action == .skipExtensions {
+        webStoreOn = false
+        flow.setExtensionsDone(false)
+      }
       advance()
     case .skipTheme:
       leaveTheme(keeping: false)
@@ -500,13 +519,15 @@ public final class OnboardingController {
     pendingCounts = nil
     lastCountApply = ProcessInfo.processInfo.systemUptime
     counts = pending
+    hasCounts = true
     refreshCounts()
   }
 
   private func refreshCounts() {
     guard flow.step == .importData, let stepView = view.stepView, let countsView = stepView.countsView else { return }
-    countsView.update(counts, state: countState, failed: flow.importPhase == .failed)
-    view.stage.show(.counts(countFormation(stepView)), appearance: view.appearanceModel, animated: true)
+    countsView.update(counts, state: countState, hidesNumbers: flow.importPhase == .failed || awaitsCounts)
+    stepView.layoutSubtreeIfNeeded()
+    view.stage.show(formation(for: stepView), appearance: view.appearanceModel, animated: true)
   }
 
   private func countingFinished(failed: Bool) {
@@ -909,7 +930,7 @@ public final class OnboardingController {
   private func endImportForSkip() {
     guard lock.skipsWhenImportEnds, let importSource else { return }
     switch importSource.state.phase {
-    case .counting, .consent: importSource.cancel()
+    case .counting, .file, .consent: importSource.cancel()
     case .result: importSource.finish()
     case .progress, .dismissed: break
     }
@@ -942,7 +963,8 @@ public final class OnboardingController {
       removeOverlay()
     }
     hideBrowser(false)
-    if options.mode == .firstRun { land(on: landing, window: window) }
+    let landsOnTab = options.mode == .firstRun && land(on: landing, window: window)
+    if importedBrowserData { window.firstPage?.send(.importFinished) }   // Help > Welcome over it
     view.passesEventsThrough = true
     let reveal: CFTimeInterval = reduceMotion ? 0 : 0.65
     schedule(reveal) { [weak self] in
@@ -959,7 +981,7 @@ public final class OnboardingController {
       removeOverlay()
       if self.options.mode == .firstRun, !self.webStoreOn {
         window.window?.makeFirstResponder(nil)
-        window.commandBar.toggle(.currentTab(nil))
+        window.commandBar.toggle(landsOnTab ? .currentTab(nil) : .newTab)
         self.announce(OnboardingCopy.finishedAnnouncement)
       } else {
         self.announce(OnboardingCopy.finishedReentryAnnouncement)
@@ -987,25 +1009,26 @@ public final class OnboardingController {
     }
   }
 
-  /// The browser on the landing Space, with one new current Today tab: the Chrome Web Store when that option was on,
-  /// else the default homepage (#809), or a blank "New Tab" without one or when a link opened a tab meanwhile. The
-  /// command bar opens over the last two.
-  private func land(on space: SpaceID?, window: ShellWindowController) {
-    guard let space else { return }
+  /// The browser on the landing Space: the first page with the steps that were skipped (#1050), without a tab. With the
+  /// Web Store option on, the store as the current Today tab instead; when a link or an extension opened a tab
+  /// meanwhile, a blank "New Tab". The command bar opens over all but the store. True when it added a tab.
+  private func land(on space: SpaceID?, window: ShellWindowController) -> Bool {
+    guard let space else { return false }
     window.sidebarController.showSpace(space)
-    let homepage = window.hasOutsideTab ? nil : options.homepage
-    let (url, title) = if webStoreOn {
-      (options.webStoreURL, "Chrome Web Store")
-    } else if let homepage {
-      (homepage, HostDisplay.savedTitle(for: homepage))
-    } else {
-      (ShellWindowController.blankPage, "New Tab")
+    guard webStoreOn || window.hasOutsideTab || window.hasOpenPage else {
+      flow.setDefaultBrowser(services.isDefaultBrowser())          // the real setting, whatever the prompt's answer was
+      window.showFirstPage(steps: flow.skippedSteps, services: services, webStoreURL: options.webStoreURL)
+      return false
     }
+    let (url, title) = webStoreOn ? (options.webStoreURL, "Chrome Web Store")
+      : (ShellWindowController.blankPage, "New Tab")
     do {
       let node = try window.sidebar.addTab(url: url, title: title, in: .today(space), at: 0)
       window.activate(node: node)
+      return true
     } catch {
       window.onError?(.addTab, error)
+      return false
     }
   }
 

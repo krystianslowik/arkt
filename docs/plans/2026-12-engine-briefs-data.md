@@ -20,7 +20,7 @@ on Chromium 160, the password prompt (#632).** Everything else uses seams Chromi
 | 2 | History: list, search, delete | #631 | 3 | M | none | nothing |
 | 3 | Light and dark for pages | #628 | 8 | S | none | nothing |
 | 4 | Default permissions | #629 | 6.2 | S | none | nothing |
-| 5 | Bookmarks in the command bar | #639 | 10 | S | none | nothing |
+| 5 | Bookmarks in the command bar | #639 | 10 | M | none | nothing |
 | 6 | Notifications: delivery check | #627 | 7.1 | S | none, unless macOS refuses | a Distribution build |
 | 7 | Password page, save prompt, suggestions | #632 | 5 | M to L | none at our pin, 1 file on 160 | design of the prompt, decision 5 |
 | 8 | Notifications: click | #627 | 7.2 | S | 1 file | row 6, decision 3 |
@@ -119,14 +119,22 @@ deletion while one runs. (read in source) The public
 9. **Delete never removes what the filter hides.** (decided) With "Imported" on, only imported visits go; with "This
    Mac" on, imported ones stay.
    - **Filter "All":** [`ExpireHistory`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_service.h#536) with one
-     [`ExpireHistoryArgs`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#730) per row, its address, and `SetTimeRangeForOneDay`. It
-     removes every visit to that address on that local day, from every source. (read in source)
+     [`ExpireHistoryArgs`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#730) per day: the addresses of all rows of
+     that day, and the day's start and end. It removes every visit to those addresses on that local day, from every source. (read in
+     source) Not one per row: each one reads the whole day and sends its own change signal, which goes through every tab. (read in
+     source)
    - **Another filter:** Chromium's delete calls take no source. In our own task, collect the visits to that address on that day,
      keep those with the right source, and pass them to
      [`HistoryBackend::RemoveVisits`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_backend.h#743) with `DeletionInfo::Reason::kOther`. The
      method is public and also sends the change signal. (read in source; never tried)
-   - Pass all visits of one delete in a single call. Each call sends its own change signal and runs the clean-up again. (read
-     in source) It runs on the history thread, so a large filtered delete holds up other history requests: measure it.
+   - Delete in chunks of about 1,000 visits, one `RemoveVisits` call each, and let other history work run in between. One call for
+     everything would hold up the command bar's history for as long as it takes. Read the visits of a chunk again right before its
+     call: a visit that is gone already would be counted off its address a second time. (read in source) Each call sends its own
+     change signal, so merge them into one event (step 12).
+   - At the end commit at once: `RemoveVisits` leaves that for up to ten seconds, and `HistoryBackend::ExpireHistory` with an empty
+     list does nothing else. (read in source) Then read back, in a later step of the task, whether the visits are gone. Chromium's
+     delete calls report no failure, so only this makes the answer "deleted" true.
+   - Ask `prefs::kAllowDeletingBrowserHistory` first and answer "not deleted" when a policy forbids it. (read in source)
    - `RemoveVisits` also removes the visits that redirected to the ones passed. (read in source) Our import writes visits
      without a referrer, so they have no such link. (read in source)
 10. **Delete a day or everything:** without filter and text,
@@ -152,8 +160,12 @@ This matches the `EngineBrowsingHistory` protocol being built for #631, once its
 
 - **Search matches the start of words.** "lich" finds "lichen", "chen" does not. Words under three letters must match whole
   unless `matching_algorithm` is set to [`ALWAYS_PREFIX_SEARCH`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/query_parser/query_parser.h#34); set it, because the
-  list filters while the user types. Case is ignored, accents are not. The fakes and the search tint must follow the same
-  rule. (read in source)
+  list filters while the user types. Case is ignored, accents are not. In titles they have to be, as in every search of
+  the app (`SearchText.fold`, rule 28), so the engine folds titles and the typed text itself; addresses stay as they
+  are. (read in source) Chromium compares titles as they are, so this can mean going through all of them, for the list and
+  again for each count. Measure it on a long history (50,000 visits) before it ships.
+- **A list grows old.** `delete(matching:listedAt:)` leaves visits from `listedAt` on. A delete by page and day has to
+  cut the day there.
 - **A dropped task never answers.** If the database could not be opened, the task is deleted without
   `DoneRunOnMainThread`. Answer "not available" from the task's destructor, posted to the main thread. (read in source)
 - **Shutdown.** Observe `HistoryServiceBeingDeleted`, answer what is open and stop observing. (built before, in the import)
@@ -192,8 +204,9 @@ a small limit. Ranking by frequency is not in this API; Chromium's own ranking i
 - `ServiceAccessType::EXPLICIT_ACCESS`: [components/keyed_service/core/service_access_type.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/keyed_service/core/service_access_type.h#25)
 - `RunOnDBThread`: [components/history/core/browser/history_db_task.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_db_task.h#28)
 - `KEEP_ALL_DUPLICATES`: [components/history/core/browser/history_types.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#408)
-- `SetTimeRangeForOneDay`: [components/history/core/browser/history_types.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#737)
 - `DeletionInfo::Reason::kOther`: [components/history/core/browser/history_types.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#799)
+- `HistoryBackend::ExpireHistory`: [components/history/core/browser/history_backend.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_backend.h#822)
+- `prefs::kAllowDeletingBrowserHistory`: [components/history/core/common/pref_names.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/common/pref_names.h#15)
 - `matching_algorithm`: [components/history/core/browser/history_types.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_types.h#418)
 - `DoneRunOnMainThread`: [components/history/core/browser/history_db_task.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_db_task.h#33)
 - `HistoryServiceBeingDeleted`: [components/history/core/browser/history_service_observer.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/history/core/browser/history_service_observer.h#79)
@@ -298,7 +311,15 @@ two calls. Spec: "Scope" in `design/site-control-center/README.md` (#1230).
    and a filter in delete mode, created with
    [`OriginMatchingMode::kOriginAndThirdParty`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#63), and
    [`AddRegisterableDomain`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_filter_builder.h#90). It takes a registrable domain, an internal host
-   name or an IP address, the same three cases as the scope. (read in source)
+   name or an IP address, the same three cases as the scope. (read in source) Take these out of the mask, because the sheet says that
+   settings and permissions stay:
+   - `DATA_TYPE_PERSISTENT_PERMISSION`: it resets the site's lasting storage permission.
+   - `DATA_TYPE_EMBEDDER_DOM_STORAGE`, a part of `DATA_TYPE_DOM_STORAGE`: the remover adds the one above again for it.
+   - `DATA_TYPE_SITE_USAGE_DATA`: it also forgets which permissions Chromium took back from the site.
+
+   `DATA_TYPE_EXTERNAL_PROTOCOL_DATA` can stay: with a filter for one site it does nothing.
+   `DATA_TYPE_COOKIES` also forgets what the user chose for signing in with another site's account there; that cannot be left out.
+   (read in source)
 4. Use the remover and model of the right profile: the tab's own from page info, the normal one from Settings.
 
 **Facade** (additive): `siteDataForSite:completion:` and `clearSiteDataForSite:completion:` on the engine, for the normal profile, and
@@ -327,6 +348,7 @@ second domain's own data is still there.
 - `CountSiteData`: `engine/arkt/api/arkt_page_info.cc`
 - `Matches`: [components/browsing_data/content/browsing_data_model.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/browsing_data/content/browsing_data_model.h#114)
 - `DATA_TYPE_SITE_DATA`: [chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/browsing_data/chrome_browsing_data_remover_constants.h#56)
+- `DATA_TYPE_COOKIES`: [content/public/browser/browsing_data_remover.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/browser/browsing_data_remover.h#88)
 
 </details>
 
@@ -485,9 +507,11 @@ ask again: the shell shows the way to System Settings, and nothing hangs. This n
 **Result:** each row reads and writes Chromium's default. No patch. Size S.
 
 1. Read with [`GetDefaultContentSetting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#114), write with
-   [`SetDefaultContentSetting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#208), on the normal profile's
-   `HostContentSettingsMap`. (read in source)
-2. Send one event when the map's observer reports a change.
+   [`SetDefaultContentSetting`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#208), on the profile's
+   `HostContentSettingsMap`. (read in source) **Every profile (decided):** a default counts for all profiles, also for ones created
+   later. Keep the choice once for the browser and give it to each profile, as for third-party cookies (pages brief, section 4.1).
+   Private windows follow their profile by themselves. (read in source)
+2. No event is needed: only Settings shows these values, and it reads them again when it comes forward. (decided)
 
 | Row | Choices Chromium accepts |
 |---|---|
@@ -510,11 +534,13 @@ guards the write. (read in source) The facade refuses Allow for all four. `docs/
   permission without asking. (proposal)
 - A default does not change sites that already have their own choice. The per-site list uses the API of #583. (built before)
 
-**Facade** (additive): `defaultPermissionForKind:`, `setDefaultPermission:forKind:` (returns whether it was accepted), and event
-`DefaultPermissionsChanged`.
+**Facade** (additive): `defaultPermissionForKind:` with whether a policy or an extension sets it, `setDefaultPermission:forKind:`
+(returns whether it was accepted), and `resetDefaultPermissionForKind:` for "Reset all settings", which writes
+`CONTENT_SETTING_DEFAULT`: that deletes the user's choice, also one that lies under a policy. (read in source) No event.
 
 **Smoke:** for each row, set each choice and load a page that asks. Set notifications to Block and check a private window. Restart and
-check that the choice stayed. Try to set each of the four to Allow: it is refused, without a crash.
+check that the choice stayed. Try to set each of the four to Allow: it is refused, without a crash. A second profile and one created
+afterwards have the same defaults.
 
 ### 6.3 Left over from the prompt work (#265)
 
@@ -540,17 +566,37 @@ Settings lists sites through `sitesWithPermissions`, which needs no tab. (built 
 same two calls on the engine, for the profile it started with: `setPermission:toSetting:forOrigin:` and `resetPermissionsForOrigin:`.
 No patch. Size S.
 
-- Share the code with the tab's calls, so patterns and embargoes are handled the same way.
-- The "reload this page" bar belongs to a tab's open panel. A change from Settings does not show it.
-- Send `PageInfoChanged` to open tabs of that site, as today, and `DefaultPermissionsChanged` only for defaults.
+Contract rule 43 says what the shell expects; the traps are where today's code for a tab does something else.
 
-**Smoke:** without any tab of the site, set camera to Block and reset it. With a tab open, its page info follows.
+- Share the writing code with the tab's calls, but not its checks as they are: `SetPermission` drops a setting the permission already
+  reads. During an embargo it reads Block, so choosing Block does nothing. (built before) Block must then be stored and the embargo
+  removed, with and without a tab.
+- **Paused** (additive value for the list and for page info): the setting is Ask and `PermissionDecisionAutoBlocker` has an embargo.
+  Say so beside the setting, which reads Block. An Allow or a Block of the user's wins over an embargo. The end of the week sends
+  no event.
+- The list reads stored exceptions only, and leaves out what is at its default, so a site that is only paused is missing. (built before)
+  Add the origins of `GetEmbargoedOrigins`.
+- **Auto Picture in Picture:** a site that differs from the default is on the list for it alone. Add
+  `setAutoPictureInPicture:forOrigin:`; the reset clears it too.
+- Leave out a permission given for one visit: it is gone with the page.
+- The list and the reset cover every permission our own prompts can store, and the devices a user gave the site (USB, serial, HID,
+  Bluetooth). What has no row in the shell sets `hasOtherPermissions`. Files and folders are a known gap.
+- An address that names another port, or another scheme, is another site. An address that is not valid changes nothing.
+- `changesSitesWithoutTab` answers true only when all three calls, the complete list and the complete reset are there. Until then Settings
+  shows no list.
+- The "reload this page" bar belongs to a tab's open panel. A change from Settings does not show it.
+- Send `PageInfoChanged` to open tabs of that site, as today.
+
+**Smoke:** without any tab of the site, set camera to Block and reset it. With a tab open, its page info follows. Leave a site's
+camera question unanswered until Chromium stops asking: the site is on the list as paused, Block makes it last, and a reset removes it.
+Turn Auto Picture in Picture off for a site with nothing else: it is on the list, and a reset removes it.
 
 <details><summary>Files</summary>
 
 - `HostContentSettingsMap`: [components/content_settings/core/browser/host_content_settings_map.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/browser/host_content_settings_map.h#76)
 - `GEOLOCATION_WITH_OPTIONS`: [components/content_settings/core/common/content_settings_types.mojom](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/content_settings/core/common/content_settings_types.mojom#43)
 - `sitesWithPermissions`: `engine/arkt/api/arkt_engine.h`
+- What a tab's calls do today: `engine/arkt/api/arkt_page_info.cc`
 
 </details>
 
@@ -590,14 +636,44 @@ the sending tab" needs one small patch. Size M.
 3. **Always select the sending tab** (#627 asks for this): add one hunk to
    [`DispatchNonPersistentClickEvent`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/notifications/notification_event_dispatcher_impl.cc#561). The listener there knows
    the exact document, so it can activate its tab. Do it before the click is sent to the page: a page that opens a new tab on click would
-   otherwise lose it behind the sender. The document can be gone, so handle null. One file outside Chromium's UI code. Service worker notifications do not name a tab
-   and keep the worker's choice.
+   otherwise lose it behind the sender. The document can be gone, so handle null. One file outside Chromium's UI code. Normal service worker
+   notifications do not name a tab and keep the worker's choice.
 
 Do not replace Chromium's click handler through
 [`AddNotificationHandler`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/notifications/notification_display_service_impl.h#73). It accepts one handler per type, and a
 second one fails a debug check. (read in source)
 
-**Facade:** nothing new for 7.1 and 7.2. The existing tab and window events carry it.
+**Changed (2026-12-26): the shell half is built and asks for a small facade.** The tab events alone are not enough: when the sender is
+already its window's active tab, Chromium reports nothing, but the shell may show another Space, an empty Space or a minimized window.
+And only the shell knows the row of a closed page. So the engine tells the shell about a page's notifications
+(`EngineWebNotifications.swift`, contract rule 38):
+
+- **Shown and closed**, each with an id, the tab, the host of the origin that asked, the address to open, the profile, the private mark
+  and whether a page or a service worker shows it. Never the page's title or text. The same tag on one site in one profile keeps the id.
+- **The private mark** is `isPrivate` of the window's host (`EngineWindowHosting`), read when the tab is made and stored with the
+  notification, also in the notification's data on disk. Off the record is not enough: a blank window's page is not off the record today
+  (#705). After a crash the mark is all that is left. Without one the engine says nil, and the shell takes the notification away and opens
+  nothing. Report what still stands at every start.
+- **A click goes to the shell first**, from the hunk in point 3, before the page gets it. It also comes when the document is gone. The shell
+  answers whether it showed something. `DidDispatchClickEvent` must open the site only when the answer is no, so it needs a check too,
+  and it must open it in the notification's own profile.
+- **A click waits** until the shell is ready. The shell attaches after the launch window is open and the session restored.
+- **`close(id)`** takes one away. The shell calls it for each notification of a private window that closes, blank windows included.
+- **Service workers belong to it too**, with the same origin, profile and mark. If a page asked (`registration.showNotification`), its tab and
+  mark count. A normal worker's click stays the worker's: the shell answers no. A private one's click never reaches the worker, which could
+  open a normal tab. The shell only takes the notification away.
+- **The mark of one a worker shows by itself** is true if the worker served a private page since it last started, or if only private pages
+  ever registered or used it. The first use by a normal page clears that second, stored part. So a site first opened in a blank window
+  does not stay private for good, and a worker that a private page asked shortly before it closed does not count as normal. How to find the
+  pages of a worker, and where to store that part, was not read. (assumption)
+- **When they leave:** a private page's own go with its window. The shell knows no window for one a worker shows by itself, so those go when
+  the last private window closes, and at once when none is open.
+- **The real fix is separate worker storage for private windows** (#705). Until then a blank window shares its workers with normal windows,
+  and a normal push of a site can count as private while that site is, or shortly before was, open in a blank window.
+
+The site's name must be the notification's own line, drawn from the origin. How Chromium draws it was not read. Check in smoke case 1 that a
+page with the title "Arkt" still shows its site, and that a look-alike international name (`аpple.example` with a Cyrillic first letter) shows
+as `xn--`, as in the address field.
 
 **Traps**
 
@@ -614,7 +690,8 @@ second one fails a debug check. (read in source)
 3. Close the tab, then click. The site opens as one Today tab.
 4. Close all windows, then click.
 5. Service worker: one that focuses a tab, one that opens a page, one that does nothing.
-6. Send from a private window, close it, and look for leftovers in Notification Center.
+6. Send from an Incognito, a blank and a private Little Arkt window, from the page and from its service worker. Close the window and look for
+   leftovers in Notification Center. Repeat, but kill Arkt instead of closing the window, and start it again.
 
 **Depends on:** #133 for the page's permission, which is built.
 
@@ -634,7 +711,8 @@ second one fails a debug check. (read in source)
    [updates its page](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/web_contents/web_contents_impl.cc#12919) when it changes, and our window works out its
    colors anew each time it is asked. (read in source) A change of macOS appearance takes the same path, so Automatic should already
    work live. (assumption: never tested in Arkt)
-3. The shell stores the choice and sets it again at each start, before the first tab opens.
+3. The shell stores the choice and sets it again at each start, before the first window and before `embedderReady`. Keep a value that
+   comes too early and apply it as soon as the native theme exists.
 
 **Why not Chrome's own setting:**
 [`SetBrowserColorScheme`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/themes/theme_service.h#198) belongs to one profile, our window does not read it, and private pages
@@ -687,21 +765,32 @@ hint is over that pane. Lock in full screen: one hint. Close the tab while locke
 
 **Decided:** imported bookmarks are only command bar results. No folder, no section.
 
-**Result:** one call that returns matches. No patch. Size S.
+**Result:** one call that returns matches. No patch. Size M: the engine half has a search of its own.
 
 1. Get the model with [`BookmarkModelFactory::GetForBrowserContext`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/bookmarks/bookmark_model_factory.h#23). (built
    before, in the import)
-2. Call [`GetBookmarksMatching`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/bookmarks/browser/bookmark_model.h#400) with the text, a limit and `ALWAYS_PREFIX_SEARCH`, the
-   same rule as for history. It searches in memory and answers at once. (read in source)
+2. Go through the model's bookmarks and compare them by contract rule 35: every word starts a word of the title, a folder's
+   name or the address. Fold each title and folder name once, as `SearchText.fold` does, keep the result, and update it when the
+   model changes. Chromium's own `GetBookmarksMatching` cannot do this: it compares titles, folders and the typed text only
+   without case, so "zolw" never brings back a title with the Polish crossed l, and a folder's name alone finds nothing.
+   Filtering its answer cannot add what it left out. (read in source, `titled_url_index.cc`, 156.0.8078.48)
+   Collect all matches, sort them, then apply the limit: in the model's own order good ones could be cut off. Proposed: matches in
+   the title first, then in the address, then in a folder's name.
 3. Return title, address and folder path. Merge equal addresses in the shell, also with history rows.
 
 **Facade** (additive): `bookmarksMatching:limit:completion:`. The completion is posted, as everywhere.
 
 **Traps**
 
-- The search also matches the names of the folders above a bookmark, so "work" returns everything in a folder "Work". (read in source)
-  Proposal: keep it, and show the folder path in the row so the match makes sense.
-- It looks at 1000 candidates at most. (read in source) With many bookmarks a short text can miss some.
+- A folder's name alone finds what is in it: "work" finds the bookmarks of a folder "Work" (rule 35). The row shows the folder
+  path so the match makes sense.
+- Every import is in the folder "Imported", so looking through that one too would answer "imp" with all of them. **Proposed on #639:** it
+  is not searched (rule 35), and the shell leaves out what matches only by it. Do so before the limit is applied, or 50 such matches
+  fill the answer and push out the better ones. A folder of the user's own inside it that is also called "Imported" does count.
+- Accents do not count in titles and folder names, and the letters of `SearchFold` (#1262) are plain ones too. In an address
+  only case is ignored: "paypal" must not find a look-alike host.
+- The search walks every bookmark on each key press. Measure it with 10,000 (smoke below) before the limit or the kept texts are
+  changed for speed.
 - Until the model has loaded, answer with an empty list, never wait. In private windows use the same call; reading leaves
 no trace. (assumption)
 
@@ -709,12 +798,6 @@ no trace. (assumption)
 and record the time per key press.
 
 **Depends on:** nothing. #993 consumes it.
-
-<details><summary>Files</summary>
-
-- `ALWAYS_PREFIX_SEARCH`: [components/query_parser/query_parser.h](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/components/query_parser/query_parser.h#34)
-
-</details>
 
 ## 11. Docked Developer Tools (#996)
 
@@ -726,7 +809,8 @@ and record the time per key press.
   dragging and remembers the size. The host only places two views. (read in source)
 - [`GetInTabWebContents`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_window.cc#606) returns the docked tools of a tab and where the hole is.
   [`ApplyDevToolsContentsResizingStrategy`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_contents_resizing_strategy.cc#37) turns this into two
-  rectangles. (read in source)
+  rectangles. It does not compute the page's one: the tools' page measures it in points at its present size and sends it, and this
+  function only cuts the last one to the size asked for. (read in source)
 - Docking is refused if the window has no [`DevtoolsUIController`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/devtools/devtools_ui_controller.h#27). (read in source)
   That is why every try stays undocked today. (built before: no crash)
 
@@ -736,8 +820,9 @@ Every change goes through [`DevToolsWindow::UpdateBrowserWindow`](https://chromi
 `DevtoolsUIController::UpdateDevtools` and nothing else. That class works on Chromium's Views containers, and the method is not virtual. We
 could register it with no containers, and docking would be allowed, but Arkt would never hear about a change. (read in source)
 
-**Patch:** in `devtools_ui_controller.h`, make the destructor, `UpdateDevtools` and `SetDevtoolsScrimVisibility` virtual. One upstream
-file, three words. Our subclass is registered from the `ArktBrowserWindow` constructor with an empty container list, like our other
+**Patch:** in `devtools_ui_controller.h`, make the destructor, `UpdateDevtools` and `CanDockDevtools` virtual. One upstream
+file, three words. The last one lets the shell refuse docking. Our subclass is registered from the `ArktBrowserWindow` constructor with an
+empty container list, like our other
 per-window objects. Chromium creates its own [only for a BrowserView](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/ui/browser_window/internal/browser_window_features.cc#792), so
 the two never meet. (read in source)
 
@@ -748,31 +833,67 @@ the two never meet. (read in source)
    a new window right after this call, so a posted event alone comes too late. (read in source)
 2. The facade gives the shell the tools' view. The shell puts it into the pane at full size, behind the page's view, and places the page
    at the reported rectangle. Then it gives the tools the focus: Chromium's own attempt comes before the view is in place. (read in source)
-3. When the pane's size changes, compute both rectangles again.
+3. When the pane's size changes, ask again: the answer is the old rectangle, cut. The tools measure anew once their view has the new
+   size, which arrives as another `UpdateDevtools`. Before the first one the page has the whole pane.
 4. When there are no docked tools any more, remove the view and give the page the whole pane.
 5. Take our controller down with the window, before its tabs go.
+6. Refuse docking where the shell says so (`setDockingAllowed`): a Peek, and a tab in Little Arkt, also one that came there with
+   docked tools. Those move to their own window at once.
+7. **Keys the tools leave.** The shell sends every key to the tools while they have the keyboard, except Quit, Close Tab, Close Window,
+   New Tab, New Window and New Incognito Window, and Control-Tab, which opens the tab switcher. Give each key they do not use to
+   the main menu, also one without Command (F12,
+   Control-1), and an unused F6 to `handleUnhandledKeyDown` with the inspected tab. For a page, `ArktBrowserWindow::HandleKeyboardEvent`
+   gives only keys with Command to the menu. Unused keys of the tools arrive there too: `DevToolsWindow::HandleKeyboardEvent` hands
+   them to the window of the inspected page, but does not say that they come from the tools. Backspace is the exception: it never
+   comes back, with any modifier. (read in source)
+8. Answer `hasOpenTools` from `DevToolsWindow::GetInstanceForInspectedWebContents`, which finds docked and undocked tools. The shell asks it
+   before Clear Today and auto-archive: a tab with open tools stays. Chromium has the same rule for
+   [putting tabs to sleep](https://chromium.googlesource.com/chromium/src/+/refs/tags/160.0.8195.45/chrome/browser/performance_manager/policies/discard_eligibility_policy.cc#418).
+   (read in source)
+9. **Infobars.** While a tab has a docked view, keep no height free for its infobars in the page's container (`LayoutInfobars` in
+   `arkt_browser_window.mm`), as in HTML full screen. The shell puts page and tools below its strip. Lay out again when the view comes or goes.
+10. **Tools that refuse to close.** The tools' page can ask to stay (unsaved changes to a file). `DevToolsWindow` answers the inspected page's
+    delegate then, so our page observer hears nothing: end the pending close there too, for the tab, the window and moving the tools out.
 
 **Facade** (additive): event `DockedDevToolsChanged` with the tab; `dockedDevToolsForTab:`, returning the view and a layout object;
-`layoutForSize:` on it, returning two rectangles and whether to hide the page.
+`layoutForSize:` on it, returning two rectangles and whether to hide the page; whether a tab has open tools.
 
 **Traps**
 
 - **Switching tabs sends no event.** Chromium's own class notices this through its Views containers. (read in source) The shell must call
   `dockedDevToolsForTab:` each time it puts a tab into a pane, and give the page its focus back when the tools go.
 - **Little Arkt and popups:** Chromium's class allows docking only in normal windows. (read in source) There the tools open in their own
-  window, as today.
-- **Hide the page:** in some modes the layout asks for this. Hide the view, but do not unload it. (read in source for the flag)
+  window, as today. A tab that moves there with docked tools is the shell's to refuse (step 6).
+- **Hide the page:** the layout has a flag for this. Hide the view, but do not unload it. It needs an empty rectangle at 0, 0, and the tools'
+  page always sends at least 1 by 1, so nothing on Chromium 160 seems to set it. (read in source)
 - **Two ways to look at one tab.** With Split View, the event names the tab, not the window. Each pane keeps its own tools.
 - **Coordinates:** Chromium's rectangles start at the top, AppKit's at the bottom.
-- **Smallest size:** Chromium's layout keeps at least 250 points of width, or 72 of height, for the tools. (read in source) In a narrow
+- **Smallest size:** Chromium's layout keeps at least 250 points of width for tools on the right, and 72 of height for tools below. On the
+  left and undocked it keeps none. (read in source) In a narrow
   split pane little or nothing is left for the page. The design must say what happens.
-- **Undocked tools can still take part in the layout.** With device mode on, `GetInTabWebContents` returns the device toolbar's contents
-  although the tools are in their own window. (read in source) "Something came back" does not mean "docked", and undocking then must not
-  give the page the whole pane.
+- **Undocked tools still take part in the layout.** In every undocked state, not only with device mode on, `GetInTabWebContents` returns a
+  second contents for the device toolbar, although the tools are in their own window. Only tools made where docking was refused have none.
+  (read in source) "Something came back" does not mean "docked": ask `IsDocked` too, also before moving refused tools out. The view must stay
+  in the pane, because the page's rectangle is measured in it. With device mode off the page covers it completely, and it must not get the
+  keyboard: report it as the device bar, never as docked tools.
+- **Refusing docked tools costs their console.** Undocking through the tools' own page stores "undocked" as the choice for every tab, and
+  `DevToolsWindow::SetIsDocked` alone leaves that page drawing a hole for the inspected one. (read in source) Closing the tools and opening them
+  again avoids both and loses the console and the chosen element. This happens only to a tab that has docked tools when it moves to
+  Little Arkt. **Decided:** undock through the tools' own page, which keeps the console, and put the user's choice of side back at once. If
+  their page does not answer, close and open them again. The choice must also come back when Arkt stops in between.
+- **A breakpoint is not a hang.** Chromium does not call a page unresponsive while a debugger is attached to it. (read in source)
 
 **Smoke:** repeat the dock matrix of #586. Then: drag the divider; switch tabs with tools docked in one; undock and dock again; Cmd-Shift-D;
 device mode, also undocked while it is on; Split View with tools in both panes; full screen; 640 by 420; close the tab, then the window, with tools docked; 20 rounds of
-docking without a leak.
+docking without a leak. Reload, go to another site, and kill the page's process with tools docked. Stop at a breakpoint, then switch tabs, Spaces
+and windows, and close the tab. Prefer tools in their own window, open them, click into the page and type: the keys go to the page. Open tools
+in a background tab, then Clear Today: the tab stays. Move a tab with docked tools to Little Arkt (Option-Command-click its row): the tools go to a window of their own
+with the console as it was, and the next tab's tools still open docked at the same side. Do the same, stop Arkt by force at once, and start it again:
+the side is still the old one. Raise an infobar with tools docked: page and tools start right below it, and nothing is left free when they close.
+Change a file in the tools without saving, then close the tab and choose to stay: the tab can be closed again afterwards. In a narrow card the
+page is hidden behind the tools; Chrome keeps it there, so check that a video in it goes on.
+In Split View click into the tools of the other pane, then press Command-W: that pane's tab closes. In the tools, Command-Shift-C picks an
+element, and F12 and Control-2 still do what the menu says.
 
 **Shell needs:** the design comes first and has not been made. **Depends on:** the design, and the patch number.
 

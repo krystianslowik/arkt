@@ -166,5 +166,13 @@ import Testing
     }
     #expect(overrides([:]).autosaveDelay == nil)
   }
+
+  /// Without the override a build that takes overrides finds no other browser: never the real folder (#654).
+  @Test func otherBrowsersAreLookedForOnlyWhereTheOverrideSays() {
+    #expect(EnvironmentOverrides(environment: [:]).browsersDirectory == nil)
+    #expect(EnvironmentOverrides(environment: ["ARKT_BROWSERS_DIR": ""]).browsersDirectory == nil)
+    #expect(EnvironmentOverrides(environment: ["ARKT_BROWSERS_DIR": "/nonexistent/b"]).browsersDirectory?.path
+      == "/nonexistent/b")
+  }
 }
 #endif

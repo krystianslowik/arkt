@@ -353,4 +353,29 @@ final class SplitPageInfoTests: XCTestCase {
     XCTAssertFalse(harness.panel.isShown)
     harness.close()
   }
+
+  /// The sharing infobar of an unfocused pane (#931) focuses that pane and opens the page info for its tab: below its
+  /// own Toolbar, or below the sidebar's address bar while the Toolbar is hidden.
+  func testTheSharingInfobarOfAPaneOpensThatPanesPageInfo() throws {
+    let world = try Self.makeWorld([Self.secure, Self.insecure])
+    let harness = Harness(world.sidebar)
+    harness.controller.activate(node: world.panes[0])
+    let other = try XCTUnwrap(harness.tab(world.panes[1]))
+
+    harness.controller.showSiteControls(of: other)
+    XCTAssertEqual(harness.controller.currentTab, other)
+    XCTAssertEqual(harness.panel.tab, other)
+    XCTAssertTrue(harness.bar(1).isOpen)
+    harness.controller.showSiteControls(of: other)
+    XCTAssertFalse(harness.panel.isShown)
+
+    harness.controller.activate(node: world.panes[0])
+    harness.controller.toolbarSetting.isVisible = false
+    harness.settleResync()
+    harness.controller.showSiteControls(of: other)
+    XCTAssertEqual(harness.panel.tab, other)
+    XCTAssertTrue(harness.controller.urlBar.isOpen)
+    XCTAssertTrue(harness.engine.openedSiteSettings.isEmpty)
+    harness.close()
+  }
 }

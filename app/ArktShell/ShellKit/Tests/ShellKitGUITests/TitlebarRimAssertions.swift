@@ -92,3 +92,20 @@ func assertTitlebarStaysPut(_ window: NSWindow, _ label: String, relayouts: Bool
   window.appearance = nil
   window.layoutIfNeeded()
 }
+
+/// A change between light and dark while the window is open makes AppKit lay its titlebar out again. Both ways, as the
+/// Mac may be set to either.
+@MainActor
+func assertTitlebarSurvivesAppearanceChanges(_ window: NSWindow, _ label: String,
+                                             file: StaticString = #filePath, line: UInt = #line) throws {
+  XCTAssertTrue(window.isVisible, label, file: file, line: line)
+  window.layoutIfNeeded()
+  let placed = try titlebarGeometry(window, file: file, line: line)
+  for name in [NSAppearance.Name.aqua, .darkAqua, .aqua] {
+    window.appearance = NSAppearance(named: name)
+    window.layoutIfNeeded()
+    window.displayIfNeeded()
+    XCTAssertEqual(try titlebarGeometry(window, file: file, line: line), placed, "\(name.rawValue), \(label)",
+                   file: file, line: line)
+  }
+}

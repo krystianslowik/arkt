@@ -69,20 +69,20 @@ struct PrivatePageOrderTests {
     var order = PrivatePageOrder()
     let tabs = pages(20)
     for tab in tabs { order.append(tab) }
-    #expect(order.oldestClosable(shown: tabs[0], isPlaying: { _ in false }) == tabs[1], "the shown page is spared")
-    #expect(order.oldestClosable(shown: tabs[5], isPlaying: { _ in false }) == tabs[0])
+    #expect(order.oldestClosable(shown: tabs[0], isSpared: { _ in false }) == tabs[1], "the shown page is spared")
+    #expect(order.oldestClosable(shown: tabs[5], isSpared: { _ in false }) == tabs[0])
     let playing: Set<TabID> = [tabs[0], tabs[1], tabs[2]]
-    #expect(order.oldestClosable(shown: tabs[3], isPlaying: { playing.contains($0) }) == tabs[4],
+    #expect(order.oldestClosable(shown: tabs[3], isSpared: { playing.contains($0) }) == tabs[4],
             "pages playing sound are spared")
-    #expect(order.oldestClosable(shown: nil, isPlaying: { _ in false }) == tabs[0])
+    #expect(order.oldestClosable(shown: nil, isSpared: { _ in false }) == tabs[0])
   }
 
   @Test func `close oldest has no pick when every page is shown or playing`() {
     var order = PrivatePageOrder()
     let tabs = pages(20)
     for tab in tabs { order.append(tab) }
-    #expect(order.oldestClosable(shown: tabs[0], isPlaying: { $0 != tabs[0] }) == nil)
-    #expect(order.oldestClosable(shown: nil, isPlaying: { _ in true }) == nil)
+    #expect(order.oldestClosable(shown: tabs[0], isSpared: { $0 != tabs[0] }) == nil)
+    #expect(order.oldestClosable(shown: nil, isSpared: { _ in true }) == nil)
   }
 
   /// A muted page that still plays is spared; a muted page that went quiet keeps its mute button (`TabAudio`) but
@@ -97,7 +97,7 @@ struct PrivatePageOrderTests {
       tabs[2]: TabSnapshot(id: tabs[2]),
     ]
     #expect(TabAudio(isAudible: false, isMuted: true) == .muted, "the quiet muted page still shows its button")
-    let pick = order.oldestClosable(shown: tabs[2]) { snapshots[$0].map(PrivatePageOrder.isPlaying) ?? false }
+    let pick = order.oldestClosable(shown: tabs[2]) { snapshots[$0]?.isAudible ?? false }
     #expect(pick == tabs[1])
   }
 

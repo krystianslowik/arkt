@@ -12,6 +12,8 @@ public struct SafariExport: Sendable {
   private let historyFiles: [ZipFile.Entry]
 
   static let maxFileSize = 256 << 20
+  /// For the bookmarks and all histories together: they are in memory at the same time.
+  static let maxTotalSize = 512 << 20
   /// How far into a JSON file its kind is looked for. In small steps, so that little of a file is unpacked that turns
   /// out to hold something else, such as payment cards.
   private static let headSizes = [128, 256, 512, 1024, 4096]
@@ -26,11 +28,13 @@ public struct SafariExport: Sendable {
 
   /// Throws `BrowserReadProblem`: `unknownFormat` when the file is not a ZIP or holds neither bookmarks nor history,
   /// `damaged` when it could have held some in a file that cannot be read.
-  public init(file: URL) throws {
+  public init(file: URL) throws { try self.init(file: file, open: FileHandle.init(forReadingFrom:)) }
+
+  init(file: URL, open: @escaping FileOpening) throws {
     var histories: [ZipFile.Entry] = []
     var unreadable = 0
     do {
-      let archive = try ZipFile(url: file)
+      let archive = try ZipFile(url: file, open: open)
       func files(_ type: String) -> [ZipFile.Entry] {
         archive.entries.filter { ($0.fileName as NSString).pathExtension.lowercased() == type }
       }
@@ -58,6 +62,10 @@ public struct SafariExport: Sendable {
     unreadableFiles = unreadable
     guard bookmarksFile != nil || !historyFiles.isEmpty else {
       throw unreadable > 0 ? BrowserReadProblem.damaged : .unknownFormat
+    }
+    // The stated sizes hold: no file is unpacked beyond its own.
+    guard historyFiles.reduce(bookmarksFile?.size ?? 0, { $0 + $1.size }) <= Self.maxTotalSize else {
+      throw BrowserReadProblem.tooLarge
     }
   }
 
@@ -114,16 +122,17 @@ public struct SafariExport: Sendable {
     } catch { throw BrowserReadProblem(error) }
     guard document.metadata?.data_type ?? "history" == "history" else { throw BrowserReadProblem.unknownFormat }
 
+    let latest = ImportedDate.latest
     var summary = RecentHistory.Summary()
     var entries: [HistoryEntry] = []
     for item in document.history {
       guard let item = item.item, item.time_usec > 0, item.latest_visit_was_load_failure != true,
+        case let time = Date(timeIntervalSince1970: Double(item.time_usec) / 1_000_000), time <= latest,
         let address = ImportedAddress.cleaned(item.url)
       else {
         summary.skipped += 1
         continue
       }
-      let time = Date(timeIntervalSince1970: Double(item.time_usec) / 1_000_000)
       guard time >= oldest else {
         summary.tooOld += 1
         continue

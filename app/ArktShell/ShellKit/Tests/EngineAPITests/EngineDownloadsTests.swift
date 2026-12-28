@@ -79,6 +79,19 @@ struct EngineDownloadsTests {
     #expect(DownloadDangerType.asyncScanning.isScanning && !DownloadDangerType.asyncScanning.isHeldForDecision)
   }
 
+  @Test func `a download is off the record only when it started so, and Retry keeps it`() throws {
+    let engine = InMemoryEngine()
+    let url = URL(string: "https://files.example/a.bin")!
+    let normal = engine.beginDownload(url: url, filename: "a.bin", totalBytes: 10)
+    let incognito = engine.beginDownload(url: url, filename: "b.bin", totalBytes: 10, isOffTheRecord: true)
+    #expect(engine.download(normal)?.isOffTheRecord == false)
+    #expect(engine.download(incognito)?.isOffTheRecord == true)
+    engine.perform(.cancel, on: incognito)
+    engine.perform(.retry, on: incognito)
+    let retried = try #require(engine.downloads.last)
+    #expect(retried.id != incognito && retried.isOffTheRecord)
+  }
+
   @Test(arguments: DownloadDangerType.all)
   func `the in-memory engine opens a file only when its type is openable`(_ type: DownloadDangerType) {
     let engine = InMemoryEngine()

@@ -9,6 +9,9 @@ struct ArchiveDay: Equatable, Sendable {
   /// What VoiceOver reads.
   var label: String { "\(title), \(date)" }
 
+  /// The day in the middle of a sentence: "today", "yesterday" or the weekday, which keeps its capital.
+  var inSentence: String { ["Today", "Yesterday"].contains(title) ? title.lowercased() : title }
+
   init(title: String, date: String) {
     self.title = title
     self.date = date

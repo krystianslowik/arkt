@@ -12,18 +12,49 @@ extension ShellWindowController: LittleArktFlightDestination {
   /// mapping exist before the engine moves the tab, so the tab's first event here already has its row. False when
   /// the sidebar refuses the row; the tab then stays where it is.
   func receiveMovedTab(_ tab: TabID, in space: SpaceID?, dialog: JavaScriptDialog? = nil,
-                       question: PermissionRequest? = nil) -> Bool {
+                       question: PermissionRequest? = nil, prompts: [PagePrompt] = []) -> Bool {
+    if let target = space ?? currentSpace, !canReceive(tab, in: target) { return openAddress(of: tab, in: target) }
     guard let node = beginReceiving(tab, in: space) else { return false }
-    return finishReceiving(tab, node: node, dialog: dialog, question: question)
+    return finishReceiving(tab, node: node, dialog: dialog, question: question, prompts: prompts)
+  }
+
+  /// Whether `tab` can come to `space` with its page: a page cannot change its profile (#610).
+  private func canReceive(_ tab: TabID, in space: SpaceID) -> Bool {
+    sidebar.space(space).map { EngineProfileID($0.profile) } == engineProfile(ofTab: tab) ?? .default
+  }
+
+  /// `space` has another profile: the address of `tab` opens there as a new page, and the old one closes. The question
+  /// comes before (`ShellWindowSet.prepareOpenIn`), and opens the profile. False when it is not open or its page cannot
+  /// be made: then nothing changed, and the old page stays.
+  private func openAddress(of tab: TabID, in space: SpaceID) -> Bool {
+    guard !isPrivateWindow, let snapshot = engine.snapshot(of: tab),
+          let profile = sidebar.space(space)?.profile, isOpen(EngineProfileID(profile)) else { return false }
+    let url = snapshot.url ?? Self.blankPage
+    let title = snapshot.title.isEmpty ? HostDisplay.savedTitle(for: url) : snapshot.title
+    let node: NodeID
+    do {
+      node = try sidebar.addTab(url: url, title: title, in: .today(space), at: 0)
+    } catch {
+      onError?(.addTab, error)
+      return false
+    }
+    activate(node: node)
+    window?.makeKeyAndOrderFront(nil)
+    guard tabsByNode[node] != nil else {
+      sidebar.removeNode(node)                    // or a second try would add a second row
+      return false
+    }
+    engine.closeTab(tab, mode: .skipUnloadHandlers)
+    return true
   }
 
   /// The row at the top of Today in `space`, mapped to `tab` (the page itself is still in the Little Arkt window),
-  /// and that Space shown. Nil when the sidebar refuses the row.
+  /// and that Space shown. Nil when the sidebar refuses the row, or when the Space has another profile.
   func beginReceiving(_ tab: TabID, in space: SpaceID?) -> NodeID? {
     guard !isPrivateWindow, let snapshot = engine.snapshot(of: tab) else { return nil }       // #1203
     let url = snapshot.url ?? Self.blankPage
     let title = snapshot.title.isEmpty ? HostDisplay.savedTitle(for: url) : snapshot.title
-    guard let target = space ?? currentSpace ?? createSpace() else { return nil }
+    guard let target = space ?? currentSpace ?? createSpace(), canReceive(tab, in: target) else { return nil }
     let node: NodeID
     do {
       node = try sidebar.addTab(url: url, title: title, in: .today(target), at: 0)    // BH-079: the top of Today
@@ -31,7 +62,7 @@ extension ShellWindowController: LittleArktFlightDestination {
       onError?(.addTab, error)
       return nil
     }
-    _ = ensureEngineWindow()
+    _ = ensureEngineWindow(in: slot(of: engineProfile(of: node)))
     tabsByNode[node] = tab
     nodeByTab[tab] = node
     sidebarController.markLoaded(node: node)
@@ -45,15 +76,19 @@ extension ShellWindowController: LittleArktFlightDestination {
   /// (#455): the old selection already faded out, so it must not draw the previous fill now. A landing before the
   /// first arrival frame cleared nothing, so the previous fill stays as the no-flight path draws it. A pending
   /// JavaScript dialog of the page (`dialog`) is adopted before the move, as in Tab Handoff (#471): its panel shows
-  /// once the page is shown, and the answer reaches the page from this window only. So is a permission question.
+  /// once the page is shown, and the answer reaches the page from this window only. So are a permission question
+  /// and what the page asks for.
   func finishReceiving(_ tab: TabID, node: NodeID, clearingPrevious: Bool = false,
-                       dialog: JavaScriptDialog? = nil, question: PermissionRequest? = nil) -> Bool {
-    guard tabsByNode[node] == tab else { return false }
+                       dialog: JavaScriptDialog? = nil, question: PermissionRequest? = nil,
+                       prompts: [PagePrompt] = []) -> Bool {
+    guard tabsByNode[node] == tab, let target = ensureEngineWindow(in: slot(of: engineProfile(of: node))),
+          engine.canMoveTab(tab, to: target) else { return false }
     if let dialog { javaScriptDialogs.adopt(dialog) }
     if let question { messageCards.adopt(question) }
+    pagePrompts.adopt(prompts)
     let endedArrival = sidebarController.outline(containing: node)?.endArrival() ?? false
     sidebarController.endFavoriteSelectionFade()
-    engine.moveTab(tab, to: ensureEngineWindow())
+    engine.moveTab(tab, to: target)
     activate(node: node)
     if clearingPrevious, endedArrival { sidebarController.clearPrevious() }
     window?.makeKeyAndOrderFront(nil)

@@ -82,11 +82,23 @@ public final class OnboardingRecordStore {
   /// `flush()` for a quit whose main thread never runs a main-actor job again (SIGTERM, #298): blocks the calling
   /// thread until the write is done or `timeout` passed. A nil `timeout` has no bound, for tests.
   public func flushBlocking(atMost timeout: Duration?) -> Bool {
-    guard needsFlush else { return true }
-    let (call, number) = (submit(), revision)
+    let number = revision
+    guard let call = startFlush() else { return true }
     guard BlockingFlush.run(timeout: timeout, { await call.value }) == true else { return false }
     savedRevision = number
     return true
+  }
+
+  /// Starts the write of `flushBlocking` and does not wait; nil when nothing is unsaved. After a cancelled quit the
+  /// main actor hears that it landed.
+  func startFlush() -> Task<Bool, Never>? {
+    guard needsFlush else { return nil }
+    let (call, number) = (submit(), revision)
+    Task { [weak self] in
+      guard await call.value, let self else { return }
+      self.savedRevision = max(self.savedRevision, number)
+    }
+    return call
   }
 
   private func save() {

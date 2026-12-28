@@ -1,3 +1,4 @@
+import ArcImport
 import CoreBridge
 import EngineAPI
 import Foundation
@@ -28,6 +29,18 @@ enum AppEnvironment {
     try? FaviconStore(directory: location.directory.appendingPathComponent("Favicons", isDirectory: true))
   }
 
+  /// Where captures are saved (#646): `Pictures/Captures`; inside the data folder for a run that has its own.
+  static func captureDirectory(in location: DatabaseLocation) -> URL {
+    #if DEBUG || ARKT_SMOKE_BUILD || ARKT_TEST_SWITCHES
+    if ProcessInfo.processInfo.environment["ARKT_DATA_DIR"] != nil {
+      return location.directory.appendingPathComponent("Captures", isDirectory: true)
+    }
+    #endif
+    let pictures = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
+      ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Pictures", isDirectory: true)
+    return pictures.appendingPathComponent("Captures", isDirectory: true)
+  }
+
   /// Arc's data folder; read only after the user asks for an import. Debug and Profile builds may point it at a
   /// fixture copy.
   static var arcDirectory: URL {
@@ -38,6 +51,27 @@ enum AppEnvironment {
     #endif
     return FileManager.default.homeDirectoryForCurrentUser
       .appendingPathComponent("Library/Application Support/Arc", isDirectory: true)
+  }
+
+  /// The folder with the other browsers' data (#654). A build that takes overrides looks only where
+  /// `ARKT_BROWSERS_DIR` says, and finds no browser without it: a test or development run never reads a real one.
+  static var otherBrowsersDirectory: URL? {
+    #if DEBUG || ARKT_SMOKE_BUILD || ARKT_TEST_SWITCHES
+    return overrides.browsersDirectory
+    #else
+    return BrowserFinder.defaultRoot()
+    #endif
+  }
+
+  /// Where an import keeps its copies, and where a launch looks for those of an import that was cut short. A UI test
+  /// names its own folder, because its sandboxed runner has another temporary folder than the app.
+  static var scratchDirectory: URL {
+    #if DEBUG
+    if let path = ProcessInfo.processInfo.environment["ARKT_SCRATCH_DIR"], !path.isEmpty {
+      return URL(fileURLWithPath: path, isDirectory: true)
+    }
+    #endif
+    return FileManager.default.temporaryDirectory
   }
 
   /// The defaults that hold app-level settings (the Toolbar). Debug and Profile builds use the

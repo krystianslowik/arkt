@@ -17,12 +17,16 @@ public final class InfobarPresenter {
   private let engine: any EngineClient
   let host: AnchoredPanelHost
   private let anchor: @MainActor (TabID) -> NSView?
+  /// The page's view where the strip points at more than it (over docked Developer Tools, #996).
+  var page: (@MainActor (TabID) -> NSView?)?
   /// Gives the keyboard to `tab`'s page when it leaves the strip (Esc, F6, the strip going down while it held it). The
   /// window sets it.
   public var focusPage: (@MainActor (TabID) -> Void)?
   /// Gives the keyboard to `tab`'s page at its first or last element when Tab or Shift-Tab leaves the strip off an end
   /// (#930). The window sets it; without it the page gets its own focus back through `focusPage`.
   public var focusPageAtEdge: (@MainActor (TabID, PageFocusEdge) -> Void)?
+  /// Opens the page info of `tab`, for the Captured Surface Control button (#931). The window sets it.
+  var showSiteControls: (@MainActor (TabID) -> Void)?
   /// Called after the height of a tab's strip may have changed: its rows changed, or its page entered or left HTML
   /// fullscreen. The window sets it, to place a sheet that is up again (#951).
   public var heightDidChange: (@MainActor () -> Void)?
@@ -58,6 +62,18 @@ public final class InfobarPresenter {
   public func height(of tab: TabID) -> CGFloat {
     guard !isFullscreen(tab) else { return 0 }
     return CGFloat(infobars[tab]?.count ?? 0) * InfobarMetrics.rowHeight
+  }
+
+  /// The strips over the pages on screen, in the coordinates of `host`, a view of the same window.
+  func areas(in host: NSView) -> [CGRect] {
+    infobars.keys.compactMap { tab in
+      let height = height(of: tab)
+      guard height > 0, let page = anchor(tab), page.window === host.window else { return nil }
+      var area = page.convert(page.bounds, to: host)
+      if !host.isFlipped { area.origin.y = area.maxY - height }
+      area.size.height = height
+      return area
+    }
   }
 
   /// An element of `tab`'s page fills the screen (HTML fullscreen), as the engine reports it now.
@@ -120,7 +136,7 @@ public final class InfobarPresenter {
   /// keyboard then.
   public func focusStrip(of tab: TabID?, holding responder: NSResponder?) -> Bool {
     let target = tab ?? infobars.keys.first { tab in
-      guard let view = responder as? NSView, let page = anchor(tab) else { return false }
+      guard let view = responder as? NSView, let page = page?(tab) ?? anchor(tab) else { return false }
       return view.isDescendant(of: page)
     }
     guard let target, let strip = strip(for: target) else { return false }
@@ -134,7 +150,7 @@ public final class InfobarPresenter {
   /// strip.
   public func focusStrip(leaving view: NSView, reverse: Bool) -> Bool {
     let target = infobars.keys.first { tab in
-      guard let page = anchor(tab) else { return false }
+      guard let page = page?(tab) ?? anchor(tab) else { return false }
       return view.isDescendant(of: page)
     }
     guard let target, let strip = strip(for: target) else { return false }
@@ -159,6 +175,7 @@ public final class InfobarPresenter {
       let panel = InfobarPanel(infobars: list, width: width)
       if let reduceMotion { panel.reduceMotion = reduceMotion }
       panel.onAction = { [weak self] infobar, action in self?.engine.act(on: infobar.id, action: action) }
+      panel.onSiteControls = { [weak self] infobar in self?.showSiteControls?(infobar.tab) }
       // The page takes the keyboard back only while it is on screen in this window.
       panel.onKeyboardExit = { [weak self] edge in
         guard let self, anchor(tab) != nil else { return }

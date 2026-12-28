@@ -16,7 +16,7 @@ final class AppCommands: NSObject {
   private var session: AppSession? { composition?.session }
 
   /// File > New Window (Cmd-N, KB-005): a window on the same Spaces, without a page until the user picks one.
-  @objc func newWindow(_ sender: Any?) { session?.windows.openWindow(opensFirstTab: false) }
+  @objc func newWindow(_ sender: Any?) { session?.windows.openNewWindow() }
 
   /// File > New Blank Window (Ctrl-Cmd-N, KB-006, BH-170): the same window, with no sidebar items.
   @objc func newBlankWindow(_ sender: Any?) {
@@ -86,7 +86,7 @@ extension AppCommands: NSMenuItemValidation {
     guard let session else { return false }
     switch menuItem.action {
     case #selector(importFromArc(_:)):
-      session.refreshArcImportAvailability()           // off main; applies from the next validation
+      session.refreshArcImportAvailability()           // off main, for the empty state and the first page
       return session.canImportFromArc
     case #selector(showSettings(_:)):
       return true

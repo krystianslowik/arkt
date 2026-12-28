@@ -35,6 +35,7 @@ struct ControlStyleLintTests {
             "LittleArkt/LittleArktTopBar.swift": 1,               // the color swatch of 10
             "Extensions/ExtensionsPanelModel.swift": 2,           // the dot and the insertion line
             "Peek/PeekLayout.swift": 1,                           // the grabber
+            "Capture/CaptureGeometry.swift": 1,                   // the round handles of a capture's frame
             "Onboarding/Particles/ParticleFormationBuilder.swift": 1])
 
   /// A button's height with a value of its own.
@@ -61,6 +62,7 @@ struct ControlStyleLintTests {
             "TabSwitcher/TabSwitcherView.swift": 1, "Onboarding/OnboardingStage.swift": 2,
             "Onboarding/OnboardingStepView.swift": 1,
             "CommandBar/CommandBarScrollerView.swift": 1,         // the scroller, as the system draws it
+            "Boosts/BoostPanelControls.swift": 1,                 // the round swatches
             "Onboarding/OnboardingControls.swift": 5])            // swatches and the check mark's disc
 
   static let rules = [circular, bezel, corner, height, capsule]
@@ -69,6 +71,7 @@ struct ControlStyleLintTests {
   static let ungrouped: [String: String] = [
     "Settings/SettingsPanes.swift": "one button to a row",
     "Settings/SettingsPanes+Extensions.swift": "one button to a row",
+    "Settings/SettingsPanes+Profiles.swift": "makes the buttons that SettingsProfileBlock groups",
     "Import/BrowserDataImportSheet.swift": "makes the buttons that ImportContentView groups",
   ]
 
@@ -157,6 +160,7 @@ struct ControlStyleLintTests {
     "ThemeCreator/ThemeCreatorControls.swift": 1,                 // the ring around a round swatch
     "Extensions/ExtensionsPanelRow.swift": 1, "Extensions/ExtensionsPanelView.swift": 1,
     "Peek/PeekOverlayView.swift": 1,
+    "Capture/CaptureAreaView.swift": 1,                           // the round handles of a capture's frame
     "Onboarding/OnboardingStage.swift": 6, "Onboarding/OnboardingThemeViews.swift": 6,
   ]
 

@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import EngineAPI
 import Motion
 
 /// Favicon (16 pt at x 10), title (14 pt medium at x 34), the audio button of a page that plays or is muted (#364)
@@ -24,6 +25,9 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
   private var closeSelector: Selector?
   private var audioSelector: Selector?
   public private(set) var audio: TabAudio = .silent
+  /// The page's camera, microphone and screen sign (#117), at the row's end or left of the buttons that show. Made
+  /// for the first page that uses one.
+  private(set) var mediaSign: MediaUseSign?
 
   /// What the X does for this row; nil (folders) never shows it.
   public private(set) var closeAction: RowCloseAction?
@@ -127,7 +131,7 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
   public private(set) var isClosing = false
 
   public func configure(title: String, image: NSImage, flavor: ThemeFlavor, closeAction: RowCloseAction? = nil,
-                        isClosing: Bool = false, audio: TabAudio = .silent) {
+                        isClosing: Bool = false, audio: TabAudio = .silent, mediaUse: TabMediaUse = []) {
     if isClosing != self.isClosing {
       self.isClosing = isClosing
       let alpha: CGFloat = isClosing ? Self.closingAlpha : 1
@@ -142,6 +146,7 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
       styleCloseButton()
     }
     applyAudio(audio, animated: false)
+    setMediaUse(mediaUse)
     self.closeAction = closeAction
     labelCloseButton()
     if closeAction == nil { setCloseButtonShown(false, animated: false) }
@@ -178,10 +183,24 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
     }
   }
 
+  /// The sign is there at once and gone at once: it says what is so now.
+  func setMediaUse(_ use: TabMediaUse) {
+    if mediaSign == nil {
+      guard !use.isEmpty else { return }
+      let sign = MediaUseSign()
+      mediaSign = sign
+      addSubview(sign)
+    }
+    mediaSign?.flavor = flavor
+    mediaSign?.use = use
+    layoutTitle()
+  }
+
   public override func prepareForReuse() {
     super.prepareForReuse()
     setCloseButtonShown(false, animated: false)
     applyAudio(.silent, animated: false)
+    setMediaUse([])
     if isRenaming { endRename(commit: true) }
   }
 
@@ -302,17 +321,24 @@ public final class SidebarTabCellView: NSTableCellView, NSTextFieldDelegate {
   }
 
   /// The title ends before the audio button while there is one, else before the X while it is shown, else at the
-  /// usual trailing inset.
+  /// usual trailing inset. The sign of a page that uses a camera or a microphone (#117) ends where the audio button's
+  /// glyph does, in every row and under the pointer too: the X has its place after it.
   private func layoutTitle() {
     let titleHeight = ceil(titleField.intrinsicContentSize.height)
     let titleX = SidebarMetrics.titleLeading
     let closeStart = bounds.width - SidebarMetrics.closeButtonTrailing - SidebarMetrics.closeButtonSize
-    let end = if audio != .silent {
+    var end = if audio != .silent {
       closeStart - SidebarMetrics.audioButtonGap - SidebarMetrics.audioButtonSize - SidebarMetrics.closeButtonTitleGap
     } else if isCloseButtonShown {
       closeStart - SidebarMetrics.closeButtonTitleGap
     } else {
       bounds.width - SidebarMetrics.titleTrailing
+    }
+    if let mediaSign, !mediaSign.use.isEmpty {
+      if audio == .silent {
+        end = closeStart - SidebarMetrics.audioButtonGap - (SidebarMetrics.audioButtonSize - MediaUseSign.glyphSize) / 2
+      }
+      end = mediaSign.place(inRowFrom: titleX, maxX: end, midY: bounds.midY)
     }
     titleField.frame = NSRect(x: titleX, y: ((bounds.height - titleHeight) / 2).rounded(),
                               width: max(0, end - titleX), height: titleHeight)
@@ -622,12 +648,14 @@ enum SidebarGlyphs {
   static let letterFill = ShellTokens.letterTileFill
   static let letterInk = ShellTokens.primaryText
 
+  /// `fill`: the tile's, for a surface other than the colored sidebar.
   static func letter(for title: String, url: URL?, flavor: ThemeFlavor, size: CGFloat, scale: CGFloat,
-                     cache: SymbolImageCache = .shared) -> NSImage {
+                     fill token: TokenPair = letterFill, cache: SymbolImageCache = .shared) -> NSImage {
     let letter = letterText(title: title, url: url)
-    let fill = letterFill.resolve(flavor)
+    let fill = token.resolve(flavor)
     let ink = letterInk.resolve(flavor)
-    return cache.bitmap(key: "letter-\(letter)-\(flavor)", size: size, scale: scale) { rect in
+    let surface = token == letterFill ? "" : "-\(fill.red)-\(fill.alpha)"
+    return cache.bitmap(key: "letter-\(letter)-\(flavor)\(surface)", size: size, scale: scale) { rect in
       let path = ControlStyle.bezier(in: rect, corner: rect.height * 0.25)
       fill.nsColor().setFill()
       path.fill()
