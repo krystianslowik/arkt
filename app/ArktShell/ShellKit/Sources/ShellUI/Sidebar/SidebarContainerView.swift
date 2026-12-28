@@ -45,6 +45,12 @@ public final class SpaceDotsView: NSView {
   }
   public var flavor: ThemeFlavor = .light { didSet { if flavor != oldValue { applyColors(force: true) } } }
   public var onSelect: (@MainActor (Int) -> Void)?
+  /// The menu of the Space at an index (#1271): a right-click or Ctrl-click on its dot, and VoiceOver's Show Menu.
+  var menuProvider: (@MainActor (Int) -> NSMenu?)?
+  /// Shows a menu that VoiceOver asked for under its dot; tests replace it to record the request.
+  var presentMenu: @MainActor (NSMenu, NSPoint, NSView) -> Void = { menu, point, view in
+    menu.popUp(positioning: nil, at: point, in: view)
+  }
   /// How far the dot strip is scrolled (0 when the dots fit).
   public private(set) var scrollOffset: CGFloat = 0
   private var dots: [CALayer] = []
@@ -101,7 +107,8 @@ public final class SpaceDotsView: NSView {
     paintedMarks = []
     resolveMarks()
     elements = (0..<count).map { index in
-      let element = SpaceDotElement { [weak self] in self?.onSelect?(index) }
+      let element = SpaceDotElement(onPress: { [weak self] in self?.onSelect?(index) },
+                                    onShowMenu: { [weak self] in self?.showMenu(at: index) })
       element.setAccessibilityParent(self)
       element.setAccessibilityRole(.button)
       element.setAccessibilityIdentifier(AXID.Sidebar.spaceDot)
@@ -354,7 +361,26 @@ public final class SpaceDotsView: NSView {
   public override func mouseDown(with event: NSEvent) {
     let point = convert(event.locationInWindow, from: nil)
     guard bounds.contains(point) else { return }
-    if let index = (0..<count).first(where: { dotFrame($0).contains(point) }) { onSelect?(index) }
+    guard let index = dotIndex(at: point) else { return }
+    if event.modifierFlags.contains(.control) {
+      if let menu = menuProvider?(index) { NSMenu.popUpContextMenu(menu, with: event, for: self) }
+    } else {
+      onSelect?(index)
+    }
+  }
+
+  /// A right-click opens the menu of the Space under the pointer and leaves the current one as it is.
+  public override func menu(for event: NSEvent) -> NSMenu? {
+    let point = convert(event.locationInWindow, from: nil)
+    guard bounds.contains(point), let index = dotIndex(at: point) else { return super.menu(for: event) }
+    return menuProvider?(index)
+  }
+
+  private func dotIndex(at point: NSPoint) -> Int? { (0..<count).first { dotFrame($0).contains(point) } }
+
+  private func showMenu(at index: Int) {
+    guard index < count, let menu = menuProvider?(index) else { return }
+    presentMenu(menu, NSPoint(x: visibleFrame(index).minX, y: bounds.maxY), self)
   }
 
   /// Scrolls the strip when the dots overflow: trackpad deltas as they come, wheel lines one dot each. A vertical
@@ -390,9 +416,11 @@ enum SpaceDockIconPaint {
 final class SpaceDotElement: NSAccessibilityElement {
   /// Immutable and `Sendable`, so a press arriving off the main thread can read it safely.
   private let onPress: @MainActor @Sendable () -> Void
+  private let onShowMenu: @MainActor @Sendable () -> Void
 
-  init(onPress: @escaping @MainActor @Sendable () -> Void) {
+  init(onPress: @escaping @MainActor @Sendable () -> Void, onShowMenu: @escaping @MainActor @Sendable () -> Void) {
     self.onPress = onPress
+    self.onShowMenu = onShowMenu
     super.init()
   }
 
@@ -400,6 +428,12 @@ final class SpaceDotElement: NSAccessibilityElement {
   override func accessibilityPerformPress() -> Bool {
     let press = onPress
     DispatchQueue.main.async { press() }
+    return true
+  }
+
+  override func accessibilityPerformShowMenu() -> Bool {
+    let show = onShowMenu
+    DispatchQueue.main.async { show() }
     return true
   }
 }

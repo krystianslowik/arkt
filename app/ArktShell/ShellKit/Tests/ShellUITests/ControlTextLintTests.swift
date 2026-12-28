@@ -20,11 +20,11 @@ struct ControlTextLintTests {
 
   /// Receivers that are no controls: windows, plain views, rows and elements. `editor` is a text view, `cell` is the
   /// cell itself, `header` the command bar's group header, a text field that is listed as itself, and `super` its
-  /// override.
+  /// override. `menu` is always an `NSMenu`, which has no cell: never give a pop-up button that name.
   static let views: Set<String> = [
     "panel",
     "window", "element", "stageElement", "row", "rowView", "tile", "bar", "list", "card", "details", "hintView",
-    "editor", "emptyView", "checkbox", "header", "cell", "super", "progressBar",
+    "editor", "emptyView", "checkbox", "header", "cell", "super", "menu", "progressBar",
   ]
 
   static let appKitControls: Set<String> = [

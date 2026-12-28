@@ -294,6 +294,7 @@ extension ShellWindowController {
     if splitState.reflowAfterClose?.pane == node { splitState.reflowAfterClose = nil }   // #892: the pane stayed
     for (target, pending) in pendingArchives where pending.tabs.contains(tab) {
       pendingArchives[target] = nil
+      for index in reportedClears.indices { reportedClears[index].rows.removeAll { $0 == target } }
       for other in pending.tabs { if let node = nodeByTab[other] { sidebarController.setClosing(node, false) } }
     }
     if sidebar.node(node) == nil { engine.closeTab(tab, mode: .skipUnloadHandlers) }
@@ -313,7 +314,16 @@ extension ShellWindowController {
     if sidebar.node(target) != nil {                 // gone: nothing to archive
       archive(target, heldCurrent: pending.heldCurrent && pending.space == currentSpace)
     }
+    tellReportedClears()
     return true
+  }
+
+  /// Whether closing the page of `node`, or the Peek it keeps hidden, would ask first or is asking now.
+  func pageHoldsClose(_ node: NodeID) -> Bool {
+    guard let tab = tabsByNode[node] else { return false }
+    return [tab, peek.hiddenPeeks[tab]?.tab].contains {
+      $0.flatMap(engine.snapshot(of:)).map { $0.wouldHoldClose || $0.isClosing } == true
+    }
   }
 
   /// Nodes auto-archive must skip this pass (Decision 11): a tab whose close would be held by a leave-site prompt, or

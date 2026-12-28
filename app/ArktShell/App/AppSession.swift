@@ -459,6 +459,14 @@ final class AppSession {
   private func makeSpacesSection() -> SpacesSectionController {
     let section = windows.makeSpacesSection()
     section.onTabEnteredToday = { [weak self] id in self?.source.markInactive([id], at: .now) }
+    section.onArchive = { [weak self] ids in self?.archive.archive(ids, reason: .manual) }
+    section.onReopenArchived = { [weak self] rows in
+      guard let self else { return [:] }
+      let nodes = self.archive.restoreRecent(rows, fallbackSpace: self.source.spaceOrder.first).mapValues(\.nodeID)
+      self.loadFavicons(of: Array(nodes.values))
+      return nodes
+    }
+    section.onRemoveSpace = { [weak self] id in self?.archive.removeSpace(id) }
     section.storedFavicons = { [weak self] ids in await self?.faviconWriter?.loadStored(ids).value ?? [:] }
     return section
   }

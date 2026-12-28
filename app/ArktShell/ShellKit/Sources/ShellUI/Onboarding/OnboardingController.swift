@@ -795,11 +795,11 @@ public final class OnboardingController {
       if let created = createdSpace { sidebar.setTheme(created, to: chosen.resolvedTheme) }
     case (.firstRun, let first?):
       if !chosen.name.trimmingCharacters(in: .whitespaces).isEmpty { sidebar.renameSpace(first, to: chosen.resolvedName) }
-      if !chosen.selectedSwatch.isOwn { sidebar.setTheme(first, to: chosen.resolvedTheme) }
+      if !chosen.selectedSwatch.isOwn { sidebar.pickTheme(first, chosen.resolvedTheme) }
     case (.reentry, _):
       guard let space = window.currentSpace, keeping else { return }
       if !chosen.name.trimmingCharacters(in: .whitespaces).isEmpty { sidebar.renameSpace(space, to: chosen.resolvedName) }
-      if !chosen.selectedSwatch.isOwn { sidebar.setTheme(space, to: chosen.resolvedTheme) }
+      if !chosen.selectedSwatch.isOwn { sidebar.pickTheme(space, chosen.resolvedTheme) }
     }
   }
 

@@ -14,6 +14,10 @@ protocol SpacesColumnOwner: AnyObject {
   func setFolder(_ node: NodeID, open: Bool)
   func moveFocus(from column: SpacesColumnView, by step: Int)
   func menu(for nodes: [NodeID], in space: SpaceID) -> NSMenu?
+  /// The menu of a Space, at the head of its column (#1271).
+  func spaceMenu(for space: SpaceID) -> NSMenu?
+  func rename(_ space: SpaceID, to title: String)
+  func reveal(_ column: SpacesColumnView)
   func moveTargets(from space: SpaceID) -> [SpacesTarget]
   func move(_ nodes: [NodeID], toSpace space: SpaceID)
   func beginDrag(of nodes: [NodeID])
@@ -35,7 +39,7 @@ struct SpacesTarget: Equatable, Sendable {
 /// One Space on the board: its swatch, name and number of tabs, then its rows in a table that scrolls up and down. The
 /// whole column takes drops. Frames are set in `layout()`.
 @MainActor
-final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate {
+final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
   let space: SpaceID
   weak var owner: (any SpacesColumnOwner)?
   private(set) var column: SpacesColumn
@@ -44,6 +48,9 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
   let well = SpacesWellView(frame: .zero)
   let titleField = NSTextField(labelWithString: "")
   let countField = NSTextField(labelWithString: "")
+  private let renameFill = NSView(frame: .zero)
+  private(set) var isRenaming = false
+  private var renameCancelled = false
   private let plate = CALayer()
   private let swatch = CAGradientLayer()
   /// Where dragged rows land. Two show when pinned and other rows both keep their sections.
@@ -71,6 +78,11 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
     countField.font = .monospacedDigitSystemFont(ofSize: ShellType.caption.size, weight: .regular)
     countField.alignment = .right
     for field in [titleField, countField] { field.hideFromAccessibility() }
+    titleField.delegate = self
+    titleField.focusRingType = .none
+    renameFill.wantsLayer = true
+    ControlStyle.round(renameFill.layer, corner: SidebarMetrics.spaceRenameFillCornerRadius)
+    renameFill.isHidden = true
     table.column = self
     table.dataSource = self
     table.delegate = self
@@ -93,7 +105,7 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
       line.zPosition = 1
       table.layer?.addSublayer(line)
     }
-    for view in [titleField, countField, scrollView, well] as [NSView] { addSubview(view) }
+    for view in [renameFill, titleField, countField, scrollView, well] as [NSView] { addSubview(view) }
     setAccessibilityElement(true)
     setAccessibilityRole(.group)
     setAccessibilityIdentifier(AXID.LibrarySpaces.column)
@@ -222,7 +234,7 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
   }
 
   private func showHeader() {
-    titleField.stringValue = column.title
+    if !isRenaming { titleField.stringValue = column.title }   // a change of the board leaves a name being typed alone
     titleField.toolTip = column.title
     countField.stringValue = column.tabCount.formatted()
     setAccessibilityLabel(column.accessibilityLabel)
@@ -244,6 +256,7 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
     titleField.textColor = ShellTokens.primaryText.resolve(flavor).nsColor()
     countField.textColor = ShellTokens.secondaryText.resolve(flavor).nsColor()
     ArchiveMotion.set {
+      renameFill.layer?.backgroundColor = ShellTokens.sidebarItemBackground.resolve(flavor).cgColor
       plate.backgroundColor = plateFill.resolve(flavor).cgColor
       IncreasedContrast.setEdge(on: plate, increased: ControlStyle.increaseContrast(), flavor: flavor)
       for line in dropLines { line.backgroundColor = SpacesTokens.dropLine.resolve(flavor).cgColor }
@@ -290,6 +303,7 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
     let titleX = swatch.frame.maxX + SpacesMetrics.headerGap - 2
     titleField.frame = NSRect(x: titleX, y: (middle - titleHeight / 2).rounded(),
                               width: max(0, countX - SpacesMetrics.headerGap - titleX), height: titleHeight)
+    renameFill.frame = titleField.frame.insetBy(dx: -2, dy: -3)
     let top = SpacesMetrics.headerTop + SpacesMetrics.headerHeight
     scrollView.frame = NSRect(x: inner.minX, y: top, width: inner.width,
                               height: max(0, bounds.height - top - SpacesMetrics.columnPadding))
@@ -440,6 +454,75 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
     menu.popUp(positioning: nil, at: point, in: self)
   }
 
+  // MARK: The head: the menu of the Space (#1271) and its name
+
+  /// The swatch, the name and the count, over the whole width of the column.
+  var headRect: NSRect {
+    NSRect(x: 0, y: 0, width: bounds.width, height: SpacesMetrics.headerTop + SpacesMetrics.headerHeight)
+  }
+
+  override func menu(for event: NSEvent) -> NSMenu? {
+    guard headRect.contains(convert(event.locationInWindow, from: nil)) else { return super.menu(for: event) }
+    return owner?.spaceMenu(for: space)
+  }
+
+  /// The labels of the head take no clicks, so a right-click on the name reaches the column.
+  override func hitTest(_ point: NSPoint) -> NSView? {
+    let hit = super.hitTest(point)
+    return !isRenaming && (hit === titleField || hit === countField) ? self : hit
+  }
+
+  override func accessibilityPerformShowMenu() -> Bool {
+    guard let menu = owner?.spaceMenu(for: space) else { return false }
+    presentMenu(menu, NSPoint(x: titleField.frame.minX, y: headRect.maxY))
+    return true
+  }
+
+  /// Opens the name for editing with all of it selected, as in the sidebar.
+  func beginRename() {
+    guard !isRenaming, let window else { return }
+    owner?.reveal(self)
+    isRenaming = true
+    renameCancelled = false
+    titleField.isEditable = true
+    titleField.isSelectable = true
+    titleField.setAccessibilityElement(true)
+    titleField.cell?.setAccessibilityElement(true)
+    titleField.setAccessibilityLabelWithCell("Space name")
+    renameFill.isHidden = false
+    if window.makeFirstResponder(titleField) { titleField.currentEditor()?.selectAll(nil) } else { finishRename() }
+  }
+
+  /// Return saves, Escape keeps the old name.
+  func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+    switch selector {
+    case #selector(NSResponder.cancelOperation(_:)): renameCancelled = true
+    case #selector(NSResponder.insertNewline(_:)): break
+    default: return false
+    }
+    if window?.makeFirstResponder(column.lines.isEmpty ? nil : table) != true {
+      titleField.abortEditing()
+      finishRename()
+    }
+    return true
+  }
+
+  /// Every way out of the field ends here: Return, Escape, a click elsewhere, the column going away.
+  func controlTextDidEndEditing(_ notification: Notification) { finishRename() }
+
+  private func finishRename() {
+    guard isRenaming else { return }
+    isRenaming = false
+    let typed = titleField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    titleField.isEditable = false
+    titleField.isSelectable = false
+    titleField.hideFromAccessibility()
+    renameFill.isHidden = true
+    titleField.stringValue = column.title
+    if !renameCancelled, !typed.isEmpty, typed != column.title { owner?.rename(space, to: typed) }
+    needsLayout = true
+  }
+
   // MARK: Accessibility
 
   static let movePrefix = "Move to "
@@ -486,7 +569,9 @@ final class SpacesColumnView: NSView, NSTableViewDataSource, NSTableViewDelegate
   }
 
   /// The proxy table stands for the scroll view; an empty Space says so in its label.
-  override func accessibilityChildren() -> [Any]? { column.lines.isEmpty ? [] : [table.axProxyRows.element] }
+  override func accessibilityChildren() -> [Any]? {
+    (isRenaming ? [titleField] : []) + (column.lines.isEmpty ? [] : [table.axProxyRows.element])
+  }
 
   // MARK: Drag source
 

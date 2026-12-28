@@ -267,7 +267,7 @@ struct KeptCopyTests {
       let backup = try await ArktLaunchTests.backup(state.database, location, at: 6)
       try state.database.close()
 
-      #expect(try PreUpdateBackupTests.stored(location.databaseURL).version == 7)
+      #expect(try PreUpdateBackupTests.stored(location.databaseURL).version == SidebarStorageFormat.currentVersion)
       let copies = try PreUpdateBackupTests.preUpdate(location)
       #expect(copies.map(\.lastPathComponent) == [Backups.fileName(for: Self.at(1))])
       #expect(try PreUpdateBackupTests.stored(try #require(copies.first)) == (6, body))

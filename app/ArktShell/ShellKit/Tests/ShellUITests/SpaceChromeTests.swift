@@ -51,7 +51,7 @@ struct SpaceHeaderDragTests {
 
 @MainActor
 struct SpaceOptionsMenuTests {
-  @Test func menuOffersIconThemeAndADisabledProfile() throws {
+  @Test func menuOffersIconThemeAndTheCommands() throws {
     let stub = StubSidebar()
     let id = stub.addSpace(title: "A", theme: SpaceThemeCatalog.paper)
     stub.setIcon(id, to: .symbol("star"))
@@ -60,11 +60,9 @@ struct SpaceOptionsMenuTests {
 
     let menu = page.makeOptionsMenu()
     #expect(menu.accessibilityIdentifier() == AXID.Sidebar.spaceMenu)
-    // Collapse Pinned (BH-065) ends the menu; with no pinned tabs it is disabled.
-    #expect(menu.items.map(\.title) == ["Icon", "Theme", "Profile", "", "Collapse Pinned"])
-    let profile = menu.items[2]
-    #expect(profile.isEnabled == false)
-    #expect(profile.action == nil)
+    #expect(menu.accessibilityLabel() == "A, Space Options")
+    let commands = SpaceMenu.entries(for: id, state: SpaceMenuState()).map(\.title)
+    #expect(menu.items.map(\.title) == ["Icon", "Theme", ""] + commands)
 
     let icons = try #require(menu.item(withTitle: "Icon")?.submenu)
     #expect(icons.items.filter { !$0.isSeparatorItem }.map(\.title)

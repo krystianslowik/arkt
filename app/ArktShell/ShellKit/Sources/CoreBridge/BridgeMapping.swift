@@ -62,7 +62,8 @@ enum BridgeMapping {
   static func spaceInfo(_ space: SidebarModel.Space) -> SidebarSpaceInfo {
     SidebarSpaceInfo(
       id: space.id, title: space.title, profile: space.profile, theme: theme(space.theme),
-      usesDefaultTheme: usesDefaultTheme(space.theme), icon: icon(space.icon))
+      usesDefaultTheme: usesDefaultTheme(space.theme),
+      keptTheme: usesDefaultTheme(space.keptTheme) ? nil : theme(space.keptTheme), icon: icon(space.icon))
   }
 
   /// `theme(_:)` draws `bridgeDefault` for these.
