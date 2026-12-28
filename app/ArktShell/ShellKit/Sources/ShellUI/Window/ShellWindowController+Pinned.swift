@@ -10,7 +10,7 @@ enum PinnedTabState: Equatable, Sendable {
 }
 
 /// Pinned tabs (BH-055 to BH-061): pin / unpin (Cmd-D, KB-012), reset to the pinned URL (KB-041, the favicon click
-/// of GS-005 and its Cmd-click of BH-058), Reset Space (BH-059), Replace Pin with Current Page (BH-060) and
+/// of GS-005 and its Cmd-click of BH-058), Reset Pinned Tabs (BH-059), Replace Pin with Current Page (BH-060) and
 /// Separate From Pinned Tab (BH-061).
 ///
 /// The pinned URL is the sidebar node's `url`: engine navigations of a pinned or Favorite tab never reach it
@@ -155,16 +155,30 @@ extension ShellWindowController {
     }
   }
 
-  // MARK: Reset Space (BH-059)
+  // MARK: Reset Pinned Tabs (BH-059)
 
-  /// Spaces > Reset Space: every loaded pinned tab of the current Space that navigated away (foldered and split
-  /// tabs included) returns to its pinned URL. Unloaded pins already show it.
+  /// Spaces > Reset Pinned Tabs (BH-059): every loaded pinned tab of the current Space that navigated away
+  /// (foldered and split tabs included) returns to its pinned URL. Unloaded pins already show it.
   @objc public func resetSpace(_ sender: Any?) {
-    guard let space = currentSpace else { return }
+    if let currentSpace { resetPinnedTabsInEveryWindow(in: currentSpace) }
+  }
+
+  private var everyWindow: [ShellWindowController] { [self] + (otherWindows?() ?? []) }
+
+  /// From the menu bar and every menu of a Space, a tab goes back in whichever window has its page (#1271).
+  func resetPinnedTabsInEveryWindow(in space: SpaceID) {
+    for window in everyWindow { window.resetPinnedTabs(in: space) }
+  }
+
+  func canResetPinnedTabs(in space: SpaceID) -> Bool {
+    everyWindow.contains { !$0.resettablePinnedTabs(in: space).isEmpty }
+  }
+
+  func resetPinnedTabs(in space: SpaceID) {
     for node in resettablePinnedTabs(in: space) { resetPinned(node: node) }
   }
 
-  /// The current Space's loaded, navigated pinned tabs, at every depth.
+  /// The Space's loaded, navigated pinned tabs, at every depth.
   func resettablePinnedTabs(in space: SpaceID) -> [NodeID] {
     var found: [NodeID] = []
     collectNavigatedPinned(at: .pinned(space), into: &found)
@@ -235,7 +249,7 @@ extension ShellWindowController {
   // MARK: Menu validation
 
   /// Titles File > Pin / Unpin Tab for the current tab and gates the three pinned commands; nil for other items.
-  /// Pin needs a pinnable current node, Reset a navigated current pinned tab, Reset Space a navigated pinned tab
+  /// Pin needs a pinnable current node, Reset a navigated current pinned tab, Reset Pinned Tabs a navigated pinned tab
   /// in the current Space. Collapse / Expand Pinned Section is titled for the section's state and needs a pinned tab.
   func validatePinnedMenuItem(_ item: NSMenuItem) -> Bool? {
     switch item.action {
@@ -249,7 +263,7 @@ extension ShellWindowController {
       guard let node = currentNode, case .navigated = pinnedState(of: node) else { return false }
       return true
     case #selector(resetSpace(_:)):
-      guard let space = currentSpace, !resettablePinnedTabs(in: space).isEmpty else { return false }
+      guard let space = currentSpace, canResetPinnedTabs(in: space) else { return false }
       return true
     case #selector(togglePinnedSection(_:)):
       guard let page = sidebarController.currentPage else { return false }

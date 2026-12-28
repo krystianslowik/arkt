@@ -34,7 +34,7 @@ public final class ModelSidebarSource: SidebarSource {
 
   public func space(_ id: UUID) -> SidebarSpaceInfo? { sidebar.spaces[id].map(BridgeMapping.spaceInfo) }
   public func profileName(_ id: String) -> String? { sidebar.profile(id)?.name }
-  public var hasSeveralProfiles: Bool { sidebar.profiles.count > 1 }
+  public var profileIDs: [String] { sidebar.profiles.map(\.id) }
 
   public func children(of location: SidebarLocation) -> [UUID] {
     sidebar.children(of: BridgeMapping.location(location))
@@ -106,8 +106,10 @@ public final class ModelSidebarSource: SidebarSource {
     mutate { $0.setNodeIcon(id, to: BridgeMapping.modelIcon(icon)) }
   }
 
-  public func setTheme(_ id: UUID, to theme: SpaceThemeInfo?) {
-    mutate { $0.setTheme(id, to: theme.map(BridgeMapping.modelTheme)) }
+  public func setTheme(_ id: UUID, to theme: SpaceThemeInfo?, keeping kept: SpaceThemeInfo?) {
+    mutate {
+      $0.setTheme(id, to: theme.map(BridgeMapping.modelTheme), keeping: kept.map(BridgeMapping.modelTheme))
+    }
   }
 
   @discardableResult

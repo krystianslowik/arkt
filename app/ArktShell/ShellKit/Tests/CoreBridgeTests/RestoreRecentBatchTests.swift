@@ -174,4 +174,40 @@ struct RestoreRecentBatchTests {
     #expect(node != split)
     #expect(world.rows == [world.today[0], node, world.today[3], world.today[4], pane.id])
   }
+
+  // MARK: - Profiles (#610)
+
+  /// A Space of a second profile is deleted: Undo and a restore from the Archive put its tab in the same Space.
+  @Test func undoAndRestoreFindTheProfileByOneRule() throws {
+    for isUndo in [true, false] {
+      for (another, engineHasProfiles) in [(true, true), (true, false), (false, true)] {
+        let world = try World()
+        let profile = try world.source.mutate { try $0.addProfile(name: "Client") }
+        let old = world.source.mutate { $0.addSpace(title: "Old", profile: profile) }
+        let late = another ? world.source.mutate { $0.addSpace(title: "Late", profile: profile) } : nil
+        let tab = try world.source.addTab(url: World.url, title: "C", in: .today(old), at: nil)
+        world.coordinator.keepsProfilesApart = { engineHasProfiles }
+        let entry = try #require(world.coordinator.removeSpace(old).first)
+        let back = isUndo
+          ? world.coordinator.restoreRecent([ReturningRow(node: tab)], fallbackSpace: world.space)[tab]
+          : try world.coordinator.restore(entry, fallbackSpace: world.space)
+        // Undo leaves it in the Archive when no Space has the profile. The Archive's own button always brings it back,
+        // and while the engine has one profile it uses the Space in front, as ever.
+        let expected = isUndo ? late : engineHasProfiles ? late ?? world.space : world.space
+        #expect(back?.space == expected, "undo \(isUndo), another \(another), profiles \(engineHasProfiles)")
+      }
+    }
+  }
+
+  @Test func theRowsOfADeletedProfileAreDefaults() throws {
+    let world = try World()
+    let profile = try world.source.mutate { try $0.addProfile(name: "Client") }
+    let old = world.source.mutate { $0.addSpace(title: "Old", profile: profile) }
+    let other = try world.source.mutate { try $0.addProfile(name: "Other") }
+    let front = world.source.mutate { $0.addSpace(title: "Front", profile: other) }
+    let tab = try world.source.addTab(url: World.url, title: "C", in: .today(old), at: nil)
+    world.coordinator.removeSpace(old)
+    try world.coordinator.removeProfile(profile)
+    #expect(world.coordinator.restoreRecent([ReturningRow(node: tab)], fallbackSpace: front)[tab]?.space == world.space)
+  }
 }

@@ -8,7 +8,7 @@ import AppKit
 /// the section is off screen: then the board is read again when it comes back.
 @MainActor
 public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearchFieldDelegate {
-  private let source: any SidebarSource
+  let source: any SidebarSource
   private let mover: SpacesMover
   let board = SpacesBoardView(frame: .zero)
   let searchField = ArchiveSearchField(frame: .zero)
@@ -17,6 +17,20 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   private(set) var drag: SpacesDrag?
   var dragged: [NodeID] { drag?.nodes ?? [] }
 
+  /// The browser window used last, never a private one; nil when none is open. The menu of a Space runs there when that
+  /// window has the Space (#1271).
+  var browserWindow: (@MainActor () -> ShellWindowController?)?
+  /// Every open browser window but the private ones.
+  var browserWindows: (@MainActor () -> [ShellWindowController])?
+  var openBrowserWindow: (@MainActor () -> ShellWindowController?)?
+  /// Archives rows while no browser window is open.
+  public var onArchive: (@MainActor ([NodeID]) -> Void)?
+  /// Brings rows back that `onArchive` took.
+  public var onReopenArchived: (@MainActor ([ReturningRow]) -> [NodeID: NodeID])?
+  /// Removes a Space the user said yes to; its tabs go to the Archive. Nil: Delete Space is off.
+  public var onRemoveSpace: (@MainActor (SpaceID) -> Void)?
+  var spaceRemovalSheet: DialogSheet?
+  var linkPasteboard = NSPasteboard.general
   /// Shows a tab in a browser window.
   public var onShowTab: (@MainActor (NodeID) -> Void)?
   /// A moved tab arrived in Today: its idle clock restarts.
@@ -51,6 +65,16 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   private var undoStack: [SpacesMove] = []
   private var redoStack: [SpacesMove] = []
   private static let undoLimit = 50
+  /// A Clear of Today, with how many moves were on the undo stack then, so Undo takes them in order.
+  private struct Clear {
+    let id: UUID
+    var moves: Int
+    var rows: Set<NodeID>
+    var undo: @MainActor () -> Bool
+  }
+  private var clears: [Clear] = []
+  /// The rows an Undo here can still take back from the Archive, so it keeps their entries (#1072).
+  var archivedRowsToReopen: Set<NodeID> { clears.reduce(into: []) { $0.formUnion($1.rows) } }
   /// The column the keyboard goes to.
   private weak var focusedColumn: SpacesColumnView?
   private weak var targetColumn: SpacesColumnView?
@@ -84,7 +108,10 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     dragClock.onFrame = { [weak self] seconds in self?.scrollForDrag(seconds: seconds) ?? false }
     board.onUndo = { [weak self] in self?.undo() }
     board.onRedo = { [weak self] in self?.redo() }
-    board.canUndo = { [weak self] in self?.undoStack.isEmpty == false }
+    board.canUndo = { [weak self] in
+      self?.forgetTakenBackClears()
+      return self.map { !$0.undoStack.isEmpty || !$0.clears.isEmpty } ?? false
+    }
     board.canRedo = { [weak self] in self?.redoStack.isEmpty == false }
     board.onShown = { [weak self] in self?.flushIfShown() }
     searchField.placeholder = "Search tabs"
@@ -263,6 +290,13 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     view.apply(column, theme: theme, animated: animated, reduceMotion: reduceMotion)
   }
 
+  func reveal(_ column: SpacesColumnView) {
+    board.layoutSubtreeIfNeeded()
+    board.reveal(column)
+  }
+
+  func rename(_ space: SpaceID, to title: String) { source.renameSpace(space, to: title) }
+
   func column(of space: SpaceID) -> SpacesColumnView? { columns.first { $0.space == space } }
 
   // MARK: Icons
@@ -438,7 +472,10 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     do {
       guard let move = try mover.move(nodes, to: place, acrossProfiles: acrossProfiles) else { return false }
       undoStack.append(move)
-      if undoStack.count > Self.undoLimit { undoStack.removeFirst() }
+      if undoStack.count > Self.undoLimit {
+        undoStack.removeFirst()
+        for index in clears.indices { clears[index].moves = max(0, clears[index].moves - 1) }
+      }
       redoStack = []
       showMoved(move)
       // Without a toast of its own, it takes down the one of the move before: that is not the newest any more.
@@ -480,34 +517,90 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     if place.index != nil, let column, !column.column.nodes.isEmpty { focus(column) } else { keepFocus(from: place) }
   }
 
-  func undo() { step(from: \.undoStack, to: \.redoStack, verb: "Undone") }
+  /// The newest first, a move or a Clear. What moved on since, or was taken back in a window, has nothing to undo.
+  func undo() {
+    forgetTakenBackClears()
+    while true {
+      if let clear = clears.last, clear.moves >= undoStack.count {
+        clears.removeLast()
+        if undoClear(clear.undo) { return }
+      } else if undoStack.isEmpty || step(from: \.undoStack, to: \.redoStack, verb: "Undone", triesOlder: false) {
+        return
+      }
+    }
+  }
+
+  /// A Clear taken back in a window has all its rows again: there is nothing left to undo here.
+  private func forgetTakenBackClears() {
+    clears.removeAll { clear in !clear.rows.isEmpty && clear.rows.allSatisfy { source.node($0) != nil } }
+  }
+
+  /// Today tabs went to the Archive from the menu of a Space (#1271): the message is where the user clicked. The same
+  /// `id` again: more of that Clear's tabs went.
+  func showCleared(_ id: UUID, rows: Set<NodeID>, tabs: Int, undo: @escaping @MainActor () -> Bool) {
+    if let index = clears.firstIndex(where: { $0.id == id }) {
+      clears[index].rows = rows
+      clears[index].undo = undo
+    } else {
+      clears.append(Clear(id: id, moves: undoStack.count, rows: rows, undo: undo))
+      if clears.count > Self.undoLimit { clears.removeFirst() }
+      redoStack = []
+    }
+    guard isOpen, isNewest(id) else { return }
+    let text = ShellWindowController.archivedToastText(count: tabs)
+    toasts.show(Toast(text: text, kind: .undo, actionTitle: "Undo")) { [weak self] in
+      guard let self, isNewest(id) else { return }
+      clears.removeLast()
+      undoClear(undo)
+    }
+    board.needsLayout = true
+  }
+
+  private func isNewest(_ id: UUID) -> Bool {
+    clears.last.map { $0.id == id && $0.moves >= undoStack.count } ?? false
+  }
+
+  @discardableResult
+  private func undoClear(_ undo: @MainActor () -> Bool) -> Bool {
+    toasts.dismiss { $0.kind == .undo }
+    guard undo() else { return false }
+    announce("Undone")
+    return true
+  }
+
   func redo() { step(from: \.redoStack, to: \.undoStack, verb: "Moved again") }
 
   /// Takes the newest move back. One whose rows have all moved on since has nothing to take back: with `triesOlder` the
   /// next older one is tried. One the sidebar refuses whole stays the newest, so it can be tried again, and no older
   /// one goes before it. When only some rows are refused, the others go back and the refused ones stay where they are.
+  /// False when there was nothing to take back.
   ///
   /// A page that has to open again in its old profile and asks before it closes is asked first (#101). The move stays
   /// the newest until every page has agreed to go; one that stays, or that waits for an answer already, stops it. After
   /// an answer (`isAnswered`) the same move goes on, and never an older one.
+  @discardableResult
   private func step(from: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>,
                     to: ReferenceWritableKeyPath<SpacesSectionController, [SpacesMove]>, verb: String,
-                    triesOlder: Bool = true, isAnswered: Bool = false) {
+                    triesOlder: Bool = true, isAnswered: Bool = false) -> Bool {
     toasts.dismiss { $0.kind == .undo }
     while let move = self[keyPath: from].last {
       let tabs = mover.tabsChangingProfile(undoing: move)
       if let profileMover, !tabs.isEmpty {
-        if profileMover.isWaitingToClose(tabs) { return showError(ProfileMover.waitsToClose) }
+        if profileMover.isWaitingToClose(tabs) {
+          showError(ProfileMover.waitsToClose)
+          return true                                          // it stays the newest: nothing older goes first
+        }
         if !isAnswered { profileMover.showLeftPages() }           // of an Undo that never got its answer
         let asks = profileMover.askBeforeClosing(tabs) { [weak self] leaves in
           guard let self else { return }
           if leaves, self[keyPath: from].last == move {
-            return step(from: from, to: to, verb: verb, triesOlder: false, isAnswered: true)
+            step(from: from, to: to, verb: verb, triesOlder: false, isAnswered: true)
+            return
           }
           profileMover.showLeftPages()
           if !leaves { showError(ProfileMover.staysOpen) }
         }
-        if asks { return }
+        if asks { return true }
       }
       self[keyPath: from].removeLast()
       let (again, wasRefused) = takeBack(move, reloading: tabs)
@@ -518,8 +611,10 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
         self[keyPath: from].append(move)
       }
       if wasRefused { showError(Self.failed) } else if again != nil { announce(verb) }
-      if again != nil || wasRefused || !triesOlder { return }
+      if again != nil || wasRefused { return true }
+      if !triesOlder { return false }
     }
+    return false
   }
 
   /// The pages of `tabs` open again in their old profile.

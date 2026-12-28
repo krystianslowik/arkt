@@ -722,6 +722,30 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(try f.profile(ofPage: f.homeTabs[0]), .default)
   }
 
+  /// The move waits for its page, or the page waits already: the Clear before it is not taken instead (#1271).
+  func testUndoOfAClearBeforeAMoveWaitsWithTheMove() throws {
+    let f = try makeFixture()
+    let section = board(f)
+    var clearsUndone = 0
+    section.showCleared(UUID(), rows: [], tabs: 1) { clearsUndone += 1; return true }
+    section.move([f.homeTabs[0]], toSpace: f.office)
+    let page = try f.load(f.homeTabs[0])
+    f.engine.holdClose(page)
+    try f.load(f.officeTabs[0])
+
+    section.undo()
+    XCTAssertEqual(clearsUndone, 0, "the move is asking")
+    section.undo()
+    XCTAssertEqual(section.toasts.current?.text, ProfileMover.waitsToClose)
+    XCTAssertEqual(clearsUndone, 0, "the move still waits")
+
+    XCTAssertTrue(f.engine.answerDialog(page, accept: true))
+    waitUntil("the move is taken back") { f.source.spaceID(containing: f.homeTabs[0]) == f.home }
+    XCTAssertEqual(clearsUndone, 0)
+    section.undo()
+    XCTAssertEqual(clearsUndone, 1)
+  }
+
   /// Two panes that both ask: one leaves and one stays, then both leave. No pane is left as a closed one.
   func testUndoAsksEachPaneAndShowsTheSplitAgain() throws {
     let f = try makeFixture()
@@ -1017,6 +1041,51 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertNotNil(f.source.node(favorite), "the Favorite stays")
     XCTAssertEqual(f.window.currentSpace, f.home)
     XCTAssertFalse(f.window.isClosed)
+  }
+
+  /// The profile's other Space goes while the question is open: it is asked again, now naming the Favorites (#1271).
+  func testDeleteAsksAgainWhenAProfileWouldNowClose() throws {
+    let f = try makeFixture()
+    let favorite = try f.source.addTab(url: EngineWorld.url("fav"), title: "Fav",
+                                       in: .favorites(profile: f.work.rawValue), at: 0)
+    f.window.sidebarController.showSpace(f.office)
+    let page = try f.load(favorite)
+    var named: [Bool] = []
+    f.window.confirmSpaceRemoval = { [source = f.source, other = f.empty] prompt, answer in
+      named.append(prompt.information.contains("Favorites"))
+      if named.count == 1 { _ = source.removeSpace(other, at: EngineWorld.now) }
+      answer(true)
+    }
+    f.window.onRemoveSpace = { [source = f.source] in _ = source.removeSpace($0, at: EngineWorld.now) }
+    f.window.delete(space: f.office)
+    XCTAssertEqual(named, [false, true])
+    XCTAssertNil(f.source.space(f.office))
+    XCTAssertNil(f.engine.snapshot(of: page))
+  }
+
+  /// The board's Delete Space says and does the same (#1271).
+  func testTheBoardsDeleteOfAProfilesLastSpaceClosesItsFavoritesPages() throws {
+    let f = try makeFixture()
+    _ = f.source.removeSpace(f.empty, at: EngineWorld.now)
+    let favorite = try f.source.addTab(url: EngineWorld.url("fav"), title: "Fav",
+                                       in: .favorites(profile: f.work.rawValue), at: 0)
+    try f.load(f.homeTabs[0])
+    f.window.sidebarController.showSpace(f.office)
+    let page = try f.load(favorite)
+    let section = board(f)
+    section.onRemoveSpace = { [source = f.source] in _ = source.removeSpace($0, at: EngineWorld.now) }
+    let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 600), styleMask: [.titled],
+                        backing: .buffered, defer: false)
+    host.isReleasedWhenClosed = false
+    defer { host.close() }
+    host.contentView = section.view
+
+    section.perform(.delete, on: f.office)
+    try XCTUnwrap(section.spaceRemovalSheet).view.primaryButton.performClick(nil)
+
+    XCTAssertNil(f.source.space(f.office))
+    XCTAssertNil(f.engine.snapshot(of: page))
+    XCTAssertNotNil(f.source.node(favorite), "the Favorite stays")
   }
 
   // MARK: Pages that must not reach the wrong profile

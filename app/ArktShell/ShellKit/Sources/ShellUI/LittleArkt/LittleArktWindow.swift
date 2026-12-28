@@ -5,7 +5,7 @@ import EngineAPI
 /// background, so the rounded brand frame is what shows and the system shadow follows it (docs/design/little-arkt.md,
 /// Layout). Reserved keys reach the main menu before the page; the window's own keys (Cmd-O, Cmd-Opt-O) before both.
 @MainActor
-final class LittleArktWindow: NSWindow {
+final class LittleArktWindow: NSWindow, PageKeyboardWindow {
   /// Where the engine's command selectors go (Back, Forward, Reload from the main menu).
   weak var commandHost: LittleArktEngineHost?
   /// The window's own key equivalents, asked first; true when taken.
@@ -13,6 +13,8 @@ final class LittleArktWindow: NSWindow {
   var reservedKeys = ReservedKeys.arkt
   /// The user's choice per command comes before them (#441).
   private var shortcutRouter = ShortcutRouter()
+  /// Set by `LittleArktWindowController`.
+  var pageHasKeyboard: @MainActor () -> Bool = { false }
   /// Asked first when the key view loop moves on from `view` (#930): Tab past a page's last element or Shift-Tab before
   /// its first ends here (Chromium's `TakeFocus` on this window, with the page's view as the sender). True when the
   /// handler took the keyboard (into the page's infobar strip); false lets the window's key view loop run as usual.
@@ -102,7 +104,8 @@ final class LittleArktWindow: NSWindow {
 
   override func performKeyEquivalent(with event: NSEvent) -> Bool {
     if onKeyEquivalent?(event) == true || takesFullScreenKey(event) { return true }
-    let turn = shortcutRouter.turn(for: event, in: NSApp.mainMenu, reserved: reservedKeys)
+    let turn = shortcutRouter.turn(for: event, in: NSApp.mainMenu, reserved: reservedKeys,
+                                   pageHasKeyboard: pageHasKeyboard)
     if turn.takes(event, in: NSApp.mainMenu) { return true }
     return super.performKeyEquivalent(with: event)
   }

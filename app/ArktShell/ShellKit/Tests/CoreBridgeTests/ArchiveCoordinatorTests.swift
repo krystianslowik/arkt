@@ -533,6 +533,23 @@ struct ArchiveCoordinatorTests {
     await harness.drain()
   }
 
+  /// Undo never moves tabs into another profile: with no Space of their own left, they stay archived (#1271).
+  @Test func aReopenAfterItsSpaceWasDeletedKeepsTheProfile() async throws {
+    let harness = try Harness(todayTabs: 1)
+    let profile = try harness.source.mutate { try $0.addProfile(name: "Client") }
+    let client = try harness.source.addSpace(title: "Client")
+    #expect(harness.source.setProfile(client, to: profile))
+    let tab = try harness.source.addTab(url: Self.url, title: "C", in: .today(client))
+    harness.coordinator.archive([tab], reason: .manual)
+    harness.coordinator.removeSpace(client)
+    #expect(harness.coordinator.restoreRecent(tab, fallbackSpace: harness.space) == nil)
+    let other = try harness.source.addSpace(title: "Client two")
+    #expect(harness.source.setProfile(other, to: profile))
+    #expect(harness.coordinator.restoreRecent(tab, fallbackSpace: harness.space) != nil)
+    #expect(harness.source.children(of: .today(other)) == [tab])
+    await harness.drain()
+  }
+
   /// An item restored from the Archive window, or one the user cleared, is not brought back by a reopen.
   @Test func aRecentArchiveIsForgottenWhenRestoredElsewhereOrCleared() async throws {
     let harness = try Harness(todayTabs: 2)

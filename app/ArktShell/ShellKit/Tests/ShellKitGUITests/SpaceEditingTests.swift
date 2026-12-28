@@ -273,16 +273,14 @@ final class SpaceEditingTests: XCTestCase {
 
   // MARK: - Icon, theme, header drag
 
-  func testHeaderMenuSetsTheIconAndThemeAndLeavesProfileDisabled() throws {
+  func testHeaderMenuSetsTheIconAndThemeAndHasNoProfileWithOnlyOne() throws {
     let harness = Harness(["A"])
     let background = harness.controller.themeBackground
     background.crossfadeDuration = 0
     background.reducesMotion = { false }
     let page = try XCTUnwrap(harness.currentPage)
     let menu = page.makeOptionsMenu()
-    let profile = try XCTUnwrap(menu.item(withTitle: "Profile"))
-    XCTAssertFalse(profile.isEnabled)
-    XCTAssertNil(profile.action)
+    XCTAssertNil(menu.item(withTitle: "Profile"))
     XCTAssertEqual(menu.item(withTitle: "Theme")?.submenu?.items.map(\.title),
                    ["Default", "Paper", "Dusk", "", "Edit Theme\u{2026}"])
 

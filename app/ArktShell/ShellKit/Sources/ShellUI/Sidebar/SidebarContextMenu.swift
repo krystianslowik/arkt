@@ -50,6 +50,8 @@ public enum SidebarMenuAction: Hashable, Sendable {
   case clearToday(SpaceID)
   /// Mute / Unmute (BH-126, #364): the tab's page is muted or unmuted.
   case toggleMute(NodeID)
+  /// An item of the menu of a Space (#1271).
+  case space(SpaceMenuAction, SpaceID)
   /// Enter / Exit Picture in Picture (BH-183, #117) for the tab's video.
   case togglePictureInPicture(NodeID)
 }

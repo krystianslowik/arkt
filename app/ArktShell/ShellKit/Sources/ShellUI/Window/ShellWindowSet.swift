@@ -218,6 +218,9 @@ public final class ShellWindowSet {
     return windows
   }
 
+  /// The Library's board of Spaces, once it was made (#1271).
+  weak var spacesSection: SpacesSectionController?
+
   /// The window app-level feedback goes to (toasts, the import summary): the one most recently main, else the first
   /// open one.
   public var primary: ShellWindowController? { mostRecent(of: controllers) }
@@ -1055,9 +1058,10 @@ public final class ShellWindowSet {
     controllers.reduce(into: []) { $0.formUnion($1.nodesHoldingClose) }
   }
 
-  /// The closed rows any window can still take back from the Archive, for `ArchiveCoordinator.heldForReopen` (#1072).
+  /// The closed rows any window, or the Library's board, can still take back from the Archive, for
+  /// `ArchiveCoordinator.heldForReopen` (#1072).
   public var archivedRowsToReopen: Set<NodeID> {
-    controllers.reduce(into: []) { $0.formUnion($1.archivedRowsToReopen) }
+    controllers.reduce(into: spacesSection?.archivedRowsToReopen ?? []) { $0.formUnion($1.archivedRowsToReopen) }
   }
 
   /// What auto-archive skips this pass: every window's visible tabs, the tabs that would hold their close,
@@ -1128,6 +1132,14 @@ public final class ShellWindowSet {
     controller.canReopenPrivateWindow = { [weak self] in self?.canReopenClosedPrivateWindow ?? false }
     controller.otherWindowsVisibleNodes = { [weak self, weak controller] in
       (self?.controllers ?? []).filter { $0 !== controller }.reduce(into: []) { $0.formUnion($1.visibleNodes) }
+    }
+    controller.otherWindows = { [weak self, weak controller] in
+      (self?.controllers ?? []).filter { $0 !== controller }
+    }
+    controller.otherWindowsKeepPage = { [weak controller] node in
+      (controller?.otherWindows?() ?? []).contains {
+        $0.pagePlaysMedia(node) || $0.pageHasOpenTools(node) || $0.pageHoldsClose(node)
+      }
     }
     windows.append(controller)
     controller.peek.onRecoveryPagesChanged = { [weak self] in self?.recordRecoveryPages() }

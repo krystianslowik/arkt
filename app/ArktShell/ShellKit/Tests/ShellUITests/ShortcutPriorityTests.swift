@@ -186,6 +186,17 @@ struct ShortcutPriorityTests {
     #expect(rig.model.priorities.isEmpty && rig.defaults.object(forKey: "shortcutPriorities") == nil)
   }
 
+  /// A choice made for a recorded key says nothing new once the default key is back.
+  @Test func aChoiceThatIsTheDefaultIsDroppedWithTheRecordedKey() throws {
+    let rig = try makeRig()
+    defer { rig.close() }
+    rig.model.setBinding(ShortcutBinding(key: "j", modifiers: .command), for: save)
+    rig.model.setPriority(.website, for: save)
+    #expect(rig.model.priorities == [save: .website])
+    rig.model.setBinding(ShortcutBinding(key: "s", modifiers: .command), for: save)
+    #expect(rig.model.priorities.isEmpty && rig.defaults.object(forKey: "shortcutPriorities") == nil)
+  }
+
   /// A newer build's command or mode is ignored here and survives a save.
   @Test func unknownEntriesSurviveASave() throws {
     let rig = try makeRig(saved: ["future": "website", "hide": "later", "page.savePage": "arkt"])
@@ -227,6 +238,18 @@ struct ShortcutPriorityTests {
   }
 
   // MARK: Where a press goes
+
+  @Test func pressTwiceIsOnePressWhenNoPageHasTheKeyboard() throws {
+    let rig = try makeRig()
+    defer { rig.close() }
+    rig.model.setPriority(.pressTwice, for: find)
+    var router = ShortcutRouter()
+    for isRepeat in [false, true] {
+      let turn = router.turn(for: try press("f", isRepeat: isRepeat), in: rig.menu, reserved: .arkt,
+                             pageHasKeyboard: { false })
+      #expect(turn == .menu, "repeat \(isRepeat)")
+    }
+  }
 
   @Test func withoutAChoiceNothingChanges() throws {
     let rig = try makeRig()

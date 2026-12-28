@@ -80,8 +80,27 @@ public enum ShortcutCatalog {
   static func chosenPriority(for press: ShortcutPress,
                              in menu: NSMenu?) -> (id: ShortcutActionID, priority: ShortcutPriority)? {
     guard let model = menu.flatMap(boundModel(of:)), !model.priorities.isEmpty else { return nil }
-    return command(for: press, among: model.priorities.keys.lazy.filter(model.canChangePriority), of: model)
-      .map { ($0, model.priority(for: $0)) }
+    let chosen = command(for: press, among: model.priorities.keys.lazy.filter(model.canChangePriority), of: model)
+    if let chosen { return (chosen, model.priority(for: chosen)) }
+    return menu.flatMap { secondKeyPriority(for: press, in: $0, of: model) }
+  }
+
+  /// The same for a command's hidden second key, which keeps its key when the first one changes.
+  private static func secondKeyPriority(for press: ShortcutPress, in menu: NSMenu, of model: ShortcutEditorModel)
+    -> (id: ShortcutActionID, priority: ShortcutPriority)? {
+    for item in items(in: menu) where !key(of: item).isEmpty {
+      guard let id = ShortcutCommands.command(forSecondKeyOf: item)?.id, model.priorities[id] != nil,
+            model.canChangePriority(of: id) else { continue }
+      let binding = ShortcutBinding(key: item.keyEquivalent, modifiers: item.keyEquivalentModifierMask)
+      guard [binding, binding.canonical].contains(where: {
+        matches($0, typed: press.typed, keyCode: press.keyCode, modifiers: press.modifiers)
+      }) else { continue }
+      let priority = model.priority(for: id)
+      // As `canPreferWebsite`: a page's unused F12 may never come back to the menu.
+      let isLost = priority == .website && !model.pagesReturnAllKeys && !binding.modifiers.contains(.command)
+      return (id, isLost ? .arkt : priority)
+    }
+    return nil
   }
 
   /// The first of `ids` whose key `press` is.

@@ -61,6 +61,39 @@ final class ReopenLargeBatchTests: XCTestCase {
     XCTAssertEqual(harness.rows, harness.today)
   }
 
+  /// The Library's board undoes a Clear without any window (#1271), also after so many other rows went to the Archive
+  /// that it let go of all it need not keep.
+  func testUndoOnTheBoardBringsEveryRowBackAfterMoreWasArchived() throws {
+    var sidebar = SidebarModel.Sidebar()
+    let work = sidebar.addSpace(title: "Work"), other = sidebar.addSpace(title: "Other")
+    func add(_ count: Int, to space: UUID) throws -> [UUID] {
+      try (0..<count).map {
+        try sidebar.addTab(url: URL(string: "https://example.com/\($0)")!, title: "T\($0)", in: .today(space))
+      }
+    }
+    _ = try add(Self.count, to: work)
+    let more = try add(2 * Self.count, to: other)
+    let source = ModelSidebarSource(sidebar: sidebar, now: { Self.now })
+    let set = ShellWindowSet(engine: InMemoryEngine(), sidebar: source, hostLookup: { _ in nil })
+    let coordinator = ArchiveCoordinator(source: source, store: DiscardingArchiveStore(), now: { Self.now })
+    coordinator.heldForReopen = { [weak set] in set?.archivedRowsToReopen ?? [] }
+    let section = set.makeSpacesSection()
+    section.announce = { _ in }
+    section.onArchive = { coordinator.archive($0, reason: .manual) }
+    section.onReopenArchived = { coordinator.restoreRecent($0, fallbackSpace: work).mapValues(\.nodeID) }
+    let before = source.children(of: .today(work))
+
+    section.perform(.clearToday, on: work)
+    XCTAssertEqual(source.children(of: .today(work)), [])
+    XCTAssertEqual(set.archivedRowsToReopen, Set(before))
+    coordinator.archive(more, reason: .auto)
+    section.undo()
+
+    XCTAssertEqual(source.children(of: .today(work)), before)
+    XCTAssertEqual(set.archivedRowsToReopen, [], "nothing is held after the Undo")
+    XCTAssertTrue(set.controllers.isEmpty)
+  }
+
   func testUndoOfALargeAutoArchivePassBringsEveryRowBack() throws {
     let harness = try Harness()
     defer { harness.controller.close() }

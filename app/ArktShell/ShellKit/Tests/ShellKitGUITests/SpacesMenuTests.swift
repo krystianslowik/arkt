@@ -71,7 +71,7 @@ final class SpacesMenuTests: XCTestCase {
     let menu = try spacesMenu()
     assertItems(menu, [])
     let titles = menu.items.filter { !$0.isSeparatorItem }.map(\.title)
-    XCTAssertEqual(titles, ["New Space", "Rename Space", "Move Space Left", "Move Space Right", "Reset Space",
+    XCTAssertEqual(titles, ["New Space", "Rename Space", "Move Space Left", "Move Space Right", "Reset Pinned Tabs",
                             "Collapse Pinned Section", "Next Space", "Previous Space", "Delete Space..."])
     XCTAssertFalse(zip(menu.items, menu.items.dropFirst()).contains { $0.isSeparatorItem && $1.isSeparatorItem },
                    "no doubled separator")

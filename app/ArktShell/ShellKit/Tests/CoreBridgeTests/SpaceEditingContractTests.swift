@@ -1,7 +1,7 @@
 import CoreBridge
 import CoreGraphics
 import Foundation
-import ShellUI
+@testable import ShellUI
 import SidebarModel
 import Testing
 
@@ -146,6 +146,37 @@ struct SpaceEditingContractTests {
     fixture.source.setIcon(id, to: rocket)
     #expect(fixture.source.space(id)?.icon == rocket)
     #expect(fixture.changes.count == 4)
+  }
+
+  /// A pick replaces a theme the user made but does not lose it (#1271): it is kept in the same change, comes back
+  /// equal in every value, and only a newer one takes its place.
+  @Test(arguments: SourceKind.allCases)
+  func aPickKeepsTheThemeTheUserMade(kind: SourceKind) throws {
+    let fixture = try Fixture(kind)
+    let (id, other) = (fixture.ids[0], fixture.ids[1])
+    let first = SpaceThemeInfo(baseColors: [.srgb(hex: 0x264A7A), .srgb(hex: 0xD69A6E)], texture: "sand",
+                               noiseFactor: 0.4, opacity: 0.8, isDark: true)
+    fixture.source.setTheme(id, to: first)
+    #expect(fixture.source.space(id)?.keptTheme == nil, "in use, so nothing to keep")
+
+    fixture.source.pickTheme(id, SpaceThemeCatalog.paper)
+    #expect(fixture.source.space(id)?.theme == SpaceThemeCatalog.paper)
+    #expect(fixture.source.space(id)?.keptTheme == first)
+    #expect(fixture.changes == [.spaceChanged(id), .spaceChanged(id)], "one change for both values")
+
+    fixture.source.pickTheme(id, nil)
+    #expect(fixture.source.space(id)?.usesDefaultTheme == true)
+    #expect(fixture.source.space(id)?.keptTheme == first, "a family is not a theme the user made")
+
+    fixture.source.pickTheme(id, first)
+    #expect(fixture.source.space(id)?.theme == first)
+
+    var second = first
+    second.opacity = 0.5
+    fixture.source.setTheme(id, to: second)
+    fixture.source.pickTheme(id, nil)
+    #expect(fixture.source.space(id)?.keptTheme == second)
+    #expect(fixture.source.space(other)?.keptTheme == nil)
   }
 
   /// The theme creator (#410) writes a texture strength and an opacity; both are stored and read back, and an

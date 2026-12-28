@@ -102,12 +102,14 @@ public struct SidebarSpaceInfo: Equatable, Sendable {
   public var theme: SpaceThemeInfo
   /// The Space has no theme of its own and `theme` is the source's default (the header menu's "Default", D2 on #279).
   public var usesDefaultTheme: Bool
+  /// The last theme the user made that a pick of another one replaced (#1271).
+  public var keptTheme: SpaceThemeInfo?
   public var icon: SpaceIconInfo?
 
   public init(id: SpaceID, title: String, profile: String, theme: SpaceThemeInfo, usesDefaultTheme: Bool = false,
-              icon: SpaceIconInfo? = nil) {
+              keptTheme: SpaceThemeInfo? = nil, icon: SpaceIconInfo? = nil) {
     self.id = id; self.title = title; self.profile = profile; self.theme = theme
-    self.usesDefaultTheme = usesDefaultTheme; self.icon = icon
+    self.usesDefaultTheme = usesDefaultTheme; self.keptTheme = keptTheme; self.icon = icon
   }
 }
 
@@ -189,8 +191,6 @@ public protocol SidebarSource: AnyObject {
   func space(_ id: SpaceID) -> SidebarSpaceInfo?
   /// What the user calls the profile (#611); nil when the source does not know it. Default: nil.
   func profileName(_ id: String) -> String?
-  /// Whether there is a profile besides Default (#610). Default: false.
-  var hasSeveralProfiles: Bool { get }
   func children(of location: SidebarLocation) -> [NodeID]
   func node(_ id: NodeID) -> SidebarNodeInfo?
   /// The name a split was given (#787), which its row shows instead of the pane titles; nil for a split without one,
@@ -220,10 +220,13 @@ public protocol SidebarSource: AnyObject {
   func setIcon(_ id: SpaceID, to icon: SpaceIconInfo?)
   /// Sets a Space's theme (BH-034). Nil clears it, so the Space draws the source's default theme (D2 on #279). Emits
   /// `.spaceChanged` when it changed; an unknown id or the same theme is ignored.
-  func setTheme(_ id: SpaceID, to theme: SpaceThemeInfo?)
+  /// `kept` becomes the Space's kept theme in the same change; nil leaves that one as it is.
+  func setTheme(_ id: SpaceID, to theme: SpaceThemeInfo?, keeping kept: SpaceThemeInfo?)
   /// Gives a Space another profile (BH-038, #611); its tabs go with it, the Favorites stay with the old one. Emits
   /// `.spaceChanged`. False, and nothing changes, for an unknown id or profile. Default: false.
   @discardableResult func setProfile(_ id: SpaceID, to profile: String) -> Bool
+  /// The profiles that exist, used by a Space or not. Default: those of the Spaces.
+  var profileIDs: [String] { get }
   func updateTab(_ id: NodeID, url: URL?, title: String?)
   /// Rename (BH-026). A tab takes `title`, trimmed, as its custom title: `node(_:)` reports it from then on and page
   /// titles from `updateTab` no longer replace it; nil or an empty name clears it. A folder takes the trimmed name as
@@ -335,8 +338,18 @@ public final class SidebarHub<Event> {
 }
 
 extension SidebarSource {
+  public func setTheme(_ id: SpaceID, to theme: SpaceThemeInfo?) { setTheme(id, to: theme, keeping: nil) }
+
+  /// The user picks a theme from a menu, nil for the default. A theme they made is not lost by it: the Space keeps it.
+  func pickTheme(_ id: SpaceID, _ theme: SpaceThemeInfo?) {
+    guard let info = space(id) else { return }
+    setTheme(id, to: theme, keeping: SpaceThemeCatalog.isCustom(info) ? info.theme : nil)
+  }
+
   public func profileName(_ id: String) -> String? { nil }
-  public var hasSeveralProfiles: Bool { false }
+  public var profileIDs: [String] { Array(Set(spaceOrder.compactMap { space($0)?.profile })) }
+  /// Whether there is a profile besides Default (#610).
+  var hasSeveralProfiles: Bool { profileIDs.count > 1 }
   @discardableResult public func setProfile(_ id: SpaceID, to profile: String) -> Bool { false }
 
   /// The name of a profile in a sentence (#611).

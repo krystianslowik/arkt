@@ -971,6 +971,61 @@ final class TabActionsTests: XCTestCase {
     harness.controller.close()
   }
 
+  /// The current tab was never closed, so Undo (the toast or Cmd-Z) leaves the user on it, wherever they went since.
+  func testUndoAfterClearTodayKeepsTheUserWhereTheyAre() throws {
+    for byKey in [false, true] {
+      for movesOn in [false, true] {
+        let world = try Self.makeWorld()
+        var sidebar = world.sidebar
+        let other = try sidebar.addTab(url: Self.url("o"), title: "O", in: .today(world.personal))
+        let harness = Harness(sidebar)
+        for node in [world.today[0], world.today[1], world.panes[0], world.today[3], world.today[2]] {
+          harness.controller.activate(node: node)                  // loaded pages, so each close parks a copy
+        }
+        try harness.choose("Clear Today Tabs", on: nil)
+        harness.controller.settlePendingClear()
+        if movesOn { harness.controller.activate(node: other) }
+
+        if byKey { XCTAssertTrue(harness.controller.reopenClosed()) }
+        else { harness.controller.toasts.performActionForTesting() }
+
+        XCTAssertEqual(harness.current, movesOn ? other : world.today[2], "key \(byKey), moved \(movesOn)")
+        XCTAssertEqual(harness.controller.currentSpace, movesOn ? world.personal : world.work)
+        XCTAssertEqual(harness.children(.today(world.work)).count, 5)
+        harness.controller.close()
+      }
+    }
+  }
+
+  /// Rows below the current one: the current tab stays open, so it stays shown.
+  func testUndoAfterArchiveBelowKeepsTheCurrentTab() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    for node in [world.today[2], world.today[3], world.today[0]] { harness.controller.activate(node: node) }
+    try harness.choose("Archive Below", on: world.today[1])
+
+    harness.controller.toasts.performActionForTesting()
+
+    XCTAssertEqual(harness.current, world.today[0])
+    harness.controller.close()
+  }
+
+  /// A selection that holds the current tab does close it: Undo shows it again, a split as much as a row.
+  func testUndoAfterClosingTheCurrentRowsShowsItAgain() throws {
+    for isPane in [false, true] {
+      let world = try Self.makeWorld()
+      let harness = Harness(world.sidebar)
+      let current = isPane ? world.panes[1] : world.today[1]
+      for node in [world.today[2], world.today[0], current] { harness.controller.activate(node: node) }
+      harness.controller.closeAll([isPane ? world.split : world.today[1], world.today[0]])
+
+      harness.controller.toasts.performActionForTesting()
+
+      XCTAssertEqual(harness.current, current, "pane \(isPane)")
+      harness.controller.close()
+    }
+  }
+
   /// #110: the bottom bar's archive button offers Clear Today Tabs (BH-033, BH-075) and Clear unselected Today tabs
   /// (BH-078); the second needs a selection of Today rows.
   func testTheBottomBarOffersTheClearActions() throws {

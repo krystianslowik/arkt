@@ -96,6 +96,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// Archives waiting for their tabs to close (week-3 Decision 11): the node to archive, the tabs still open, and
   /// whether it held the current tab when Cmd-W was pressed.
   var pendingArchives: [NodeID: PendingArchive] = [:]
+  /// Clears from the Library's board that still have something to tell there (#1271).
+  var reportedClears: [ReportedClear] = []
   /// A tab came from outside this window's own UI: a link from another app, or a page the engine opened on its own.
   /// A first run that ends after one ends on a blank tab instead of the first page (#1050).
   var hasOutsideTab = false
@@ -162,7 +164,11 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// Where Copy Link writes and Paste URL as New Tab reads (#105); tests use a private pasteboard.
   var linkPasteboard: NSPasteboard = .general
   /// Opens the share sheet for Share in the sidebar menus (#362) and the File menu (#1171); tests replace it.
-  var showSharePicker: @MainActor (SidebarShareRequest) -> Void = SystemSharePicker().show
+  lazy var showSharePicker: @MainActor (SidebarShareRequest) -> Void = { [weak self] in
+    self?.systemSharePicker.show($0)
+  }
+  /// The sheet itself, closed with the window; tests replace it.
+  var systemSharePicker = SystemSharePicker()
   /// Closes the engine tabs of nodes that left the sidebar, whatever removed them.
   private var sidebarObservation: SidebarObservation?
   /// The window's appearance and Increase Contrast, for the Space themes (#410).
@@ -172,6 +178,10 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   var onDragOutToNewWindow: (@MainActor (NodeID, NSPoint) -> Void)?
   /// Opt-Cmd-click into Little Arkt (#356, BH-132): the Settings > Links switch, read on every click (on by default).
   public var opensLittleArktOnOptionCommandClick: @MainActor () -> Bool = { true }
+  /// Settings > General > Previews (#650): read at every hover.
+  public var showsSitePreviews: @MainActor (SitePreviewKind) -> Bool = { _ in true }
+  /// The supported sites; tests give one a reader.
+  var previewSites = SitePreviewSite.all
   /// Opens a link in a new Little Arkt window (Opt-Cmd-click); set by the window set. Nil: the engine's own click.
   /// `privateKind` is this window's kind when it is a blank or incognito window, read at the click (#710): the link
   /// then opens in a private window of that kind, even when this window is gone by the time it opens.
@@ -222,6 +232,11 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// The tabs the other windows of the set show, so Clear Today Tabs leaves them (#429). Set by the window set; nil
   /// (a lone window) reads as none.
   var otherWindowsVisibleNodes: (@MainActor () -> Set<NodeID>)?
+  /// Whether a Clear leaves the tab for its page in another window of the set: it plays media, has Developer Tools
+  /// open or would hold its close (#1271).
+  var otherWindowsKeepPage: (@MainActor (NodeID) -> Bool)?
+  /// The other windows of the set, for what a Space's menu does the same from every window (#1271).
+  var otherWindows: (@MainActor () -> [ShellWindowController])?
   /// The tabs this window shows: the current one, every pane with a page of a shown split, or none.
   public var visibleNodes: Set<NodeID> { Set(shownNodes) }
   /// `visibleNodes` in pane order; changed only through `setShown(_:)` and `.tabClosed`.
@@ -334,6 +349,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     commandBar.pageAreaProvider = { [weak root] in root?.pageAreaOnScreen }
     host.controller = self
     window.commandHost = host
+    window.pageHasKeyboard = { [weak self] in self?.fullScreen.isPageFocused == true }       // #441, "press twice"
     wireDockedToolsKeyboard(of: window)                                              // #996
     // Tab out of a page reaches its infobar strip (#930); set with the window, as Little Arkt does, not in the
     // presenter's lazy factory (#941).
@@ -362,6 +378,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     wireFavorites()                                   // Move To, the sidebar drop and the BH-049 unload
     wireSidebarDrop()                                 // drag and drop on the Space pages (#104)
     sidebarController.onOpenInLittleArkt = { [weak self] node in self?.moveToLittleArkt(node) ?? false }   // #356
+    wireSitePreview()                                 // #650: before the first row asks for it
     wirePinned()                                      // pin/unpin, reset, Replace Pin, Separate, the favicon click
     wireTabActions()                                  // the row context menus, multi-selection, empty-area click
     commandBar.onOpen = { [weak self] url, target in self?.openFromCommandBar(url, target, isSearch: false) }
@@ -507,9 +524,12 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// Nil in a blank or incognito window (#1203). Such a window has no current Space and no rows, so every way to put a
   /// page on the shared sidebar asks for a Space here first: this is the one place that keeps private pages off it.
   @discardableResult
-  func createSpace() -> SpaceID? {
+  func createSpace() -> SpaceID? { createSpace(after: currentSpace) }
+
+  /// The same right after `neighbour`; nil appends.
+  func createSpace(after neighbour: SpaceID?) -> SpaceID? {
     guard !isPrivateWindow else { return nil }
-    do { return try sidebar.addSpace(title: nextSpaceTitle(), after: currentSpace) } catch {
+    do { return try sidebar.addSpace(title: nextSpaceTitle(), after: neighbour) } catch {
       onError?(.addSpace, error)
       return nil
     }
@@ -1005,6 +1025,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   func handle(_ event: EngineEvent, in slot: EngineWindowSlot? = nil) {
     let slot = slot ?? frontSlot
     defer { refreshEmptyPage(); refreshMediaTray() }                // #1198: once a successor is shown
+    defer { sidebarController.sitePreview.recheck() }               // #650: its page closed or went elsewhere
     pageLoading.handle(event)                                       // #649: before the map, as a private page has no row
     boosts?.handle(event)                                           // #645
     capture.handle(event)                                           // #646
@@ -1205,6 +1226,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public func windowDidResignKey(_ notification: Notification) {
     reapplyTrafficLights()
     windowKeyStateChanged(isKey: false)              // BH-025
+    sidebarController.sitePreview.hide(animated: false, returningFocus: true)         // #650
     saveSession()                                    // #116: the frame
     tabSwitcher.windowDidResignKey()
   }
@@ -1249,7 +1271,9 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     fullScreen.close()
     statusPill.closeAll()
     pageLoading.closeAll()
+    systemSharePicker.close()
     peek.invalidate()
+    sidebarController.sitePreview.hide(animated: false)                               // its key monitor and its load
     commandBar.invalidate()
     commandBarExtensionsObservation = nil
     rootView.sidebarOverlay.invalidate()
@@ -1275,6 +1299,7 @@ extension ShellWindowController: NSMenuItemValidation {
        [#selector(newSpace(_:)), #selector(newFolder(_:))].contains(action) { return false }          // #1203
     if let enabled = developerCommands.validate(menuItem) { return enabled }           // #630
     if let enabled = validateCopyLinkMenuItem(menuItem) { return enabled }
+    if let enabled = validateSitePreviewMenuItem(menuItem) { return enabled }            // #650
     if let enabled = validateShareMenuItem(menuItem) { return enabled }                 // #1171
     if let enabled = validateMediaMenuItem(menuItem) { return enabled }                 // #117
     if let enabled = validateSplitMenuItem(menuItem) { return enabled }

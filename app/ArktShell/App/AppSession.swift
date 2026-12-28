@@ -317,6 +317,7 @@ final class AppSession {
     window.opensLittleArktOnOptionCommandClick = { [weak self] in                                // #356, BH-132
       self?.settings.opensLittleArktOnOptionCommandClick ?? true
     }
+    window.showsSitePreviews = { [weak self] in self?.settings.showsSitePreviews($0) ?? true }      // #650, BH-030
     if let historySuggestions { window.suggestHistory(from: historySuggestions) }              // #993, #631
     guard let writer = faviconWriter else { return }
     let load = writer.loadStored(Set(source.sidebar.nodes.keys))
@@ -454,6 +455,14 @@ final class AppSession {
   private func makeSpacesSection() -> SpacesSectionController {
     let section = windows.makeSpacesSection()
     section.onTabEnteredToday = { [weak self] id in self?.source.markInactive([id], at: .now) }
+    section.onArchive = { [weak self] ids in self?.archive.archive(ids, reason: .manual) }
+    section.onReopenArchived = { [weak self] rows in
+      guard let self else { return [:] }
+      let nodes = self.archive.restoreRecent(rows, fallbackSpace: self.source.spaceOrder.first).mapValues(\.nodeID)
+      self.loadFavicons(of: Array(nodes.values))
+      return nodes
+    }
+    section.onRemoveSpace = { [weak self] id in self?.archive.removeSpace(id) }
     section.storedFavicons = { [weak self] ids in await self?.faviconWriter?.loadStored(ids).value ?? [:] }
     return section
   }
@@ -972,7 +981,10 @@ extension AppSession {
 extension AppSession: AppSettingsObserver {
   /// A Settings change reaches every browser window at once (the Toolbar has its own observer).
   func appSettingsDidChange(_ settings: AppSettings) {
-    for window in windows.controllers { window.tabNavigationSettings = settings.tabNavigation }
+    for window in windows.controllers {
+      window.tabNavigationSettings = settings.tabNavigation
+      window.sitePreviewSettingsDidChange()                       // #650
+    }
     windows.applyKeyHolds(settings)                   // #561: Settings > Shortcuts > Hold a key
     syncLittleArktHotKey()                            // #354: the Links switch turns the system-wide hotkey on
     crashCapture.settingsDidChange()                  // #129: the Privacy switch gates what is kept

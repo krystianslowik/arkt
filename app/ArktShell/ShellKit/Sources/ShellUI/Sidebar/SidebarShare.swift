@@ -55,17 +55,26 @@ final class SystemSharePicker {
   private var picker: NSSharingServicePicker?
   /// Puts the picker on screen; tests replace it.
   private let present: @MainActor (NSSharingServicePicker, SidebarShareRequest) -> Void
+  /// Takes it off again; tests replace it.
+  private let dismiss: @MainActor (NSSharingServicePicker) -> Void
 
   init(present: @escaping @MainActor (NSSharingServicePicker, SidebarShareRequest) -> Void = { picker, request in
     picker.show(relativeTo: request.rect, of: request.view, preferredEdge: request.edge)
-  }) {
+  }, dismiss: @escaping @MainActor (NSSharingServicePicker) -> Void = { $0.close() }) {
     self.present = present
+    self.dismiss = dismiss
   }
 
   func show(_ request: SidebarShareRequest) {
     let picker = NSSharingServicePicker(items: request.links)
     self.picker = picker
     present(picker, request)
+  }
+
+  /// The window closes: an open sheet goes with it and does not keep it in memory.
+  func close() {
+    picker.map(dismiss)
+    picker = nil
   }
 }
 

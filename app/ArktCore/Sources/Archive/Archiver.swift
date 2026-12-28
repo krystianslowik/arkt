@@ -79,9 +79,8 @@ public enum Archiver {
   /// (appended) or the top of Today in its source Space when that Space still exists, or the end of its profile's
   /// Favorites, the Default profile's when that one was deleted (#611). Otherwise the default rules apply: folders
   /// appended to Pinned (BH-090) [I], tabs and splits at the top of Today [I], in the source Space if it still exists,
-  /// else in `fallbackSpace`; Little Arc (BH-138) and unknown sources use `fallbackSpace` [I]. A Little Arc page with
-  /// a profile goes to a Space of that profile (#610): `fallbackSpace` when it is one, else the first. A deleted
-  /// profile's page is Default's, and without a Space of its profile it uses `fallbackSpace`. Air Traffic Control
+  /// else in `fallbackSpace`; Little Arc (BH-138) and unknown sources use `fallbackSpace` [I]. Where `fallbackSpace`
+  /// is used, an item with a profile goes to a Space of that profile (#610, `space(of:in:preferring:)`), if there is one. Air Traffic Control
   /// routing (BH-157) is applied by the caller when choosing `fallbackSpace`. Original ids are kept unless any id in
   /// the subtree is taken, then the whole subtree gets fresh ids. Any `SidebarError` from the insert (including
   /// `.nestingTooDeep`) is rethrown and the sidebar is unchanged on throw. `place` puts it there instead of where these
@@ -111,11 +110,11 @@ public enum Archiver {
     if case .favorites(let profile) = location { sidebar.hasProfile(profile) } else { true }
   }
 
-  /// Nil without a profile, or while no Space has it.
-  private static func spaceOfProfile(of item: ArchivedItem, in sidebar: Sidebar, fallbackSpace: SpaceID) -> SpaceID? {
-    guard item.source == .littleArc, let kept = item.profile else { return nil }
-    let profile = sidebar.hasProfile(kept) ? kept : Profile.defaultID
-    return ([fallbackSpace] + sidebar.spaceOrder).first { sidebar.spaces[$0]?.profile == profile }
+  /// The one rule for a page that comes back into its profile: `preferred` when that Space has `profile`, else the first
+  /// Space that does; nil while none has it. The pages of a deleted profile are Default's.
+  public static func space(of profile: ProfileID, in sidebar: Sidebar, preferring preferred: SpaceID) -> SpaceID? {
+    let profile = sidebar.hasProfile(profile) ? profile : Profile.defaultID
+    return ([preferred] + sidebar.spaceOrder).first { sidebar.spaces[$0]?.profile == profile }
   }
 
   /// Where `restore` puts `item` by its own rules; a nil index is the end.
@@ -130,7 +129,8 @@ public enum Archiver {
     case (.pinned?, let original?): return (.pinned(original), nil)
     case (.today?, let original?): return (.today(original), 0)
     default:
-      let target = original ?? spaceOfProfile(of: item, in: sidebar, fallbackSpace: fallbackSpace) ?? fallbackSpace
+      let target = original ?? item.profile.flatMap { space(of: $0, in: sidebar, preferring: fallbackSpace) }
+        ?? fallbackSpace
       if case .folder = item.snapshot.kind { return (.pinned(target), nil) }
       return (.today(target), 0)
     }

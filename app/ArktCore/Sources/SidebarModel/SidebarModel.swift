@@ -112,16 +112,19 @@ public struct Space: Hashable, Sendable, Codable, Identifiable {
   /// The id of the Space's profile (`Profile.id`), not its name.
   public var profile: ProfileID
   public var theme: SpaceTheme?
+  /// The last theme the user made that a pick of another one replaced, so it can come back (#1271).
+  public var keptTheme: SpaceTheme?
   public var icon: SpaceIcon?
 
   public init(
     id: SpaceID = SpaceID(), title: String, profile: ProfileID = Profile.defaultID, theme: SpaceTheme? = nil,
-    icon: SpaceIcon? = nil
+    keptTheme: SpaceTheme? = nil, icon: SpaceIcon? = nil
   ) {
     self.id = id
     self.title = title
     self.profile = profile
     self.theme = theme
+    self.keptTheme = keptTheme
     self.icon = icon
   }
 }
@@ -291,9 +294,11 @@ public struct Sidebar: Hashable, Sendable {
   }
 
   /// Sets Space `id`'s theme (BH-034). Nil clears it. An unknown `id`, or the theme it already has, changes nothing.
-  public mutating func setTheme(_ id: SpaceID, to theme: SpaceTheme?) {
+  /// `kept` becomes the Space's kept theme; nil leaves that one as it is.
+  public mutating func setTheme(_ id: SpaceID, to theme: SpaceTheme?, keeping kept: SpaceTheme? = nil) {
     guard var space = spaces[id], space.theme != theme else { return }
     space.theme = theme
+    if let kept { space.keptTheme = kept }
     spaces[id] = space
   }
 
