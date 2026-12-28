@@ -12,8 +12,16 @@ final class LibraryWindow: NSWindow {
   /// buttons, so it never takes clicks from the title, the search field or the filter button; the window's top rim
   /// spans the window.
   func layoutTrafficLights() {
-    placeTrafficLights(barHeight: DownloadsMetrics.barHeightWindow, firstX: DownloadsMetrics.trafficLightX,
-                       spacing: DownloadsMetrics.trafficLightSpacing)
+    titlebarRelayout.placing(in: self) {
+      placeTrafficLights(barHeight: DownloadsMetrics.barHeightWindow, firstX: DownloadsMetrics.trafficLightX,
+                         spacing: DownloadsMetrics.trafficLightSpacing)
+    }
+  }
+
+  /// A change between light and dark makes AppKit lay the titlebar out again.
+  private lazy var titlebarRelayout = TitlebarRelayoutObserver { [weak self] in
+    guard let self, !self.styleMask.contains(.fullScreen) else { return }
+    self.contentView?.needsLayout = true   // LibraryWindowController.layoutContent() places them
   }
 
   override func keyDown(with event: NSEvent) {

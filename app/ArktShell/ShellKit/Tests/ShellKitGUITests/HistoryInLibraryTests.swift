@@ -189,6 +189,15 @@ final class HistoryInLibraryTests: XCTestCase {
     XCTAssertFalse(library.searchField.isEnabled)
   }
 
+  func testTrafficLightsStayPutWhenTheAppearanceChanges() async throws {
+    await open()
+    let window = try XCTUnwrap(library.window)
+    try assertTitlebarSurvivesAppearanceChanges(window, "Library")
+    let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
+    XCTAssertEqual(window.frame.height - centerInWindow(close).y, DownloadsMetrics.barHeightWindow / 2, accuracy: 0.5,
+                   "centered in the bar")
+  }
+
   func testAnEmptyHistorySaysSo() async throws {
     await open()
     XCTAssertFalse(section.emptyState.isHidden)
@@ -548,7 +557,7 @@ final class HistoryInLibraryTests: XCTestCase {
     cell.deleteLink.performClick(nil)
     await section.pendingCount?.value
     let sheet = try XCTUnwrap(section.deleteDaySheet)
-    XCTAssertEqual(sheet.sheet.view.titleField.stringValue, "Delete Yesterday\u{2019}s history?")
+    XCTAssertEqual(sheet.sheet.view.titleField.stringValue, "Delete yesterday\u{2019}s history?")
     XCTAssertTrue(sheet.sheet.view.paragraphFields[0].stringValue.hasPrefix("2 pages visited on Sunday, July 8 are"))
     XCTAssertEqual(sheet.sheet.view.paragraphFields.count, 1)
     sheet.sheet.view.cancelButton?.performClick(nil)

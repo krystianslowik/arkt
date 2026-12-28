@@ -300,6 +300,11 @@ final class SettingsChromeView: NSView {
 final class SettingsRootView: NSView {
   override var isFlipped: Bool { true }
 
+  override func layout() {
+    super.layout()
+    (window as? SettingsWindow)?.layoutTrafficLights()
+  }
+
   override func viewDidChangeEffectiveAppearance() {
     super.viewDidChangeEffectiveAppearance()
     layer?.backgroundColor = BrandTokens.surfaceBrand.resolve(archiveFlavor).cgColor
@@ -355,7 +360,15 @@ final class SettingsWindow: NSWindow {
   /// Close, minimize and zoom at x 20, 40 and 60, centered 20 pt from the top, level with the title. Only the buttons'
   /// host is narrowed to the buttons; the window's top rim spans the window.
   func layoutTrafficLights() {
-    placeTrafficLights(barHeight: SettingsMetrics.titleCenterY * 2, firstX: SettingsMetrics.trafficLightX,
-                       spacing: SettingsMetrics.trafficLightSpacing)
+    titlebarRelayout.placing(in: self) {
+      placeTrafficLights(barHeight: SettingsMetrics.titleCenterY * 2, firstX: SettingsMetrics.trafficLightX,
+                         spacing: SettingsMetrics.trafficLightSpacing)
+    }
+  }
+
+  /// A change between light and dark makes AppKit lay the titlebar out again.
+  private lazy var titlebarRelayout = TitlebarRelayoutObserver { [weak self] in
+    guard let self, !self.styleMask.contains(.fullScreen) else { return }
+    self.contentView?.needsLayout = true   // SettingsRootView.layout() places them
   }
 }

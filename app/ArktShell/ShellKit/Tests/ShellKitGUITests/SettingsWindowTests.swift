@@ -203,6 +203,16 @@ final class SettingsWindowTests: XCTestCase {
     }
   }
 
+  func testTrafficLightsStayPutWhenTheAppearanceChanges() throws {
+    let controller = make()
+    controller.show()
+    let window = try XCTUnwrap(controller.window)
+    try assertTitlebarSurvivesAppearanceChanges(window, "Settings")
+    let close = try XCTUnwrap(window.standardWindowButton(.closeButton))
+    XCTAssertEqual(window.frame.height - centerInWindow(close).y, SettingsMetrics.titleCenterY, accuracy: 0.5,
+                   "level with the title")
+  }
+
   // MARK: - Keys
 
   /// Cmd-1 to Cmd-7 switch panes with no animation: the frame and the tab tile change in the same turn.
