@@ -115,7 +115,7 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
   }
 
   /// The panel of every window sheet, not the system's white one, and it follows the sheet when a line wraps.
-  func testItIsDrawnOnTheBrandSurface() async throws {
+  func testItIsDrawnOnThePanelOfEveryWindowSheet() async throws {
     for (name, flavor) in [(NSAppearance.Name.aqua, ThemeFlavor.light), (.darkAqua, .dark)] {
       let (sheet, _) = open(Self.longest())
       let window = try XCTUnwrap(sheet.window), view = try XCTUnwrap(window.contentView)
@@ -127,19 +127,27 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
       await counted(sheet)
       XCTAssertGreaterThan(view.bounds.height, height, "the summary wraps")
       XCTAssertEqual(sheet.content.bounds.size, view.bounds.size)
-      view.layoutSubtreeIfNeeded()
-      let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-      view.cacheDisplay(in: view.bounds, to: rep)
-      let scale = CGFloat(rep.pixelsWide) / view.bounds.width
-      let surface = BrandTokens.surfaceBrand.resolve(flavor)
+      // Beside an empty panel, drawn the same way: a screen's colors do not match the tokens to the digit.
+      let panel = DialogFrameView(content: NSView(), size: view.bounds.size)
+      let plain = DialogWindow(panel: panel)
+      plain.isReleasedWhenClosed = false
+      plain.appearance = window.appearance
+      windows.append(plain)
       for y in [20, view.bounds.height / 2, view.bounds.height - 20] {
-        let color = try XCTUnwrap(rep.colorAt(x: Int(8 * scale), y: Int(y * scale))?.usingColorSpace(.sRGB))
-        for (drawn, token) in [(color.redComponent, surface.red), (color.greenComponent, surface.green),
-                               (color.blueComponent, surface.blue), (color.alphaComponent, 1)] {
-          XCTAssertEqual(drawn, token, accuracy: 0.012, "\(flavor) at \(y): \(color)")
-        }
+        let (drawn, expected) = try (color(of: view, atY: y), color(of: panel, atY: y))
+        XCTAssertEqual(drawn, expected, "\(flavor) at \(y)")
+        XCTAssertEqual(drawn.alphaComponent, 1)
+        XCTAssertEqual(drawn.brightnessComponent > 0.5, flavor == .light)
       }
     }
+  }
+
+  private func color(of view: NSView, atY y: CGFloat) throws -> NSColor {
+    view.layoutSubtreeIfNeeded()
+    let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+    view.cacheDisplay(in: view.bounds, to: rep)
+    let scale = CGFloat(rep.pixelsWide) / view.bounds.width
+    return try XCTUnwrap(rep.colorAt(x: Int(8 * scale), y: Int(y * scale))?.usingColorSpace(.sRGB))
   }
 
   func testAClickOnTheCostLineTogglesItsKind() async throws {
@@ -325,7 +333,12 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
     let (sheet, _) = open(Self.sample())
     let views = sheet.content.keyViews
     XCTAssertEqual(views.count, 7)
-    for (index, view) in views.enumerated() { XCTAssertTrue(view.nextKeyView === views[(index + 1) % views.count]) }
+    // Beginning a borderless sheet links the views around the controls in too; Tab passes over those.
+    for (index, view) in views.enumerated() {
+      var next = view.nextKeyView, steps = 0
+      while let other = next, !views.contains(other), steps < 100 { (next, steps) = (other.nextKeyView, steps + 1) }
+      XCTAssertTrue(next === views[(index + 1) % views.count], "after \(index)")
+    }
   }
 
   // MARK: - Settings
