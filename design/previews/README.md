@@ -26,7 +26,7 @@ B's snapshot is kept only as the fallback.
 | Calendar row | 3 pt bar in `sidebarForeground`, start and end times (66 pt column), title (semibold), place (12 secondary); next 3 events |
 | Footer | 1 pt `sidebarDivider` above, "Click a row to open it in the tab", 12 secondary |
 | Link card | 300 pt wide: snapshot 150 pt high (radius 8, 1 pt `cardBorder`), title (semibold), description (12 secondary), site glyph and host |
-| Snapshot fallback | same card and header ("Updated just now" instead of the count), a 200 pt high picture of the pinned tab, footer "Click to open the tab" |
+| Snapshot fallback | same card and header (instead of the count "Updated just now" for a tab on screen, else "Picture of the tab"), a 200 pt high picture of the pinned tab, footer "Click to open the tab" |
 
 ## First supported sites
 
@@ -78,8 +78,8 @@ A "Previews" group: Mail, Calendar and Links, each a switch (graphite when on, a
 - The hovered row or tile gets a custom action "Show preview".
 - The card is a popover labeled "Mail preview" (or "Calendar preview", "Link preview") with a list of items. Each item
   is a button, for example "Hut warden, Second hut water is back on, 9:41, unread".
-- The snapshot fallback reads as "Mail preview, picture of the tab, updated just now"; the card's header button opens
-  the tab.
+- The snapshot fallback reads as "Mail preview, picture of the tab", with ", updated just now" only for a tab on
+  screen; the card's header button opens the tab.
 - Cmd-Option-P opens the preview for the focused row from the keyboard.
 - One popover at a time: a pointer that rests on a row closes no popover the user opened, Cmd-Option-P does. The card
   lies above a question of the page, which waits until the card is gone.

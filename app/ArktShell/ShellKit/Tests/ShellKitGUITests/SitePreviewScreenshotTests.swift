@@ -105,6 +105,7 @@ final class SitePreviewScreenshotTests: XCTestCase {
     let picture = try Self.pagePicture()
     let preview = controller.sidebarController.sitePreview
     preview.picture = { _ in picture }
+    preview.isKeyWindow = { true }                                // a test window is not key
     window.contentView?.layoutSubtreeIfNeeded()
     preview.hoverChanged(node, hovered: true)
     preview.firePendingTimer()
