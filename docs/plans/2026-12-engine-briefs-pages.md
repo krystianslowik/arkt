@@ -525,6 +525,8 @@ running engine yet.
   [`EnterPictureInPicture`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#1326) of the session, and
   [`ExitPictureInPicture`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/browser/media/session/media_session_impl.cc#1351)
   for the way back. A page with its own handler gets the first as a user action. (read in source)
+  The way back [closes the one open window](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/browser/picture_in_picture/picture_in_picture_window_manager.cc#250),
+  whichever tab it belongs to. (read in source) So call it only while this tab's video is out.
 - **Short sounds:** a player of [5 seconds or less](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/media/base/media_content_type.cc#12) is transient. A session with only such players is not
   controllable. (read in source) Leave them out of the tray, and give the contract driver `playVideo` one video with
   sound that is longer than 5 seconds.
