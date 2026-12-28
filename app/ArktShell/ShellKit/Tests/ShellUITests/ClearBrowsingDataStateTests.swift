@@ -396,6 +396,22 @@ struct ClearBrowsingDataStateTests {
     #expect(clearer.status == .cleared(at: Self.now), "the next try")
   }
 
+  /// Settings must not go on about cookies that the clearing after the failed one did remove; nor hide the failure when
+  /// that one started later and left the older ones.
+  @Test(arguments: [(nil, true), (7, true), (1, false)] as [(Int?, Bool)])
+  func aFailureEndsWhenTheNextClearingCoversIt(_ days: Int?, _ isCovered: Bool) async {
+    let week = Self.now.addingTimeInterval(-7 * 86_400)
+    let since = days.map { Self.now.addingTimeInterval(-Double($0) * 86_400) }
+    let data = InMemoryDataClearing([.init(.cookies, at: Self.now)])
+    data.failing = [.cookies]
+    let clearer = BrowsingDataClearer(data, now: { Self.now })
+    clearer.clear(.init(kinds: [.cookies], range: .sevenDays, since: week)) { _ in data.failing = [] }
+    clearer.clear(.init(kinds: [.cookies], range: .allTime, since: since)) { _ in }
+    await settle { !clearer.isClearing && data.calls.count == 2 }
+    #expect(data.entries.isEmpty)
+    #expect(clearer.status == (isCovered ? .cleared(at: Self.now) : .failed([.cookies])))
+  }
+
   /// A joined sheet takes the running clearing's range, so the pop-up, the count and Try Again agree: neither more
   /// than it says goes, nor less while Settings says it is cleared.
   @Test(arguments: [ClearingRange.sevenDays, .allTime])
