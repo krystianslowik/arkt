@@ -307,6 +307,87 @@ final class ShortcutPriorityWindowTests: XCTestCase {
     XCTAssertEqual(page.runs.count, 2, "a held key repeats as any menu key")
   }
 
+  /// A first press left to a page is not forgotten when the keyboard leaves it, through the window or around it.
+  func testASecondPressOutsideThePageDoesNotRunItAgain() throws {
+    for throughMenu in [false, true] {
+      for isLate in [false, true] {
+        let page = try page(.command), window = try XCTUnwrap(page.harness.controller.window)
+        let other = NSWindow()                                  // as the command bar: no page, no router
+        other.isReleasedWhenClosed = false
+        page.model.setPriority(.pressTwice, for: reload)
+        let start: TimeInterval = (throughMenu ? 20 : 10) + (isLate ? 5 : 0)
+        let first = try key("j", .command, code: 38, at: start, in: window)
+        XCTAssertFalse(window.performKeyEquivalent(with: first))
+        if !isLate { page.harness.engine.pressPageKey(first, in: page.tab, used: false) }
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        let second = try key("j", .command, code: 38, at: start + 0.5, in: throughMenu ? other : window)
+        XCTAssertTrue(throughMenu ? try XCTUnwrap(NSApp.mainMenu).performKeyEquivalent(with: second)
+                                  : window.performKeyEquivalent(with: second))
+        if isLate { page.harness.engine.pressPageKey(first, in: page.tab, used: false) }
+        XCTAssertEqual(page.runs.count, 1, "menu \(throughMenu), late \(isLate)")
+      }
+    }
+  }
+
+  func testAKeyHeldAcrossTheWayOutOfThePageDoesNotRunIt() throws {
+    for throughMenu in [false, true] {
+      let page = try page(.command), window = try XCTUnwrap(page.harness.controller.window)
+      let other = NSWindow()
+      other.isReleasedWhenClosed = false
+      page.model.setPriority(.pressTwice, for: reload)
+      XCTAssertFalse(window.performKeyEquivalent(with: try key("j", .command, code: 38, at: 30, in: window)))
+      XCTAssertTrue(window.makeFirstResponder(nil))
+      let held = try key("j", .command, code: 38, at: 30.4, isRepeat: true, in: throughMenu ? other : window)
+      XCTAssertTrue(throughMenu ? try XCTUnwrap(NSApp.mainMenu).performKeyEquivalent(with: held)
+                                : window.performKeyEquivalent(with: held))
+      XCTAssertEqual(page.runs.count, 0, "menu \(throughMenu)")
+      // A new press elsewhere is one press again, and may be held.
+      for (time, isRepeat) in [(40, false), (40.4, true)] {
+        let event = try key("j", .command, code: 38, at: time, isRepeat: isRepeat, in: throughMenu ? other : window)
+        XCTAssertTrue(throughMenu ? try XCTUnwrap(NSApp.mainMenu).performKeyEquivalent(with: event)
+                                  : window.performKeyEquivalent(with: event))
+      }
+      XCTAssertEqual(page.runs.count, 2, "menu \(throughMenu)")
+    }
+  }
+
+  /// The window's own owners of Command-E and of the full screen key come before any choice.
+  func testCommandEAndTheFullScreenKeyComeBeforeAChoice() throws {
+    let runs = Runs(), menu = ShortcutMenu(), top = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
+    let sub = NSMenu(title: "View")
+    var catalog: [ShortcutDefinition] = []
+    for (id, key, flags) in [(reload, "e", NSEvent.ModifierFlags.command), (sidebar, "f", [])] {
+      let item = NSMenuItem(title: key, action: #selector(Runs.run(_:)), keyEquivalent: key)
+      item.keyEquivalentModifierMask = flags
+      item.target = runs
+      sub.addItem(item)
+      catalog.append(ShortcutDefinition(id: id, title: key,
+                                        defaultBinding: ShortcutBinding(key: key, modifiers: flags)))
+    }
+    top.submenu = sub
+    menu.addItem(top)
+    let model = ShortcutEditorModel(catalog: catalog, defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+    model.pagesReturnAllKeys = true
+    ShortcutCatalog.bind(model: model, to: menu)
+    close.append { ShortcutCatalog.unbind(from: menu); runs.count = 0 }
+    NSApp.mainMenu = menu
+    model.setPriority(.arkt, for: reload)
+    model.setPriority(.arkt, for: sidebar)
+    XCTAssertEqual(model.priorities.count, 2)
+    let window = ShellWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400))
+    close.append { window.close() }
+    var taken = 0, toggles = 0
+    window.keyEquivalentHandler = { event in
+      guard event.keyCode == 14 else { return false }
+      taken += 1
+      return true
+    }
+    window.toggleFullScreenByKey = { _ in toggles += 1 }
+    XCTAssertTrue(window.performKeyEquivalent(with: try key("e", .command, code: 14, in: window)))
+    XCTAssertTrue(window.performKeyEquivalent(with: try key("f", .function, code: 3, in: window)))
+    XCTAssertEqual([taken, toggles, runs.count], [1, 1, 0])
+  }
+
   func testALittleArktWindowKnowsWhetherItsPageHasTheKeyboard() throws {
     let engine = InMemoryEngine(), world = try EngineWorld.make()
     let set = ShellWindowSet(engine: engine,
