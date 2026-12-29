@@ -289,6 +289,47 @@ struct ArchiveCoordinatorTests {
     #expect(await harness.store.removeCalls == [[item.id], [item.id]])
   }
 
+  /// A quit as the sidebar save before it fails to write an archived entry (#877): the quit's flush makes an attempt of
+  /// its own. It once took the retry the failed flush leaves behind for a running write and sat out its backoff, up to
+  /// its timeout; or it found the failed attempt finished but still in the writer's slot, and waited for it over and
+  /// over, so the main thread never got free. Which one, if any, is up to the thread pool, hence the rounds.
+  /// Watched from outside the main actor: a frozen one fails the test here.
+  @Test nonisolated func aFlushThatStartsAsAnotherFailsMakesItsOwnAttempt() async {
+    let rounds = Task { @MainActor () -> Bool in
+      for round in 0..<300 {
+        guard try await Self.quitDuringAFailingFlushIsWritten() else {
+          Issue.record("round \(round): the quit's flush made no attempt")
+          return false
+        }
+      }
+      return true
+    }
+    let watched = Task { (try? await rounds.value) ?? false }
+    #expect(await FlushRace.run(timeout: .seconds(60), sleep: { try await Task.sleep(for: $0) }, attempt: watched))
+  }
+
+  private static func quitDuringAFailingFlushIsWritten() async throws -> Bool {
+    let harness = try Harness(todayTabs: 1)
+    let coordinator = harness.coordinator
+    await harness.store.setFailsAdds(true)
+    let item = try #require(coordinator.archive([harness.today[0]], reason: .manual).first)
+    await eventually { harness.sleeper.parkedDurations == [.seconds(1)] }
+    await harness.store.setFailsAdds(false)
+    await harness.store.failNextAdd()
+    var quit: Task<Bool, Never>?
+    // Runs while the second failure in a row is handled: the quit is queued behind it.
+    coordinator.onFailingChange = { failing in
+      if failing { quit = Task { await coordinator.flush() } }
+    }
+    defer { coordinator.onFailingChange = nil }
+    _ = await coordinator.flushPendingAdds()
+    // Not reached when the quit sits out the backoff: nothing resumes the sleeper here.
+    guard await holds({ await harness.store.addCalls.count == 3 }), let quit else { return false }
+    let written = await quit.value
+    let stored = await harness.store.stored[item.id]
+    return written && stored == item
+  }
+
   // MARK: - Blocking flush (#298: SIGTERM quit start, the main thread blocks right after)
 
   @Test func flushBlockingWritesTheOutboxWhileTheMainActorWaits() async throws {
@@ -1498,9 +1539,16 @@ struct ArchiveCoordinatorTests {
 private func eventually(
   _ condition: @MainActor () async -> Bool, sourceLocation: SourceLocation = #_sourceLocation
 ) async {
+  if await holds(condition) { return }
+  Issue.record("condition never became true", sourceLocation: sourceLocation)
+}
+
+/// Yields until `condition` holds; false if it never does.
+@MainActor
+private func holds(_ condition: @MainActor () async -> Bool) async -> Bool {
   for _ in 0..<20_000 {
-    if await condition() { return }
+    if await condition() { return true }
     await Task.yield()
   }
-  Issue.record("condition never became true", sourceLocation: sourceLocation)
+  return false
 }
