@@ -441,6 +441,42 @@ final class OnboardingTests: XCTestCase {
     }
   }
 
+  /// The session is saved on losing focus and before the tabs close, both while the welcome still has the window.
+  func testLosingFocusOrClosingInTheMiddleOfTheWelcomeSavesTheUsersFrame() throws {
+    let suite = "OnboardingTests.\(UUID().uuidString)"
+    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let store = WindowSessionStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+    let set = ShellWindowSet(engine: InMemoryEngine(), sidebar: StubSidebar.sample(), sessionStore: store)
+    let window = set.openWindow()
+    windows.append(window)
+    let real = try XCTUnwrap(window.window)
+    let visible = try XCTUnwrap(NSScreen.main?.visibleFrame)
+    real.setFrame(NSRect(x: visible.minX + 40, y: visible.minY + 40, width: 640, height: 440), display: false)
+    let before = real.frame
+    _ = present(window, FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false),
+                mode: .reentry, stage: CoreAnimationOnboardingStage())
+    XCTAssertNotEqual(real.frame, before, "grown")
+
+    window.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification))
+    XCTAssertEqual(store.load()?.frame, before, "losing focus")
+    store.save(WindowSessionState(frame: .init(x: 0, y: 0, width: 700, height: 500), screenFrame: nil, space: nil,
+                                  currentTab: nil, selectedTabs: [:]))
+    _ = window.windowShouldClose(real)
+    window.close()
+    XCTAssertEqual(store.load()?.frame, before, "closing")
+  }
+
+  func testAGrownWindowDoesNotGoBackOffEveryScreen() throws {
+    let window = makeWindowWithProfiles(height: 420, width: 640)
+    window.window?.setFrame(NSRect(x: 9000, y: 9000, width: 640, height: 420), display: false)
+    let before = try XCTUnwrap(window.window?.frame)
+    _ = atProfilesStep(window, mode: .reentry)
+    let grown = try XCTUnwrap(window.window?.frame)
+    XCTAssertNotEqual(grown, before)
+    window.onboardingDidFinish()
+    XCTAssertEqual(window.window?.frame, grown)
+  }
+
   // MARK: - The tour's keys (#1021)
 
   /// The tip on screen names the keys the commands have when it shows, in its text and for VoiceOver.

@@ -52,8 +52,11 @@ extension ShellWindowController {
 
   /// Back to the frame from before the welcome, unless the user moved or resized the window since.
   func restoreWindowAfterWelcome() {
-    defer { onboardingGrowth = nil }
-    guard let window, let growth = onboardingGrowth, window.frame == growth.to else { return }
+    // In full screen the old frame waits for the way out.
+    guard let window, let growth = onboardingGrowth, !window.styleMask.contains(.fullScreen) else { return }
+    onboardingGrowth = nil
+    guard window.frame == growth.to, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(growth.from) })
+    else { return }
     window.setFrame(growth.from, display: true)
   }
 

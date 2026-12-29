@@ -1219,7 +1219,10 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     extensionsPanel?.windowWillEnterFullScreen()
   }
   public func windowWillExitFullScreen(_ notification: Notification) { reapplyTrafficLights() }
-  public func windowDidExitFullScreen(_ notification: Notification) { reapplyTrafficLights() }
+  public func windowDidExitFullScreen(_ notification: Notification) {
+    reapplyTrafficLights()
+    if onboarding == nil { restoreWindowAfterWelcome() }        // the welcome ended in full screen
+  }
   public func windowDidBecomeKey(_ notification: Notification) {
     reapplyTrafficLights()
     windowKeyStateChanged(isKey: true)               // BH-025
@@ -1256,7 +1259,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// its controller; release it with the window.
   public func windowWillClose(_ notification: Notification) {
     incognitoClose?.windowWillClose(window)          // #557
-    restoreWindowAfterWelcome()                      // not the size the welcome borrowed
+    restoreWindowAfterWelcome()
     settlePendingClear()                             // #413: a window closed without `windowShouldClose`
     handOverClosedPrivateWindow()                    // #746
     lifecycle.send(.windowClosed)

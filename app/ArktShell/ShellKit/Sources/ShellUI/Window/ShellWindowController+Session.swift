@@ -7,7 +7,13 @@ extension ShellWindowController {
   /// The state to save now; nil without a window.
   func currentSessionState() -> WindowSessionState? {
     guard let window else { return nil }
-    return .capturing(frame: window.frame, windowedFrame: frameBeforeFullScreen,
+    // Not the size Help > Welcome to Arkt borrowed: a close, a quit or a crash in the middle keeps the user's own.
+    var frame = window.frame, windowed = frameBeforeFullScreen
+    if let growth = onboardingGrowth {
+      if frame == growth.to { frame = growth.from }
+      if windowed == growth.to { windowed = growth.from }
+    }
+    return .capturing(frame: frame, windowedFrame: windowed,
                       isFullScreen: window.styleMask.contains(.fullScreen), screenFrame: window.screen?.frame,
                       space: sidebarController.currentSpace, currentTab: currentNode,
                       selectedTabs: sidebarController.selectedTabs)
