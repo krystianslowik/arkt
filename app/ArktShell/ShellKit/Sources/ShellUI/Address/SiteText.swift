@@ -2,7 +2,7 @@ import AppKit
 
 /// How the shell shortens a site's name where the name tells people whom they trust: the address bars, Little Arkt's
 /// top bar, the link status pill, permission questions, download rows, the site panel and the panel behind its lock
-/// with their reset question, and Settings' list of sites. The registrable domain stays whole for as long as it fits,
+/// with their reset question, Settings' list of sites and Boosts. The registrable domain stays whole for as long as it fits,
 /// because it says who runs the site.
 ///
 /// What goes, in this order:
