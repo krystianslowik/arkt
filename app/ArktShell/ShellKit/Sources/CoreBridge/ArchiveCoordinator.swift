@@ -84,7 +84,7 @@ public final class ArchiveCoordinator {
 
   /// True while an add or remove is unsent or a write is still running. Termination must check this (or always
   /// flush).
-  public var hasPendingWrites: Bool { !outbox.isEmpty || writer != nil }
+  public var hasPendingWrites: Bool { !outbox.isEmpty || writer.phase != .idle }
 
   /// Attempts to send the outbox that failed in a row while an entry waited in it (#1069). A failed remove alone loses
   /// nothing and does not count.
@@ -144,12 +144,8 @@ public final class ArchiveCoordinator {
   /// The last store call submitted; the next one waits for it.
   private var storeCall: Task<Bool, Never>?
   /// The one write loop (or flush attempt) in progress.
-  private var writer: Task<Void, Never>?
+  private(set) var writer = OutboxWriter()
   private var consecutiveFailures = 0
-  /// True while the write loop sleeps between retries; only then may `flush` cancel it.
-  private var isBackingOff = false
-  /// Set by `flush`: the write loop stops after its current attempt instead of backing off.
-  private var stopRequested = false
 
   public init(
     source: ModelSidebarSource,
@@ -466,24 +462,25 @@ public final class ArchiveCoordinator {
   }
 
   private func flushNow() async -> Bool {
-    while let running = writer {
-      stopRequested = true
-      if isBackingOff { running.cancel() }
+    while let running = writer.task {
+      writer.send(.stopRequested)
       await running.value
     }
-    stopRequested = false
     guard !outbox.isEmpty else { return true }
-    let attempt = Task { () -> Bool in
-      while !self.outbox.isEmpty {
-        guard await self.sendNext(droppingFailedRemove: true) else { return false }
-      }
-      return true
-    }
-    writer = Task { _ = await attempt.value }
+    let attempt = Task { await self.flushAttempt() }
+    writer.send(.started(Task { _ = await attempt.value }, backingOff: false))
     let written = await attempt.value
-    writer = nil
+    return written && outbox.isEmpty  // looked at now: an entry archived as the attempt ended is not written
+  }
+
+  /// Whether everything was sent. Leaves the writer's slot itself, as its last step: a flush that found a finished task
+  /// there would wait for it without ever suspending, and the main actor would never get to clear the slot (#877).
+  private func flushAttempt() async -> Bool {
+    var written = true
+    while written, !outbox.isEmpty { written = await sendNext(droppingFailedRemove: true) }
+    writer.send(.ended)
     startWriter(delayFirst: !written)  // keeps retrying what is still queued, after a backoff when this failed
-    return written && outbox.isEmpty
+    return written
   }
 
   /// `flush()` for a quit whose main thread never runs a main-actor job again (#298: Chromium's SIGTERM path blocks the
@@ -505,7 +502,7 @@ public final class ArchiveCoordinator {
     }
     let call = submit { store in await Self.send(operations, to: store) }
     let sent = BlockingFlush.run(timeout: blockingFlushIsBounded ? flushTimeout : nil) { await call.value } ?? false
-    if sent, writer == nil {
+    if sent, writer.phase == .idle {
       outbox.removeAll()
       failuresWithEntries = 0
       onPendingItemsChange?()
@@ -569,33 +566,25 @@ public final class ArchiveCoordinator {
   // MARK: - Writer
 
   private func startWriter(delayFirst: Bool) {
-    guard writer == nil, !outbox.isEmpty else { return }
-    writer = Task { [weak self] in await self?.writeLoop(delayFirst: delayFirst) }
+    guard writer.phase == .idle, !outbox.isEmpty else { return }
+    writer.send(.started(Task { [weak self] in await self?.writeLoop() }, backingOff: delayFirst))
   }
 
-  private func writeLoop(delayFirst: Bool) async {
-    var backOff = delayFirst
+  private func writeLoop() async {
     while !outbox.isEmpty {
-      if backOff {
+      if writer.phase == .backingOff {
         let delay = Self.retryDelays[min(max(consecutiveFailures, 1) - 1, Self.retryDelays.count - 1)]
-        isBackingOff = true
-        do { try await sleep(delay) } catch {
-          isBackingOff = false
-          break  // cancelled by flush
-        }
-        isBackingOff = false
-        if Task.isCancelled || stopRequested { break }  // flush makes the attempt
+        do { try await sleep(delay) } catch { break }
+        writer.send(.backoffEnded)
       }
-      if await sendNext(droppingFailedRemove: false) {
-        backOff = false
-        continue  // operations queued during the write go next
-      }
-      if stopRequested { break }
-      backOff = true
+      if Task.isCancelled { break }  // a flush ended the backoff: it makes the attempt
+      if await sendNext(droppingFailedRemove: false) { continue }  // operations queued during the write go next
+      writer.send(.attemptFailed)
+      if writer.phase == .stopping { break }
     }
     // Unconditional: this loop is the writer. Only `flushNow` installs another one, and it waits for this loop to
-    // finish first, so this never clears a newer writer.
-    writer = nil
+    // finish first, so this never clears a newer writer. Nothing is awaited after it, as in `flushAttempt()`.
+    writer.send(.ended)
   }
 
   /// Sends the operation at the head of the outbox (the leading adds as one batch). Returns false when it failed and

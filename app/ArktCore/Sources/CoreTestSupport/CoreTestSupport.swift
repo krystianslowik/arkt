@@ -147,8 +147,10 @@ public actor FakeArchiveStore: ArchiveStoring {
   public private(set) var removeCalls: [[NodeID]] = []
   public private(set) var stored: [NodeID: ArchivedItem] = [:]
   private var failsAdds = false
+  private var failsNextAdd = false
   private var failsRemoves = false
   private var holdsAdds = false
+  private var holdsAddsAfterNext = false
   private var heldAdds: [CheckedContinuation<Void, Never>] = []
   private var holdsRemoves = false
   private var heldRemoves: [CheckedContinuation<Void, Never>] = []
@@ -156,9 +158,13 @@ public actor FakeArchiveStore: ArchiveStoring {
   public init() {}
 
   public func setFailsAdds(_ fails: Bool) { failsAdds = fails }
+  /// The next `add` to get past a hold fails; those after it do what `setFailsAdds` says.
+  public func failNextAdd() { failsNextAdd = true }
   public func setFailsRemoves(_ fails: Bool) { failsRemoves = fails }
   /// While true, `add` parks after recording the call until `releaseAdds()`.
   public func holdAdds() { holdsAdds = true }
+  /// `holdAdds()` for every add after the next one.
+  public func holdAddsAfterNext() { holdsAddsAfterNext = true }
 
   /// While true, `remove` parks after recording the call until `releaseRemoves()`.
   public func holdRemoves() { holdsRemoves = true }
@@ -180,7 +186,9 @@ public actor FakeArchiveStore: ArchiveStoring {
     calls.append(.add(items.map(\.id)))
     addedItems.append(items)
     if holdsAdds { await withCheckedContinuation { heldAdds.append($0) } }
-    if failsAdds { throw FakeStoreError() }
+    if holdsAddsAfterNext { (holdsAdds, holdsAddsAfterNext) = (true, false) }
+    defer { failsNextAdd = false }
+    if failsAdds || failsNextAdd { throw FakeStoreError() }
     var written = 0
     for item in items {
       if policy == .keepExisting, stored[item.id] != nil { continue }
