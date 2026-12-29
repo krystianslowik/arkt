@@ -65,6 +65,7 @@ final class BoostCodePane: NSView, NSTextViewDelegate {
     siteLabel.toolTip = shown
     siteLabel.font = ShellType.caption.font
     siteLabel.lineBreakMode = .byTruncatingMiddle
+    siteLabel.baseWritingDirection = .leftToRight
     statusLabel.font = ShellType.caption.font
     statusLabel.alignment = .right
     statusLabel.lineBreakMode = .byTruncatingTail

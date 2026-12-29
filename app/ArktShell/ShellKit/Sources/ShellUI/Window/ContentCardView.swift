@@ -228,6 +228,15 @@ public final class ContentCardView: NSView, PageControlsHost {
   /// The tools want all the room: the page is not shown and must not have the keyboard.
   var toolsHidePage: Bool { openTools != nil && pageFrames().page == nil }
 
+  /// The same without the side pane, to ask before it closes.
+  var toolsHidePageWithoutSidePane: Bool {
+    guard let tools = openTools else { return false }
+    var area = CardToolbarLayout.compute(bounds: clipView.bounds, toolbarVisible: showsToolbar,
+                                         toolbarHeight: ContentToolbarView.height).contentFrame
+    area.size.height = max(0, area.height - infobarHeight)
+    return DockedToolsGeometry.frames(in: area, side: tools.side, layout: tools.layout(in:)).page == nil
+  }
+
   /// The page covers all of what is docked: the bar of device mode while device mode is off. Neither the keyboard nor
   /// VoiceOver may go there.
   var pageCoversTools: Bool {

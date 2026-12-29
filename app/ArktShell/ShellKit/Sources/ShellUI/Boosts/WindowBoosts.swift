@@ -39,10 +39,9 @@ final class WindowBoosts {
       guard let self, let tab = self.owner?.currentTab else { return false }
       return tabsToReload.contains(tab)
     }
-    // With the code pane open, closing it may give the page room again.
     panel.canHideElement = { [weak self] in
-      guard let self, codePane == nil, let card = self.owner?.pageControlsHost as? ContentCardView else { return true }
-      return !card.toolsHidePage
+      // The code pane is closed for picking, so the room without it counts.
+      (self?.owner?.pageControlsHost as? ContentCardView)?.toolsHidePageWithoutSidePane != true
     }
     panel.onReturnFocus = { [weak owner] in owner?.returnFocusToPage() }
     panel.onHideElement = { [weak self] in self?.startPicking() }
@@ -166,9 +165,9 @@ final class WindowBoosts {
   func startPicking() {
     guard let owner, let site, let tab = owner.currentTab, let card = owner.pageControlsHost as? ContentCardView
     else { return }
+    guard !card.toolsHidePageWithoutSidePane else { return panel.refresh() }
     closeCode(keyboard: false)                             // it may be what leaves the page no room
     card.layoutSubtreeIfNeeded()
-    guard !card.toolsHidePage else { return panel.refresh() }
     panel.hide(keyboard: false)
     stopPicking(reopens: false)
     owner.capture.cancel()                                 // #646: one tool has the page

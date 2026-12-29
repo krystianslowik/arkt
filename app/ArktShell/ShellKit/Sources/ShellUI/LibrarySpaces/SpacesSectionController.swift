@@ -70,7 +70,7 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     let id: UUID
     var moves: Int
     var rows: Set<NodeID>
-    var undo: @MainActor () -> Bool
+    var undo: @MainActor () -> Bool?
   }
   private var clears: [Clear] = []
   /// The rows an Undo here can still take back from the Archive, so it keeps their entries (#1072).
@@ -537,7 +537,7 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
 
   /// Today tabs went to the Archive from the menu of a Space (#1271): the message is where the user clicked. The same
   /// `id` again: more of that Clear's tabs went.
-  func showCleared(_ id: UUID, rows: Set<NodeID>, tabs: Int, undo: @escaping @MainActor () -> Bool) {
+  func showCleared(_ id: UUID, rows: Set<NodeID>, tabs: Int, undo: @escaping @MainActor () -> Bool?) {
     if let index = clears.firstIndex(where: { $0.id == id }) {
       clears[index].rows = rows
       clears[index].undo = undo
@@ -560,15 +560,20 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     clears.last.map { $0.id == id && $0.moves >= undoStack.count } ?? false
   }
 
+  /// True when this Undo ends here: the tabs are back, or it said that they stay in the Archive, and then nothing
+  /// older goes with the same press. `undo` answers nil when the Clear was taken back already: nothing to say.
   @discardableResult
-  private func undoClear(_ rows: Set<NodeID>, _ undo: @MainActor () -> Bool) -> Bool {
+  private func undoClear(_ rows: Set<NodeID>, _ undo: @MainActor () -> Bool?) -> Bool {
     toasts.dismiss { $0.kind == .undo }
-    guard undo() else {
-      if rows.allSatisfy({ source.node($0) == nil }) { showError(ShellWindowController.restoreFailedText) }
-      return false
+    switch undo() {
+    case true?:
+      announce("Undone")
+      return true
+    case false? where rows.allSatisfy({ source.node($0) == nil }):
+      showError(ShellWindowController.restoreFailedText)
+      return true
+    default: return false
     }
-    announce("Undone")
-    return true
   }
 
   func redo() { step(from: \.redoStack, to: \.undoStack, verb: "Moved again") }
