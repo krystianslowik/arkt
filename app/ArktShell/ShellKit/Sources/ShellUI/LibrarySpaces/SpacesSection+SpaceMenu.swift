@@ -61,9 +61,11 @@ extension SpacesSectionController {
     let counts = Dictionary(uniqueKeysWithValues: order.map { ($0, SidebarShare.tabs(in: [$0], of: source).count) })
     let show = { [weak self] (id: UUID, gone: [NodeID], window: ShellWindowController?) in
       let rows = gone.map { ReturningRow(node: $0, location: .today(space), order: order) }
-      let undo: @MainActor () -> Bool = { [weak self, weak window] in
-        guard let self else { return false }
-        if let window, regularWindows.contains(where: { $0 === window }) { return window.undo(batch: id) }
+      let undo: @MainActor () -> Bool? = { [weak self, weak window] in
+        guard let self else { return nil }
+        if let window, regularWindows.contains(where: { $0 === window }) {
+          return window.holdsBatch(id) ? window.undo(batch: id) : nil
+        }
         return onReopenArchived?(rows).isEmpty == false
       }
       self?.showCleared(id, rows: Set(gone), tabs: gone.reduce(0) { $0 + (counts[$1] ?? 0) }, undo: undo)

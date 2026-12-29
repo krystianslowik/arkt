@@ -653,18 +653,17 @@ final class BoostsWindowTests: XCTestCase {
     XCTAssertTrue(panel.hideButton.isEnabled)
   }
 
-  /// With the code pane open the button cannot tell: the press finds no page, keeps the panel and turns itself off.
+  /// The room is checked without the code pane, which then stays open.
   func testHideAnElementWithNoPageEvenWithoutTheCodeKeepsThePanel() throws {
     _ = try openCode()
     engine.dockTools(of: tab, .bottom, length: 200)
     engine.setToolsHidePage(true, in: tab)
     let panel = try openPanel()
-    XCTAssertTrue(panel.hideButton.isEnabled)
-    panel.hideButton.performClick(nil)
+    XCTAssertFalse(panel.hideButton.isEnabled, "closing the code would make no room")
+    boosts.startPicking()                                   // a press that was on its way
     XCTAssertNil(boosts.picker)
-    XCTAssertNil(boosts.codePane)
+    XCTAssertNotNil(boosts.codePane)
     XCTAssertTrue(boosts.panel.isShown)
-    XCTAssertFalse(panel.hideButton.isEnabled)
   }
 
   func testCSSAppliesWhileTyping() throws {

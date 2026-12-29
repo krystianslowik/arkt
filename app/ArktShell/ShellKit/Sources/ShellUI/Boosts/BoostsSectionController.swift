@@ -177,6 +177,7 @@ final class BoostRowView: NSView {
     siteLabel.toolTip = boost.shownSite
     siteLabel.font = ShellType.rowTitle.font
     siteLabel.lineBreakMode = .byTruncatingMiddle
+    siteLabel.baseWritingDirection = .leftToRight
     summaryLabel.font = ShellType.caption.font
     summaryLabel.lineBreakMode = .byTruncatingTail
     for label in [siteLabel, summaryLabel] { label.hideFromAccessibility() }                  // the row says them

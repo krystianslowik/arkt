@@ -48,6 +48,7 @@ struct BoostsTextTests {
             "the domain stays: \(label.stringValue)")
     #expect(label.stringValue.hasPrefix("\u{2026}"), "\(label.stringValue)")
     #expect(label.toolTip == full)
+    #expect(label.baseWritingDirection == .leftToRight)
   }
 
   @Test func aRowKeepsTheDomainOfALongSite() {
@@ -67,6 +68,7 @@ struct BoostsTextTests {
     view.reload(BoostPanelModel(site: Self.long, boost: nil, needsReload: false))
     view.layoutSubtreeIfNeeded()
     shortened(view.siteLabel, from: Self.long)
+    #expect(view.siteLabel.cell?.accessibilityValue() as? String == Self.long, "VoiceOver says all of it")
   }
 
   @Test func theCodePaneKeepsTheDomainOfALongSite() throws {

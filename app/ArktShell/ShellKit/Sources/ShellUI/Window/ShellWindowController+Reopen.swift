@@ -34,7 +34,8 @@ extension ShellWindowController {
   private var reopensLittleArkt: Bool { !isPrivateWindow }
 
   /// Takes the most recent close back. A Peek still closing turns around where it is; otherwise the top of the stack
-  /// reopens, skipping items whose row is gone for good. True when something came back.
+  /// reopens, skipping items whose row is gone for good. True when something came back, or when it said that a Clear
+  /// stays in the Archive: nothing older goes with the same press.
   @discardableResult
   public func reopenClosed() -> Bool {
     defer { toasts.dismiss(PeekController.closedToast) }
@@ -43,7 +44,7 @@ extension ShellWindowController {
     while let item = reopenStack.pop() {
       if case .batch(let batch) = item { dismissUndoToast(of: batch.id) }
       if withTodayReturnMotion({ reopen(item) }) { return true }
-      if case .batch(let batch) = item { tellLeftInArchive(batch) }
+      if case .batch(let batch) = item, tellLeftInArchive(batch) { return true }
     }
     return false
   }
@@ -67,10 +68,17 @@ extension ShellWindowController {
     return isBack
   }
 
-  /// An Undo that brought nothing back, with rows still in the Archive.
-  private func tellLeftInArchive(_ batch: ClosedBatch) {
-    guard batch.nodes.contains(where: { $0.isArchived && sidebar.node($0.node) == nil }) else { return }
+  /// Whether batch `id` can still be taken back here.
+  func holdsBatch(_ id: UUID) -> Bool {
+    reopenStack.items.contains { if case .batch(let batch) = $0 { batch.id == id } else { false } }
+  }
+
+  /// An Undo that brought nothing back, with rows still in the Archive. True when it said so.
+  @discardableResult
+  private func tellLeftInArchive(_ batch: ClosedBatch) -> Bool {
+    guard batch.nodes.contains(where: { $0.isArchived && sidebar.node($0.node) == nil }) else { return false }
     toasts.show(Toast(text: Self.restoreFailedText, kind: .error))
+    return true
   }
 
   private func dismissUndoToast(of id: UUID) {
