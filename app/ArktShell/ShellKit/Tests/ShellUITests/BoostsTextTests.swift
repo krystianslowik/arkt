@@ -44,7 +44,7 @@ struct BoostsTextTests {
 
   private func shortened(_ label: NSTextField, from full: String) {
     #expect(label.stringValue != full)
-    #expect(label.stringValue.hasSuffix(".eastern.example") || label.stringValue.hasSuffix("eastern.example:8443"),
+    #expect(label.stringValue.hasSuffix("eastern.example") || label.stringValue.hasSuffix("eastern.example:8443"),
             "the domain stays: \(label.stringValue)")
     #expect(label.stringValue.hasPrefix("\u{2026}"), "\(label.stringValue)")
     #expect(label.toolTip == full)

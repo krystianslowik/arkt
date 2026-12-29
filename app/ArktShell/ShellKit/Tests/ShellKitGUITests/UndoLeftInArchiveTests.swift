@@ -42,6 +42,7 @@ final class UndoLeftInArchiveTests: XCTestCase {
     window.onArchive = archive
     window.onReopenArchived = { _ in [:] }
     window.perform(.clearToday, on: work)
+    window.settlePendingClear()                                 // without its exit motion
     XCTAssertEqual(window.toasts.current?.text, "Archived 2 tabs", "fixture")
     return window
   }
