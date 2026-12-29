@@ -222,6 +222,16 @@ final class OnboardingTests: XCTestCase {
     return controller
   }
 
+  private func makeWindowWithProfiles(height: CGFloat = 720, width: CGFloat = 1120) -> ShellWindowController {
+    let engine = InMemoryEngine()
+    engine.offersProfiles = true
+    let controller = ShellWindowController(engine: engine, sidebar: StubSidebar())
+    windows.append(controller)
+    controller.window?.setFrame(NSRect(x: 0, y: 0, width: width, height: height), display: false)
+    controller.rootView.layoutSubtreeIfNeeded()
+    return controller
+  }
+
   private func present(_ window: ShellWindowController, _ services: FakeOnboardingServices,
                        mode: OnboardingMode = .firstRun, resume: OnboardingFlow.Snapshot? = nil,
                        extensions: Bool = false, stage: (any OnboardingStage)? = nil) -> OnboardingController {
@@ -274,6 +284,197 @@ final class OnboardingTests: XCTestCase {
       for child in element.accessibilityChildren() ?? [] { strings += accessibilityStrings(child) }
     }
     return strings
+  }
+
+  // MARK: - Spaces and profiles
+
+  /// `resized`: the size the user gave the window after the flow opened it.
+  private func atProfilesStep(_ window: ShellWindowController, mode: OnboardingMode = .firstRun,
+                              resized: NSSize? = nil) -> OnboardingController {
+    let services = FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false)
+    let onboarding = present(window, services, mode: mode, stage: CoreAnimationOnboardingStage())
+    if let resized {
+      window.window?.setFrame(NSRect(origin: .zero, size: resized), display: false)
+      window.rootView.layoutSubtreeIfNeeded()
+      onboarding.view.layoutSubtreeIfNeeded()
+    }
+    onboarding.performPrimary()                                                  // Welcome
+    onboarding.performPrimary()                                                  // Make it yours
+    onboarding.view.layoutSubtreeIfNeeded()
+    return onboarding
+  }
+
+  /// Both heights of section 4: the headline is one sentence a line, and nothing meets the footer.
+  func testTheProfilesStepFitsTheWindow() throws {
+    for (width, height) in [(1120.0, 720.0), (1000.0, 680.0), (1000.0, 620.0), (1440.0, 900.0)] {
+      let window = makeWindowWithProfiles(height: height, width: width)
+      let onboarding = atProfilesStep(window, resized: NSSize(width: width, height: height))
+      XCTAssertEqual(onboarding.view.bounds.height, height, accuracy: 1)
+      XCTAssertEqual(onboarding.flow.step, .spaceProfiles)
+      let step = try stepView(onboarding)
+      step.layoutSubtreeIfNeeded()
+      let style = BrandType.Role.pairTitle.style(compact: step.compact)
+      XCTAssertEqual(step.title.textSize.height, ceil(2 * (style.lineHeight ?? 0)), "two lines at \(width)")
+      // A "p" above an "f": the lines are further apart than a descender and an ascender reach.
+      let font = BrandType.font(for: style)
+      XCTAssertGreaterThan(style.lineHeight ?? 0, font.ascender - font.descender - (font.ascender - font.capHeight))
+      let picture = try XCTUnwrap(step.picture)
+      let button = try XCTUnwrap(step.primaryButton)
+      XCTAssertNil(step.secondaryButton)
+      XCTAssertGreaterThan(picture.frame.height, 180, "\(width) x \(height)")
+      XCTAssertGreaterThanOrEqual(step.title.frame.minY - picture.frame.maxY, 22, "air under the labels")
+      XCTAssertLessThanOrEqual(step.title.frame.maxY, step.ledeLabel.frame.minY)
+      XCTAssertLessThanOrEqual(step.ledeLabel.frame.maxY, button.frame.minY)
+      XCTAssertLessThanOrEqual(button.frame.maxY, onboarding.view.skipButton.frame.minY, "\(width) x \(height)")
+    }
+  }
+
+  /// VoiceOver hears the picture as one sentence, then the headline and the text; Tab goes Continue, Back, Skip setup.
+  func testTheProfilesStepReadsAndTabs() throws {
+    let onboarding = atProfilesStep(makeWindowWithProfiles())
+    let step = try stepView(onboarding)
+    let spoken = accessibilityStrings(step)
+    XCTAssertEqual(spoken.filter { $0 == OnboardingCopy.profilesPicture }.count, 1)
+    XCTAssertTrue(spoken.contains("Spaces hold tabs. Profiles hold accounts."))
+    XCTAssertFalse(spoken.contains("Weekend recipes"), "the drawing's words are not read")
+    XCTAssertTrue(step.voiceOverStart === step.stageElement, "moving forward from there meets the headline")
+    let button = try XCTUnwrap(step.primaryButton)
+    XCTAssertEqual(step.keyViews, [button])
+    XCTAssertTrue(button.nextKeyView === onboarding.view.backButton)
+  }
+
+  func testTheProfilesStepKeepsOneSpaceOnBackAndIgnoresEscape() throws {
+    let window = makeWindowWithProfiles()
+    let onboarding = atProfilesStep(window)
+    let spaces = window.sidebar.spaceOrder.count
+    onboarding.performEscape()
+    XCTAssertEqual(onboarding.flow.step, .spaceProfiles)
+    onboarding.performBack()
+    XCTAssertEqual(onboarding.flow.step, .theme)
+    onboarding.performPrimary()
+    XCTAssertEqual(onboarding.flow.step, .spaceProfiles)
+    XCTAssertEqual(window.sidebar.spaceOrder.count, spaces)
+    onboarding.performPrimary()
+    XCTAssertEqual(onboarding.flow.step, .defaultBrowser)
+  }
+
+  /// The first Space's step says what a Space is, on one line; with profiles the step after it says it, and this one
+  /// does not say it twice.
+  func testTheFirstSpaceStepSaysWhatASpaceIs() throws {
+    for offers in [true, false] {
+      let window = offers ? makeWindowWithProfiles(height: 680, width: 1000) : makeWindow(height: 680)
+      let services = FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false)
+      let onboarding = present(window, services, stage: CoreAnimationOnboardingStage())
+      onboarding.performPrimary()
+      let step = try stepView(onboarding)
+      step.layoutSubtreeIfNeeded()
+      XCTAssertEqual(step.content.lede, offers ? "Keep one for each topic. You can add more later."
+        : "A Space is a set of tabs. You can make more, for other topics.")
+      let line = BrandType.Role.note.style(compact: step.compact)
+      XCTAssertLessThan(step.ledeLabel.frame.height, 2 * (line.lineHeight ?? 0))
+      XCTAssertLessThanOrEqual(try XCTUnwrap(step.primaryButton).frame.maxY, onboarding.view.skipButton.frame.minY)
+    }
+  }
+
+  /// Under Reduce Motion the picture only fades in.
+  func testTheProfilesPictureDoesNotMoveUnderReduceMotion() throws {
+    let onboarding = atProfilesStep(makeWindowWithProfiles())
+    let step = try stepView(onboarding)
+    let layer = try XCTUnwrap(step.picture?.layer)
+    for reduceMotion in [false, true] {
+      layer.removeAllAnimations()
+      step.reveal(reduceMotion: reduceMotion, firstReveal: false)
+      XCTAssertNotNil(layer.animation(forKey: "opacity"))
+      XCTAssertEqual(layer.animation(forKey: "transform") == nil, reduceMotion)
+    }
+  }
+
+  func testWelcomeToArktShowsTheProfilesStep() {
+    let window = makeWindowWithProfiles()
+    let services = FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false)
+    let onboarding = present(window, services, mode: .reentry)
+    XCTAssertTrue(onboarding.flow.kinds.contains(.spaceProfiles))
+  }
+
+  /// Help > Welcome to Arkt over a window at its smallest: it grows as on the first run, so every step's buttons show.
+  func testWelcomeToArktGrowsASmallWindow() throws {
+    let window = makeWindowWithProfiles(height: 420, width: 640)
+    let onboarding = atProfilesStep(window, mode: .reentry)
+    let frame = try XCTUnwrap(window.window?.frame)
+    let visible = try XCTUnwrap((window.window?.screen ?? NSScreen.main)?.visibleFrame)
+    XCTAssertGreaterThanOrEqual(frame.width, min(ShellWindowController.onboardingMinimumSize.width, visible.width))
+    XCTAssertGreaterThanOrEqual(frame.height, min(ShellWindowController.onboardingMinimumSize.height, visible.height))
+    let step = try stepView(onboarding)
+    step.layoutSubtreeIfNeeded()
+    let button = try XCTUnwrap(step.primaryButton)
+    XCTAssertLessThanOrEqual(button.frame.maxY, onboarding.view.skipButton.frame.minY)
+    XCTAssertTrue(onboarding.view.bounds.contains(onboarding.view.backButton.frame))
+    XCTAssertTrue(onboarding.view.bounds.contains(onboarding.view.skipButton.frame))
+  }
+
+  func testWelcomeToArktLeavesABigWindowAlone() throws {
+    let visible = try XCTUnwrap(NSScreen.main?.visibleFrame)
+    let frames = [NSRect(x: visible.maxX - 200, y: visible.minY - 100, width: 1120, height: 720),     // partly off screen
+                  NSRect(x: visible.minX - 50, y: visible.minY, width: visible.width + 300, height: 720)]   // too wide
+    for frame in frames {
+      let window = makeWindowWithProfiles()
+      window.window?.setFrame(frame, display: false)
+      let before = try XCTUnwrap(window.window?.frame)
+      _ = atProfilesStep(window, mode: .reentry)
+      XCTAssertEqual(window.window?.frame, before)
+    }
+  }
+
+  func testTheWindowGrownForTheWelcomeGoesBackUnlessTheUserMovedIt() throws {
+    for userMovesIt in [false, true] {
+      let window = makeWindowWithProfiles(height: 420, width: 640)
+      let before = try XCTUnwrap(window.window?.frame)
+      _ = atProfilesStep(window, mode: .reentry)
+      var grown = try XCTUnwrap(window.window?.frame)
+      XCTAssertNotEqual(grown, before)
+      if userMovesIt {
+        grown.origin.x += 40
+        window.window?.setFrame(grown, display: false)
+      }
+      window.onboardingDidFinish()
+      XCTAssertEqual(window.window?.frame, userMovesIt ? grown : before, "moved: \(userMovesIt)")
+    }
+  }
+
+  /// The session is saved on losing focus and before the tabs close, both while the welcome still has the window.
+  func testLosingFocusOrClosingInTheMiddleOfTheWelcomeSavesTheUsersFrame() throws {
+    let suite = "OnboardingTests.\(UUID().uuidString)"
+    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let store = WindowSessionStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+    let set = ShellWindowSet(engine: InMemoryEngine(), sidebar: StubSidebar.sample(), sessionStore: store)
+    let window = set.openWindow()
+    windows.append(window)
+    let real = try XCTUnwrap(window.window)
+    let visible = try XCTUnwrap(NSScreen.main?.visibleFrame)
+    real.setFrame(NSRect(x: visible.minX + 40, y: visible.minY + 40, width: 640, height: 440), display: false)
+    let before = real.frame
+    _ = present(window, FakeOnboardingServices(sidebar: window.sidebar as! StubSidebar, arcFound: false),
+                mode: .reentry, stage: CoreAnimationOnboardingStage())
+    XCTAssertNotEqual(real.frame, before, "grown")
+
+    window.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification))
+    XCTAssertEqual(store.load()?.frame, before, "losing focus")
+    store.save(WindowSessionState(frame: .init(x: 0, y: 0, width: 700, height: 500), screenFrame: nil, space: nil,
+                                  currentTab: nil, selectedTabs: [:]))
+    _ = window.windowShouldClose(real)
+    window.close()
+    XCTAssertEqual(store.load()?.frame, before, "closing")
+  }
+
+  func testAGrownWindowDoesNotGoBackOffEveryScreen() throws {
+    let window = makeWindowWithProfiles(height: 420, width: 640)
+    window.window?.setFrame(NSRect(x: 9000, y: 9000, width: 640, height: 420), display: false)
+    let before = try XCTUnwrap(window.window?.frame)
+    _ = atProfilesStep(window, mode: .reentry)
+    let grown = try XCTUnwrap(window.window?.frame)
+    XCTAssertNotEqual(grown, before)
+    window.onboardingDidFinish()
+    XCTAssertEqual(window.window?.frame, grown)
   }
 
   // MARK: - The tour's keys (#1021)

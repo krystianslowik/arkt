@@ -46,6 +46,7 @@ struct BrandTypeTests {
     check(.welcomeTitle, .demiBold, 80, 0.92, -0.055)
     check(.stepTitle, .demiBold, 64, 0.92, -0.055)
     check(.importTitle, .demiBold, 54, 0.92, -0.055)
+    check(.pairTitle, .demiBold, 56, 1.08, -0.055)
     check(.nameField, .demiBold, 64, 1.02, -0.055)
     check(.countLarge, .demiBold, 210, 0.86, -0.04)
     check(.countRow, .demiBold, 64, 0.86, -0.04)
@@ -65,6 +66,7 @@ struct BrandTypeTests {
     check(.countLarge, .demiBold, 176, 0.86, -0.04, compact: true)
     check(.countRow, .demiBold, 56, 0.86, -0.04, compact: true)
     check(.importTitle, .demiBold, 54, 0.92, -0.055, compact: true)
+    check(.pairTitle, .demiBold, 50, 1.08, -0.055, compact: true)
   }
 
   @Test func uppercaseRolesAreUppercased() {

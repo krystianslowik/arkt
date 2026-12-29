@@ -163,7 +163,7 @@ public enum OnboardingCopy {
   // MARK: Make it yours (6.3)
 
   public static let themeEyebrow = "Your first Space"
-  public static let themeLedeFresh = "Pick a look. You can change it later."
+  public static let themeLedeFresh = "A Space is a set of tabs. You can make more, for other topics."
   public static let themeLedeImported = "It keeps the look it came with. Pick another if you like."
   public static let skip = "Skip"
   public static let nameLabel = "Name"
@@ -183,6 +183,31 @@ public enum OnboardingCopy {
   public static let defaultPrompting = "macOS is asking you to confirm. Arkt continues either way."
   public static let notNow = "Not now"
   public static let makeDefault = "Make default"
+
+  // MARK: Spaces and profiles, only when the engine offers profiles
+
+  /// Make it yours, in place of `themeLedeFresh`: the step after it says what a Space holds.
+  public static let themeLedeProfiles = "Keep one for each topic. You can add more later."
+  public static let profilesEyebrow = "Spaces and profiles"
+  /// One sentence a line: the break is kept.
+  public static let profilesTitle = "Spaces hold tabs.\nProfiles hold accounts."
+  public static let profilesLede = "Several Spaces can share one profile. Most people need only one."
+  /// The picture for VoiceOver.
+  public static let profilesPicture =
+    "The Spaces Personal and Reading share one profile, Default, with the same accounts and Favorites, while the "
+    + "Space Work has a second profile, Work, only for a second account."
+  public static let profilesSharedTitle = "One profile: Default"
+  public static let profilesSharedNote = "Same accounts, same Favorites"
+  public static let profilesSecondTitle = "Second profile: Work"
+  public static let profilesSecondNote = "Only for a second account"
+  public static let profilesSpaceNames = ["Personal", "Reading", "Work"]
+  public static let profilesTabs = [
+    ["Weekend recipes", "Tram timetable", "Bread at home"],
+    ["Field guide to lichens", "Atlas of mosses", "Old town walks"],
+    ["Release checklist", "Design review", "Team calendar"],
+  ]
+  public static let profilesMailLabel = "Mail"
+  public static let profilesAddresses = ["sam@example.com", "sam@work.example"]
 
   // MARK: Extensions (6.5)
 
@@ -280,6 +305,9 @@ public enum OnboardingCopy {
      doneTitle, doneLede, doneLedeReentry, startBrowsing, backToBrowsing, skipTitle, skipMessage, skipConfirm,
      cancel, importStartedAnnouncement, importFinishedAnnouncement, finishedAnnouncement,
      finishedReentryAnnouncement, progress(2, of: 6), stepValue(2, of: 6)]
+      + [themeLedeProfiles, profilesEyebrow, profilesTitle, profilesLede, profilesPicture, profilesSharedTitle, profilesSharedNote,
+         profilesSecondTitle, profilesSecondNote, profilesMailLabel]
+      + profilesSpaceNames + profilesTabs.flatMap { $0 } + profilesAddresses
       + (1...OnboardingStep.tipCount).map(tipEyebrow)
       + tips(keys: TourKeys()).flatMap { [$0.title, $0.lede] + $0.keys + [$0.stageLabel].compactMap { $0 } }
       + SpaceThemeCatalog.families.map(\.title)

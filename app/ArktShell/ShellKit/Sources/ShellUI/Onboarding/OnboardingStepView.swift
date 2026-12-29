@@ -15,6 +15,7 @@ final class OnboardingStepView: NSView {
     case none
     case counts
     case theme
+    case profiles
     case option(isOn: Bool)
   }
 
@@ -26,6 +27,8 @@ final class OnboardingStepView: NSView {
     var lede: String?
     var ledeRole: BrandType.Role = .lede
     var ledeEmphasis: [String] = []
+    /// The lede runs the width of the column, not its 40 characters.
+    var ledeOnOneLine = false
     var ledeIdentifier = AXID.Onboarding.lede
     var extra: Extra = .none
     var secondary: Button?
@@ -52,6 +55,8 @@ final class OnboardingStepView: NSView {
   private(set) var swatches: SwatchRowView?
   private(set) var segment: AppearanceSegmentView?
   private(set) var themeName: BrandLabel?
+  // Spaces and profiles
+  private(set) var picture: SpaceProfilesPictureView?
   // Extensions
   private(set) var option: OptionPillView?
 
@@ -78,7 +83,8 @@ final class OnboardingStepView: NSView {
     setAccessibilityIdentifier(AXID.Onboarding.step(content.step.identifier))
     let halo = appearance.halo
     eyebrowLabel.setAccessibilityIdentifier(AXID.Onboarding.eyebrow)
-    title.halo = halo
+    // The two-line headline is set tight: the lower line's halo would wash over the upper line's descenders.
+    title.halo = content.step == .spaceProfiles ? [] : halo
     title.compact = compact
     ledeLabel.halo = halo
     ledeLabel.emphasis = content.ledeEmphasis
@@ -117,6 +123,10 @@ final class OnboardingStepView: NSView {
       self.segment = segment
       self.themeName = themeName
       for view in [preview, name, swatches, segment, themeName] as [NSView] { addSubview(view) }
+    case .profiles:
+      let picture = SpaceProfilesPictureView(appearance: appearance)
+      self.picture = picture
+      addSubview(picture)
     case .option(let isOn):
       let option = OptionPillView(title: OnboardingCopy.webStoreOption, appearance: appearance)
       option.setOn(isOn)
@@ -152,6 +162,9 @@ final class OnboardingStepView: NSView {
     return order
   }
 
+  /// Where VoiceOver starts: the title, or on the profiles step the picture, which is read before it.
+  var voiceOverStart: NSView { content.step == .spaceProfiles ? stageElement : title }
+
   /// Controls in Tab order.
   var keyViews: [NSView] {
     var views: [NSView] = []
@@ -170,7 +183,11 @@ final class OnboardingStepView: NSView {
 
   private var isWelcome: Bool { content.step == .welcome }
   private var isDone: Bool { content.step == .done }
-  private var topPadding: CGFloat { compact ? (isWelcome ? 70 : 46) : (isWelcome ? 84 : 58) }
+  /// The profiles step starts higher: its headline gets the air under the picture.
+  private var topPadding: CGFloat {
+    if content.step == .spaceProfiles { return compact ? 30 : 36 }
+    return compact ? (isWelcome ? 70 : 46) : (isWelcome ? 84 : 58)
+  }
   private var columnWidth: CGFloat { min(bounds.width - 64, 900) }
 
   /// The stage slot's size for this step.
@@ -227,6 +244,7 @@ final class OnboardingStepView: NSView {
         y = place(nameField, y: y, size: NSSize(width: 640, height: nameField.lineHeight + 14))
       }
       y += 12
+      if content.ledeOnOneLine { ledeLabel.maxWidth = columnWidth }
       y = place(ledeLabel, y: y, size: ledeLabel.textSize)
       y += 20
       if let swatches, let segment {
@@ -242,6 +260,24 @@ final class OnboardingStepView: NSView {
       }
       if let themeName { y = place(themeName, y: y, size: NSSize(width: 200, height: themeName.textSize.height)) }
       y += compact ? 22 : 30
+    case .profiles:
+      ledeLabel.maxWidth = columnWidth
+      let gaps: CGFloat = compact ? 22 + 12 + 20 : 30 + 14 + 26
+      // The picture takes what the text, the buttons and the footer leave, up to its own size.
+      let taken = y + gaps + title.textSize.height + ledeLabel.textSize.height
+        + ControlStyle.Size.firstRun.height + 16 + ControlStyle.Size.firstRunFooter.height + 8
+      let design = SpaceProfilesPictureView.designSize
+      let scale = min(1, max(0.5, (bounds.height - taken) / design.height), columnWidth / design.width)
+      let size = CGSize(width: (design.width * scale).rounded(), height: (design.height * scale).rounded())
+      stageRect = CGRect(x: (midX - size.width / 2).rounded(), y: y.rounded(), width: size.width,
+                         height: size.height)
+      picture?.frame = stageRect
+      picture?.needsDisplay = true
+      y += size.height + (compact ? 22 : 30)
+      y = place(title, y: y, size: title.textSize)
+      y += compact ? 12 : 14
+      y = place(ledeLabel, y: y, size: ledeLabel.textSize)
+      y += compact ? 20 : 26
     default:
       stageRect = CGRect(x: midX - stageSize.width / 2, y: y, width: stageSize.width, height: stageSize.height)
       y += stageSize.height
@@ -274,7 +310,7 @@ final class OnboardingStepView: NSView {
     }
     title.reveal(delay: base, reduceMotion: reduceMotion)
     if let layer = ledeLabel.layer { OnboardingMotion.reveal(layer, rise: rise, delay: 0.3, reduceMotion: reduceMotion) }
-    let controls: [NSView?] = [countsView, preview, nameField, swatches, segment, themeName, option]
+    let controls: [NSView?] = [countsView, preview, nameField, swatches, segment, themeName, picture, option]
     for view in controls.compactMap({ $0 }) {
       if let layer = view.layer { OnboardingMotion.reveal(layer, rise: rise, delay: 0.36, reduceMotion: reduceMotion) }
     }

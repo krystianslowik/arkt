@@ -47,7 +47,7 @@ final class ProfileScreenshotTests: XCTestCase {
   /// The profiles as Settings gets them, without a browser window behind.
   @MainActor
   private final class Profiles: SettingsProfiles {
-    var isOffered: Bool { true }
+    var isOffered = true
     var profiles: [SettingsProfile]
     init(_ profiles: [SettingsProfile]) { self.profiles = profiles }
     func nameProblem(_ name: String, for id: String?) -> ProfileNameProblem? {
@@ -70,6 +70,9 @@ final class ProfileScreenshotTests: XCTestCase {
     let spaces = [("Personal", 0), ("Work", 1), ("Reading", 0)]
     let many = ["Default", "Work"] + (3...12).map { "Client \($0)" }
     for flavor in [ThemeFlavor.light, .dark] {
+      let none = profiles(["Default"])
+      none.isOffered = false
+      try settings("no-profiles", flavor, none, [("Personal", 0), ("Reading", 0)])
       try settings("one", flavor, profiles(["Default"]), [("Personal", 0), ("Reading", 0)])
       try settings("pane", flavor, three, spaces)
       try settings("detail", flavor, three, spaces) { $0.expandedProfileID = "1" }

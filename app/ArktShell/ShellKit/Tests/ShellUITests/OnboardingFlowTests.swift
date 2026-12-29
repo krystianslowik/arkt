@@ -72,6 +72,50 @@ struct OnboardingFlowTests {
                      .tour(tip: 1), .tour(tip: 2), .tour(tip: 3), .tour(tip: 4), .tour(tip: 5), .done])
   }
 
+  // MARK: - Spaces and profiles, only with an engine that offers profiles
+
+  private static func offering(arc: OnboardingFlow.ArcAvailability = .found,
+                               mode: OnboardingMode = .firstRun) -> OnboardingFlow {
+    OnboardingFlow(conditions: .init(arc: arc, isDefaultBrowser: false, includesExtensions: true, mode: mode,
+                                     offersProfiles: true))
+  }
+
+  @Test(arguments: [(OnboardingFlow.ArcAvailability.found, 7), (.notFound, 6)])
+  func profilesFollowTheFirstSpace(arc: OnboardingFlow.ArcAvailability, total: Int) throws {
+    var flow = Self.offering(arc: arc)
+    let index = try #require(flow.kinds.firstIndex(of: .theme))
+    #expect(flow.kinds[index + 1] == .spaceProfiles)
+    flow.jump(to: .theme)
+    flow.advance()
+    #expect(flow.step == .spaceProfiles)
+    #expect(flow.progress == .init(index: index + 2, total: total))
+    #expect(flow.showsBack && flow.showsSkipSetup)
+    #expect(flow.primaryAction == .continue && flow.secondaryAction == nil)
+    flow.back()
+    #expect(flow.step == .theme)
+    let returned = flow.goForward()
+    #expect(returned && flow.step == .spaceProfiles)
+    flow.advance()
+    #expect(flow.step == .defaultBrowser)
+  }
+
+  @Test func welcomeToWelcomeAgainShowsProfilesToo() {
+    #expect(Self.offering(mode: .reentry).kinds.contains(.spaceProfiles))
+  }
+
+  @Test func withoutProfilesNothingChanges() {
+    #expect(!Self.flow().kinds.contains(.spaceProfiles))
+  }
+
+  @Test func progressSavedAtTheProfilesStepResumesThere() {
+    var flow = Self.offering()
+    flow.jump(to: .spaceProfiles)
+    #expect(flow.snapshot.step == "profiles")
+    #expect(OnboardingFlow(resuming: flow.snapshot, conditions: flow.conditions).step == .spaceProfiles)
+    #expect(OnboardingFlow(resuming: flow.snapshot, conditions: Self.flow().conditions).step == .defaultBrowser,
+            "an engine without profiles goes on with the next step")
+  }
+
   // MARK: - Footer
 
   @Test func welcomeShowsSkipSetupOnly() {
