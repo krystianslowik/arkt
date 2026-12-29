@@ -64,7 +64,8 @@ extension SpacesSectionController {
       let undo: @MainActor () -> Bool? = { [weak self, weak window] in
         guard let self else { return nil }
         if let window, regularWindows.contains(where: { $0 === window }) {
-          return window.holdsBatch(id) ? window.undo(batch: id) : nil
+          if window.reopenStack.contains(batch: id) { return window.undo(batch: id) }
+          return window.reopenStack.hasDropped(batch: id) ? false : nil     // nil: taken back already
         }
         return onReopenArchived?(rows).isEmpty == false
       }

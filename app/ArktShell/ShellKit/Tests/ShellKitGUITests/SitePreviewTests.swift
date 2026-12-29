@@ -168,6 +168,50 @@ final class SitePreviewTests: XCTestCase {
     await h.loaded()
   }
 
+  /// The pointer runs down the list: only the row it stops on costs the engine anything.
+  func testASweepOverRowsAsksTheEngineForTheLastOneOnly() async throws {
+    let h = try make()
+    var reads: [TabID] = [], pictures: [TabID] = []
+    h.preview.read = { reads.append($0.tab); return nil }
+    h.preview.picture = { pictures.append($0.tab); return nil }
+    for node in [h.mail, h.calendar, h.mail, h.calendar] {
+      h.preview.hoverChanged(node, hovered: true)
+      h.preview.firePendingTimer()
+    }
+    await h.loaded()
+    for _ in 0..<100 { await Task.yield() }                     // the loads that were left behind
+    XCTAssertEqual(reads, [try h.tab(h.calendar)])
+    XCTAssertEqual(pictures, [try h.tab(h.calendar)])
+  }
+
+  /// The next row is reached while the reader still runs: the picture is given up at once.
+  func testMovingOnGivesUpThePictureWhileTheReaderStillRuns() async throws {
+    let h = try make()
+    let mail = try h.tab(h.mail)
+    var reader: CheckedContinuation<Void, Never>?
+    var asked = false, givenUp = false
+    h.preview.read = { subject in
+      if subject.tab == mail { await withCheckedContinuation { reader = $0 } }
+      return nil
+    }
+    h.preview.picture = { subject in
+      guard subject.tab == mail else { return nil }
+      asked = true
+      for _ in 0..<1_000 where !Task.isCancelled { await Task.yield() }
+      givenUp = Task.isCancelled
+      return nil
+    }
+    h.preview.hoverChanged(h.mail, hovered: true)
+    h.preview.firePendingTimer()
+    for _ in 0..<1_000 where reader == nil || !asked { await Task.yield() }
+    h.preview.hoverChanged(h.calendar, hovered: true)
+    h.preview.firePendingTimer()
+    for _ in 0..<2_000 where !givenUp { await Task.yield() }
+    XCTAssertTrue(givenUp)
+    reader?.resume()
+    await h.loaded()
+  }
+
   func testWithoutAReaderOrAnAnswerTheCardIsAPictureOfThePage() async throws {
     for readers in [false, true] {
       let h = try make(readers: readers)

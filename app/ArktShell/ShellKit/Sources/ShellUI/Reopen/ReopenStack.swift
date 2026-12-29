@@ -125,6 +125,8 @@ public struct ReopenStack: Sendable {
 
   public let capacity: Int
   public private(set) var items: [ClosedItem] = []
+  /// Batches that fell off the bottom: gone without having been taken back.
+  private var droppedBatches: Set<UUID> = []
 
   public init(capacity: Int = ReopenStack.defaultCapacity) {
     self.capacity = max(1, capacity)
@@ -190,6 +192,7 @@ public struct ReopenStack: Sendable {
   private mutating func trim() -> [TabID] {
     guard items.count > capacity else { return [] }
     let dropped = items.prefix(items.count - capacity)
+    for case .batch(let batch) in dropped { droppedBatches.insert(batch.id) }
     items.removeFirst(dropped.count)
     return dropped.flatMap(\.parkedTabs)
   }
@@ -303,6 +306,8 @@ public struct ReopenStack: Sendable {
       }
     }
   }
+
+  public func hasDropped(batch id: UUID) -> Bool { droppedBatches.contains(id) }
 
   public func contains(batch id: UUID) -> Bool {
     items.contains { if case .batch(let batch) = $0 { batch.id == id } else { false } }

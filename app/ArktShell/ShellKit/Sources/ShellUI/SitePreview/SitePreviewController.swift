@@ -179,17 +179,23 @@ final class SitePreviewController {
   }
 
   /// The picture is asked for together with the reader, so a reader without an answer costs no second wait. The rows
-  /// win; the picture is dropped then.
+  /// win; the picture is dropped then. A pointer that moved on cancels the load: the engine is asked for nothing more.
   private func content(for subject: Subject) async -> Content? {
+    guard !Task.isCancelled else { return nil }                       // the next row took over before this one began
     let wasOnScreen = isOnScreen(subject)
-    let shot = Task { [picture] in await picture(subject) }           // not `async let`, which the rows would wait for
+    let shot = Task { [picture] () -> LittleArktSnapshot? in          // not `async let`, which the rows would wait for
+      guard !Task.isCancelled else { return nil }
+      return await picture(subject)
+    }
     defer { shot.cancel() }
-    if subject.site.script != nil, let reply = await read(subject),
-       let items = SitePreviewItems(json: reply, site: subject.site) { return .items(items) }
-    guard !Task.isCancelled else { return nil }
-    let image = await withTaskCancellationHandler { await shot.value } onCancel: { shot.cancel() }
-    guard let image else { return nil }
-    return .picture(image, isLive: wasOnScreen && isOnScreen(subject))
+    return await withTaskCancellationHandler {
+      if subject.site.script != nil, let reply = await read(subject),
+         let items = SitePreviewItems(json: reply, site: subject.site) { return .items(items) }
+      guard !Task.isCancelled, let image = await shot.value else { return nil }
+      return .picture(image, isLive: wasOnScreen && isOnScreen(subject))
+    } onCancel: {
+      shot.cancel()
+    }
   }
 
   private func show(_ content: Content, of node: NodeID, site: SitePreviewSite, withKeyboard: Bool) {
