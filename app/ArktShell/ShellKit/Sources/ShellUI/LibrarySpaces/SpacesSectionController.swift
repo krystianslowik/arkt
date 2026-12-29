@@ -523,7 +523,7 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     while true {
       if let clear = clears.last, clear.moves >= undoStack.count {
         clears.removeLast()
-        if undoClear(clear.undo) { return }
+        if undoClear(clear.rows, clear.undo) { return }
       } else if undoStack.isEmpty || step(from: \.undoStack, to: \.redoStack, verb: "Undone", triesOlder: false) {
         return
       }
@@ -551,7 +551,7 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
     toasts.show(Toast(text: text, kind: .undo, actionTitle: "Undo")) { [weak self] in
       guard let self, isNewest(id) else { return }
       clears.removeLast()
-      undoClear(undo)
+      undoClear(rows, undo)
     }
     board.needsLayout = true
   }
@@ -561,9 +561,12 @@ public final class SpacesSectionController: NSObject, SpacesColumnOwner, NSSearc
   }
 
   @discardableResult
-  private func undoClear(_ undo: @MainActor () -> Bool) -> Bool {
+  private func undoClear(_ rows: Set<NodeID>, _ undo: @MainActor () -> Bool) -> Bool {
     toasts.dismiss { $0.kind == .undo }
-    guard undo() else { return false }
+    guard undo() else {
+      if rows.allSatisfy({ source.node($0) == nil }) { showError(ShellWindowController.restoreFailedText) }
+      return false
+    }
     announce("Undone")
     return true
   }

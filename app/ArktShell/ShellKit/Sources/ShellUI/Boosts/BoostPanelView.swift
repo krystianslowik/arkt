@@ -7,6 +7,8 @@ struct BoostPanelModel: Equatable {
   var boost: SiteBoost?
   /// The page still runs another script than the Boost has now.
   var needsReload: Bool
+  /// False while docked tools hide the page: there is nothing to pick on it.
+  var canHideElement = true
 }
 
 /// The Boost panel's content (#645, design/boosts/README.md, "The panel"): the site and its switch, page color, font,
@@ -122,10 +124,11 @@ final class BoostPanelView: NSView {
     guard model != self.model else { return }
     self.model = model
     let boost = model.boost
-    siteLabel.stringValue = SiteBoost.shown(model.site)
+    siteLabel.stringValue = SiteBoost.shown(model.site)          // `layout` shortens it by `SiteText`
     siteLabel.toolTip = siteLabel.stringValue
     onSwitch.setOn(boost?.isOn ?? true, animated: window != nil)
     onSwitch.isEnabled = boost != nil
+    hideButton.isEnabled = model.canHideElement
     // A name of a newer build has no swatch: none is chosen then.
     colors.show(colors.choices.firstIndex { $0.color?.rawValue == boost?.pageColorName })
     fonts.show(fonts.choices.firstIndex { $0.pageFont?.rawValue == boost?.fontName })
@@ -177,6 +180,9 @@ final class BoostPanelView: NSView {
     let x = tile.frame.maxX + 10, width = max(0, onSwitch.frame.minX - 12 - x)
     titleLabel.frame = NSRect(x: x, y: 11, width: width, height: 17)
     siteLabel.frame = NSRect(x: x, y: 28, width: width, height: 16)
+    if let site = siteLabel.toolTip, let font = siteLabel.font {
+      siteLabel.stringValue = SiteText(hostOrAddress: site).fitted(width: width, font: font)
+    }
 
     let footerTop = max(M.headerHeight, bounds.height - M.footerHeight)
     scrollView.frame = NSRect(x: 0, y: M.headerHeight, width: bounds.width, height: footerTop - M.headerHeight)

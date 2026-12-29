@@ -161,6 +161,9 @@ extension ShellWindowController {
     return rows
   }
 
+  /// A restore from the Archive that brought nothing back (#91); `ToastText.restoreFailed` in CoreBridge is this one.
+  public nonisolated static let restoreFailedText = "Couldn't restore from the Archive."
+
   /// The several-tabs archive toast (alerts design 4.3).
   nonisolated static func archivedToastText(count: Int) -> String { "Archived \(count) \(count == 1 ? "tab" : "tabs")" }
 

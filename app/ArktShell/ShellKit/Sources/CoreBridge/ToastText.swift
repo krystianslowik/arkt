@@ -57,7 +57,7 @@ public enum ToastText {
   public static let importFailed = "Couldn't import browser data."
 
   /// Shown when the sidebar model refuses a restore (#91).
-  public static let restoreFailed = "Couldn't restore from the Archive."
+  public static let restoreFailed = ShellWindowController.restoreFailedText
 
   /// Shown when `count` of several items could not be restored; `restored` of them were (#1199).
   public static func restoreFailed(count: Int, restored: Int) -> String {

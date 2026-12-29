@@ -39,6 +39,11 @@ final class WindowBoosts {
       guard let self, let tab = self.owner?.currentTab else { return false }
       return tabsToReload.contains(tab)
     }
+    // With the code pane open, closing it may give the page room again.
+    panel.canHideElement = { [weak self] in
+      guard let self, codePane == nil, let card = self.owner?.pageControlsHost as? ContentCardView else { return true }
+      return !card.toolsHidePage
+    }
     panel.onReturnFocus = { [weak owner] in owner?.returnFocusToPage() }
     panel.onHideElement = { [weak self] in self?.startPicking() }
     panel.onCode = { [weak self] in self?.showCode() }
@@ -151,6 +156,7 @@ final class WindowBoosts {
     codePane = nil
     place = nil
     pane.owningCard?.sidePaneView = nil
+    panel.refresh()
     if keyboard || hadFocus { owner?.returnFocusToPage() }
   }
 
@@ -158,10 +164,12 @@ final class WindowBoosts {
 
   /// The user pressed Hide an Element. Not while docked tools hide the page: there is nothing to pick.
   func startPicking() {
-    guard let owner, let site, let tab = owner.currentTab, let card = owner.pageControlsHost as? ContentCardView,
-          !card.toolsHidePage else { return }
+    guard let owner, let site, let tab = owner.currentTab, let card = owner.pageControlsHost as? ContentCardView
+    else { return }
+    closeCode(keyboard: false)                             // it may be what leaves the page no room
+    card.layoutSubtreeIfNeeded()
+    guard !card.toolsHidePage else { return panel.refresh() }
     panel.hide(keyboard: false)
-    closeCode(keyboard: false)
     stopPicking(reopens: false)
     owner.capture.cancel()                                 // #646: one tool has the page
     guard center.engine.startPicking(in: tab, onEvent: { [weak self] in self?.handle($0) }) else { return }
