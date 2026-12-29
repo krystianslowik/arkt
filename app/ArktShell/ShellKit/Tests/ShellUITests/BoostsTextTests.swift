@@ -68,7 +68,7 @@ struct BoostsTextTests {
     view.reload(BoostPanelModel(site: Self.long, boost: nil, needsReload: false))
     view.layoutSubtreeIfNeeded()
     shortened(view.siteLabel, from: Self.long)
-    #expect(view.siteLabel.accessibilityValue() == Self.long, "VoiceOver says all of it")
+    #expect(view.siteLabel.cell?.accessibilityValue() as? String == Self.long, "VoiceOver says all of it")
   }
 
   @Test func theCodePaneKeepsTheDomainOfALongSite() throws {

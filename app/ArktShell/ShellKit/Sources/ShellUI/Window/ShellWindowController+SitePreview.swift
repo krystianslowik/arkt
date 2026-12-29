@@ -13,7 +13,7 @@ extension ShellWindowController {
     preview.picture = { [weak self] subject in
       // Twice the picture's 320 by 200 points. A hidden tab's is its last drawn frame.
       let request = PageImageRequest(maxPixelSize: PixelSize(width: 640, height: 800), maxBytes: nil)
-      guard let page = await self?.engine.pageImage(of: subject.tab, request) else { return nil }
+      guard let page = await self?.engine.pageImage(of: subject.tab, request), !Task.isCancelled else { return nil }
       return await LittleArktSnapshot.decode(page)
     }
     preview.isOnScreen = { [weak self] subject in

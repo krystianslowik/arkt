@@ -127,7 +127,7 @@ final class BoostPanelView: NSView {
     let boost = model.boost
     siteLabel.stringValue = SiteBoost.shown(model.site)          // `layout` shortens it by `SiteText`
     siteLabel.toolTip = siteLabel.stringValue
-    siteLabel.setAccessibilityValue(siteLabel.stringValue)         // whole for VoiceOver
+    siteLabel.setAccessibilityValueWithCell(siteLabel.stringValue)        // whole for VoiceOver
     onSwitch.setOn(boost?.isOn ?? true, animated: window != nil)
     onSwitch.isEnabled = boost != nil
     hideButton.isEnabled = model.canHideElement

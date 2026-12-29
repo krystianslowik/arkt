@@ -183,9 +183,12 @@ final class SitePreviewController {
   private func content(for subject: Subject) async -> Content? {
     let wasOnScreen = isOnScreen(subject)
     let shot = Task { [picture] in await picture(subject) }           // not `async let`, which the rows would wait for
+    defer { shot.cancel() }
     if subject.site.script != nil, let reply = await read(subject),
        let items = SitePreviewItems(json: reply, site: subject.site) { return .items(items) }
-    guard !Task.isCancelled, let image = await shot.value else { return nil }
+    guard !Task.isCancelled else { return nil }
+    let image = await withTaskCancellationHandler { await shot.value } onCancel: { shot.cancel() }
+    guard let image else { return nil }
     return .picture(image, isLive: wasOnScreen && isOnScreen(subject))
   }
 
