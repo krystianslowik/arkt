@@ -68,11 +68,6 @@ extension ShellWindowController {
     return isBack
   }
 
-  /// Whether batch `id` can still be taken back here.
-  func holdsBatch(_ id: UUID) -> Bool {
-    reopenStack.items.contains { if case .batch(let batch) = $0 { batch.id == id } else { false } }
-  }
-
   /// An Undo that brought nothing back, with rows still in the Archive. True when it said so.
   @discardableResult
   private func tellLeftInArchive(_ batch: ClosedBatch) -> Bool {

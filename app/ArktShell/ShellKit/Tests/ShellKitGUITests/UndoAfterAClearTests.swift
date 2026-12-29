@@ -100,6 +100,31 @@ final class UndoAfterAClearTests: XCTestCase {
     XCTAssertNotEqual(section.toasts.current?.text, ToastText.restoreFailed)
   }
 
+  // MARK: Fallen off the window's stack
+
+  /// A move, a Clear on the board, then enough closes in the window that it forgets that Clear.
+  private func boardAfterAForgottenClear() throws -> (SpacesSectionController, NodeID) {
+    let pin = try source.addTab(url: EngineWorld.url("pin"), title: "pin", in: .pinned(work), at: nil)
+    let window = openWindow(), section = board()
+    section.move([pin], toSpace: home)
+    section.perform(.clearToday, on: work)
+    for index in 0..<ReopenStack.defaultCapacity {
+      _ = try addTabs("later \(index)")
+      clear(window)
+    }
+    return (section, pin)
+  }
+
+  func testTheBoardSaysThatAForgottenClearCannotComeBack() throws {
+    let (section, pin) = try boardAfterAForgottenClear()
+    section.undo()
+    XCTAssertEqual(section.toasts.current?.text, ToastText.restoreFailed)
+    XCTAssertEqual(source.spaceID(containing: pin), home, "the move waits for the next press")
+
+    section.undo()
+    XCTAssertEqual(source.spaceID(containing: pin), work)
+  }
+
   // MARK: Older items
 
   func testCommandZStopsAtAClearThatCannotComeBack() throws {
