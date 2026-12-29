@@ -803,9 +803,11 @@ engine build. Limit the call to scripts the app ships.
 
 **Traps**
 
-- Use world id 1, [`ISOLATED_WORLD_ID_CONTENT_END`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/common/isolated_world_ids.h#19). The call accepts 1 to
-  11, but [Chrome uses 2 to 5](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/common/chrome_isolated_world_ids.h#14) and extensions count up from 6. Previews, the
-  page-size script, the element picker and script Boosts share it, so keep their variable names apart. (read in source)
+- Run the reader in Chrome's internal isolated world, `ISOLATED_WORLD_ID_CHROME_INTERNAL`
+  ([ids](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/chrome/common/chrome_isolated_world_ids.h#14)), which the page cannot see. Not in world 1,
+  [`ISOLATED_WORLD_ID_CONTENT_END`](https://chromium.googlesource.com/chromium/src/+/refs/tags/156.0.8078.48/content/public/common/isolated_world_ids.h#19): script Boosts run there, and
+  the page-size script and the element picker share it, so keep their variable names apart. Extensions count up from 6.
+  (read in source)
 - Check that the page's host matches the reader before running it and again in the reply.
 - Never wake a discarded tab for a preview: that makes a network request. (assumption)
 - Treat the result as untrusted text. Limit its size and never render it as HTML.
