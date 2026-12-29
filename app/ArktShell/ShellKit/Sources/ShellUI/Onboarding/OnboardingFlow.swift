@@ -8,7 +8,7 @@ public enum OnboardingMode: String, Sendable, Codable {
 
 /// One screen of the flow. The tour is one step of five tips.
 public enum OnboardingStep: Hashable, Sendable {
-  case welcome, importData, theme, defaultBrowser, extensions
+  case welcome, importData, theme, spaceProfiles, defaultBrowser, extensions
   case tour(tip: Int)
   case done
 
@@ -16,7 +16,7 @@ public enum OnboardingStep: Hashable, Sendable {
 
   /// The step in the step list, tips folded into `.tour`.
   public enum Kind: Int, CaseIterable, Sendable, Comparable {
-    case welcome, importData, theme, defaultBrowser, extensions, tour, done
+    case welcome, importData, theme, spaceProfiles, defaultBrowser, extensions, tour, done
     public static func < (a: Kind, b: Kind) -> Bool { a.rawValue < b.rawValue }
 
     var firstStep: OnboardingStep {
@@ -24,6 +24,7 @@ public enum OnboardingStep: Hashable, Sendable {
       case .welcome: .welcome
       case .importData: .importData
       case .theme: .theme
+      case .spaceProfiles: .spaceProfiles
       case .defaultBrowser: .defaultBrowser
       case .extensions: .extensions
       case .tour: .tour(tip: 1)
@@ -37,6 +38,7 @@ public enum OnboardingStep: Hashable, Sendable {
     case .welcome: .welcome
     case .importData: .importData
     case .theme: .theme
+    case .spaceProfiles: .spaceProfiles
     case .defaultBrowser: .defaultBrowser
     case .extensions: .extensions
     case .tour: .tour
@@ -44,13 +46,14 @@ public enum OnboardingStep: Hashable, Sendable {
     }
   }
 
-  /// A stable name for saving the step and for accessibility identifiers: "welcome", "import", "theme", "default",
-  /// "extensions", "tour-1" ... "tour-5", "done".
+  /// A stable name for saving the step and for accessibility identifiers: "welcome", "import", "theme", "profiles",
+  /// "default", "extensions", "tour-1" ... "tour-5", "done".
   public var identifier: String {
     switch self {
     case .welcome: "welcome"
     case .importData: "import"
     case .theme: "theme"
+    case .spaceProfiles: "profiles"
     case .defaultBrowser: "default"
     case .extensions: "extensions"
     case .tour(let tip): "tour-\(tip)"
@@ -63,6 +66,7 @@ public enum OnboardingStep: Hashable, Sendable {
     case "welcome": self = .welcome
     case "import": self = .importData
     case "theme": self = .theme
+    case "profiles": self = .spaceProfiles
     case "default": self = .defaultBrowser
     case "extensions": self = .extensions
     case "done": self = .done
@@ -98,10 +102,13 @@ public struct OnboardingFlow: Equatable, Sendable {
     /// The Chromium engine configuration only.
     public var includesExtensions: Bool
     public var mode: OnboardingMode
+    /// The engine keeps profiles apart: the step after Make it yours says what they are.
+    public var offersProfiles: Bool
 
-    public init(arc: ArcAvailability, isDefaultBrowser: Bool, includesExtensions: Bool, mode: OnboardingMode) {
+    public init(arc: ArcAvailability, isDefaultBrowser: Bool, includesExtensions: Bool, mode: OnboardingMode,
+                offersProfiles: Bool = false) {
       self.arc = arc; self.isDefaultBrowser = isDefaultBrowser
-      self.includesExtensions = includesExtensions; self.mode = mode
+      self.includesExtensions = includesExtensions; self.mode = mode; self.offersProfiles = offersProfiles
     }
   }
 
@@ -140,6 +147,7 @@ public struct OnboardingFlow: Equatable, Sendable {
     var kinds: [OnboardingStep.Kind] = []
     if conditions.arc != .notFound { kinds.append(.importData) }
     kinds.append(.theme)
+    if conditions.offersProfiles { kinds.append(.spaceProfiles) }
     if !conditions.isDefaultBrowser { kinds.append(.defaultBrowser) }
     if conditions.includesExtensions { kinds.append(.extensions) }
     kinds += [.tour, .done]
@@ -177,7 +185,7 @@ public struct OnboardingFlow: Equatable, Sendable {
       case .imported: return .continue
       case .failed: return .tryAgain
       }
-    case .theme, .extensions: return .continue
+    case .theme, .spaceProfiles, .extensions: return .continue
     case .defaultBrowser: return .makeDefault
     case .tour(let tip): return tip < OnboardingStep.tipCount ? .nextTip : .finishTour
     case .done: return .startBrowsing
@@ -193,6 +201,7 @@ public struct OnboardingFlow: Equatable, Sendable {
       case .importing, .imported: return nil
       }
     case .theme: return .skipTheme
+    case .spaceProfiles: return nil
     case .defaultBrowser: return .notNow
     case .extensions: return .skipExtensions
     case .tour: return .skipTour

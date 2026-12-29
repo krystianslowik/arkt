@@ -14,7 +14,7 @@ extension ShellWindowController {
   public func presentOnboarding(services: any OnboardingServices, options: OnboardingController.Options,
                                 stage: (any OnboardingStage)? = nil) -> OnboardingController {
     if let onboarding { return onboarding }
-    if options.mode == .firstRun { fitWindowForOnboarding() }
+    if options.mode == .firstRun { fitWindowForOnboarding() } else { growWindowForWelcome() }
     // The particle field when Metal runs it; the no-particle stage of section 7.4 otherwise.
     let stage = stage ?? MetalOnboardingStage.make() ?? CoreAnimationOnboardingStage()
     let controller = OnboardingController(window: self, services: services, options: options, stage: stage)
@@ -25,9 +25,9 @@ extension ShellWindowController {
   }
 
   /// Grows the window to at least `onboardingMinimumSize`, never past the screen's visible frame, keeping it centred
-  /// where it was.
+  /// where it was. A full-screen window has its size.
   func fitWindowForOnboarding() {
-    guard let window else { return }
+    guard let window, !window.styleMask.contains(.fullScreen) else { return }
     let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? window.frame
     var frame = window.frame
     let width = min(max(frame.width, Self.onboardingMinimumSize.width), visible.width)
@@ -38,8 +38,31 @@ extension ShellWindowController {
     window.setFrame(frame, display: false)
   }
 
+  /// Help > Welcome to Arkt over a window too small to hold a step grows it for as long as it shows. A window big
+  /// enough is left alone, wherever it is.
+  private func growWindowForWelcome() {
+    guard let window else { return }
+    let before = window.frame
+    let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? before
+    guard before.width < min(Self.onboardingMinimumSize.width, visible.width)
+      || before.height < min(Self.onboardingMinimumSize.height, visible.height) else { return }
+    fitWindowForOnboarding()
+    onboardingGrowth = (from: before, to: window.frame)
+  }
+
+  /// Back to the frame from before the welcome, unless the user moved or resized the window since.
+  func restoreWindowAfterWelcome() {
+    // In full screen the old frame waits for the way out.
+    guard let window, let growth = onboardingGrowth, !window.styleMask.contains(.fullScreen) else { return }
+    onboardingGrowth = nil
+    guard window.frame == growth.to, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(growth.from) })
+    else { return }
+    window.setFrame(growth.from, display: true)
+  }
+
   func onboardingDidFinish() {
     onboarding = nil
+    restoreWindowAfterWelcome()
     firstPage?.changed()                             // #1050: the app starts imports again
   }
 

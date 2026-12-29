@@ -407,7 +407,7 @@ final class SpacesBoardMenuTests: XCTestCase {
   // MARK: Profile (#610)
 
   private func profiles(of space: SpaceID) throws -> [NSMenuItem] {
-    try menu(of: space).item(withTitle: "Profile")?.submenu?.items ?? []
+    try menu(of: space).item(withTitle: "Profile")?.submenu?.items.filter { !$0.isSectionHeader } ?? []
   }
 
   /// Profile shows with more than one profile, also when every Space is in one; never while the engine has only one.
@@ -417,6 +417,9 @@ final class SpacesBoardMenuTests: XCTestCase {
     let idle = try source.mutate { try $0.addProfile(name: "Idle") }
     XCTAssertEqual(try profiles(of: work).map(\.title), ["Default", "Idle"])
     XCTAssertEqual(try profiles(of: work).map(\.state), [.on, .off])
+    let heading = try XCTUnwrap(try menu(of: work).item(withTitle: "Profile")?.submenu?.items.first)
+    XCTAssertTrue(heading.isSectionHeader)
+    XCTAssertEqual(heading.title, "Websites see you as")
     let window = set.openWindow(opensFirstTab: false)
     XCTAssertEqual(window.spaceMenuState(of: work).profiles.map(\.id), ["default", idle])
     engine.offersProfiles = false

@@ -248,6 +248,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   public let toolbarSetting: ToolbarSetting
   /// The first run (or Help > Welcome to Arkt) while it covers this window (`presentOnboarding`).
   public internal(set) var onboarding: OnboardingController?
+  /// The frame before Help > Welcome to Arkt grew the window, and the one it grew to.
+  var onboardingGrowth: (from: NSRect, to: NSRect)?
   /// The first page after setup (#1050), until a page opens in this window.
   var firstPage: FirstPageController?
   /// Peek (#313): link activations, the Peek over the source tab and its closes, Open as Tab and Add to Split View.
@@ -1217,7 +1219,10 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     extensionsPanel?.windowWillEnterFullScreen()
   }
   public func windowWillExitFullScreen(_ notification: Notification) { reapplyTrafficLights() }
-  public func windowDidExitFullScreen(_ notification: Notification) { reapplyTrafficLights() }
+  public func windowDidExitFullScreen(_ notification: Notification) {
+    reapplyTrafficLights()
+    if onboarding == nil { restoreWindowAfterWelcome() }        // the welcome ended in full screen
+  }
   public func windowDidBecomeKey(_ notification: Notification) {
     reapplyTrafficLights()
     windowKeyStateChanged(isKey: true)               // BH-025
@@ -1254,6 +1259,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// its controller; release it with the window.
   public func windowWillClose(_ notification: Notification) {
     incognitoClose?.windowWillClose(window)          // #557
+    restoreWindowAfterWelcome()
     settlePendingClear()                             // #413: a window closed without `windowShouldClose`
     handOverClosedPrivateWindow()                    // #746
     lifecycle.send(.windowClosed)
