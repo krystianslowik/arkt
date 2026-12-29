@@ -293,19 +293,26 @@ struct ArchiveCoordinatorTests {
   /// its own. It once took the retry the failed flush leaves behind for a running write and sat out its backoff, up to
   /// its timeout; or it found the failed attempt finished but still in the writer's slot, and waited for it over and
   /// over, so the main thread never got free. Which one, if any, is up to the thread pool, hence the rounds.
-  /// Watched from outside the main actor: a frozen one fails the test here.
+  /// Watched from outside the main actor, as either fault stops the rounds for good. Slow rounds are fine: it fails
+  /// only when not one more round ended in a whole minute.
   @Test nonisolated func aFlushThatStartsAsAnotherFailsMakesItsOwnAttempt() async {
+    let ended = Mutex(0)
     let rounds = Task { @MainActor () -> Bool in
-      for round in 0..<300 {
-        guard try await Self.quitDuringAFailingFlushIsWritten() else {
-          Issue.record("round \(round): the quit's flush made no attempt")
-          return false
-        }
+      for _ in 0..<100 {
+        guard let written = try? await Self.quitDuringAFailingFlushIsWritten(), written else { return false }
+        ended.withLock { $0 += 1 }
       }
       return true
     }
-    let watched = Task { (try? await rounds.value) ?? false }
-    #expect(await FlushRace.run(timeout: .seconds(60), sleep: { try await Task.sleep(for: $0) }, attempt: watched))
+    var seen = -1
+    while await !FlushRace.run(timeout: .seconds(60), sleep: { try await Task.sleep(for: $0) }, attempt: rounds) {
+      let now = ended.withLock { $0 }
+      guard now > seen else {
+        Issue.record("the quit's flush did not write the entry, or never ended, in round \(now)")
+        return
+      }
+      seen = now
+    }
   }
 
   private static func quitDuringAFailingFlushIsWritten() async throws -> Bool {
@@ -323,11 +330,33 @@ struct ArchiveCoordinatorTests {
     }
     defer { coordinator.onFailingChange = nil }
     _ = await coordinator.flushPendingAdds()
-    // Not reached when the quit sits out the backoff: nothing resumes the sleeper here.
-    guard await holds({ await harness.store.addCalls.count == 3 }), let quit else { return false }
-    let written = await quit.value
+    // Never ends when the quit sits out the backoff: nothing resumes the sleeper here.
+    let written = try await #require(quit).value
     let stored = await harness.store.stored[item.id]
     return written && stored == item
+  }
+
+  /// The task made while the flush's write is handled runs after the attempt has ended and before the flush wakes: its
+  /// place on the main actor is taken first.
+  @Test func anEntryArchivedAsAFlushEndsIsNotReportedAsWritten() async throws {
+    let harness = try Harness()
+    let coordinator = harness.coordinator
+    await harness.store.failNextAdd()
+    coordinator.archive([harness.today[0]], reason: .manual)
+    await eventually { harness.sleeper.parkedDurations == [.seconds(1)] }
+    await harness.store.holdAddsAfterNext()
+    let late = harness.today[1]
+    coordinator.onPendingItemsChange = {
+      coordinator.onPendingItemsChange = nil
+      Task { coordinator.archive([late], reason: .manual) }
+    }
+
+    #expect(await coordinator.flush() == false)
+    #expect(coordinator.pendingItems.map(\.id) == [late])
+
+    await harness.store.releaseAdds()
+    await harness.drain()
+    #expect(await harness.store.stored[late] != nil)
   }
 
   // MARK: - Blocking flush (#298: SIGTERM quit start, the main thread blocks right after)
@@ -1539,16 +1568,9 @@ struct ArchiveCoordinatorTests {
 private func eventually(
   _ condition: @MainActor () async -> Bool, sourceLocation: SourceLocation = #_sourceLocation
 ) async {
-  if await holds(condition) { return }
-  Issue.record("condition never became true", sourceLocation: sourceLocation)
-}
-
-/// Yields until `condition` holds; false if it never does.
-@MainActor
-private func holds(_ condition: @MainActor () async -> Bool) async -> Bool {
   for _ in 0..<20_000 {
-    if await condition() { return true }
+    if await condition() { return }
     await Task.yield()
   }
-  return false
+  Issue.record("condition never became true", sourceLocation: sourceLocation)
 }

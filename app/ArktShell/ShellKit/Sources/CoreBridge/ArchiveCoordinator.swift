@@ -469,17 +469,18 @@ public final class ArchiveCoordinator {
     guard !outbox.isEmpty else { return true }
     let attempt = Task { await self.flushAttempt() }
     writer.send(.started(Task { _ = await attempt.value }, backingOff: false))
-    return await attempt.value
+    let written = await attempt.value
+    return written && outbox.isEmpty  // looked at now: an entry archived as the attempt ended is not written
   }
 
-  /// Leaves the writer's slot itself, as its last step: a flush that found a finished task there would wait for it
-  /// without ever suspending, and the main actor would never get to clear the slot (#877).
+  /// Whether everything was sent. Leaves the writer's slot itself, as its last step: a flush that found a finished task
+  /// there would wait for it without ever suspending, and the main actor would never get to clear the slot (#877).
   private func flushAttempt() async -> Bool {
     var written = true
     while written, !outbox.isEmpty { written = await sendNext(droppingFailedRemove: true) }
     writer.send(.ended)
     startWriter(delayFirst: !written)  // keeps retrying what is still queued, after a backoff when this failed
-    return written && outbox.isEmpty
+    return written
   }
 
   /// `flush()` for a quit whose main thread never runs a main-actor job again (#298: Chromium's SIGTERM path blocks the
