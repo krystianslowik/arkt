@@ -129,6 +129,37 @@ final class SitePreviewTests: XCTestCase {
     XCTAssertTrue(h.preview.view.header.count.isHidden)
   }
 
+  /// The reader can take up to 2 s to give up, so the picture does not wait for that.
+  func testThePictureIsAskedForWhileTheReaderStillRuns() async throws {
+    let h = try make()
+    var asked = false, askedBeforeTheAnswer = false
+    h.preview.picture = { _ in
+      asked = true
+      return nil
+    }
+    h.preview.read = { _ in
+      for _ in 0..<100 where !asked { await Task.yield() }
+      askedBeforeTheAnswer = asked
+      return nil
+    }
+    await h.rest(on: h.mail)
+    XCTAssertTrue(askedBeforeTheAnswer)
+  }
+
+  /// The card still comes once: the rows of a reader that answers, without waiting for the picture.
+  func testRowsDoNotWaitForASlowPicture() async throws {
+    let h = try make()
+    var release: CheckedContinuation<Void, Never>?
+    h.preview.picture = { _ in
+      await withCheckedContinuation { release = $0 }
+      return nil
+    }
+    await h.rest(on: h.mail)
+    XCTAssertEqual(h.preview.view.rowViews.count, 2)
+    for _ in 0..<100 where release == nil { await Task.yield() }
+    release?.resume()
+  }
+
   func testWithoutAReaderOrAnAnswerTheCardIsAPictureOfThePage() async throws {
     for readers in [false, true] {
       let h = try make(readers: readers)
