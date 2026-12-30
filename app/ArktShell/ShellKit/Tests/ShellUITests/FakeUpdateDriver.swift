@@ -78,9 +78,10 @@ final class UpdateBench {
   private var waits: [(length: Duration, end: AsyncStream<Void>.Continuation)] = []
   private(set) var center: UpdateCenter!
 
-  init(version: String = "0.2", isMisplaced: Bool = false, appBytes: Int64 = 0,
+  init(version: String = "0.2", isMisplaced: Bool = false, appBytes: Int64 = 0, checksAutomatically: Bool = true,
        prepare: (UserDefaults) -> Void = { _ in }) {
     self.appBytes = appBytes
+    driver.checksAutomatically = checksAutomatically
     center = UpdateCenter(
       driver: driver,
       site: UpdateSiteRules(isMisplaced: isMisplaced, isReplaceable: { [unowned self] in isReplaceable },

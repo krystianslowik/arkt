@@ -45,8 +45,8 @@ public final class UpdateCenter {
   public static let downloadPage = URL(string: "https://github.com/krystianslowik/arkt/releases")!
   static let lastCheckedKey = "updatesLastChecked"
   static let currentVersionKey = "updatesCurrentVersion"
-  /// The build of a security update that came out after the one that waited. Arkt checks at each start until it runs
-  /// that build or a later one: a feed that does not name it can be an old one.
+  /// The build of a security update that came out after the one that waited. With automatic checks on, Arkt checks at
+  /// each start until it runs that build or a later one: a feed that does not name it can be an old one.
   static let securityBuildKey = "updatesKnownSecurityBuild"
   /// How long a click may wait for its check to begin. Sparkle's look for an installer takes 7 s at most, and two can
   /// come first.
@@ -140,7 +140,7 @@ public final class UpdateCenter {
     driver.start(reportingTo: self)
     if let known = knownSecurityBuild {
       if Self.isBuild(build, before: known) {
-        driver.check()
+        if checksAutomatically { driver.check() }
       } else {
         defaults.removeObject(forKey: Self.securityBuildKey)
       }

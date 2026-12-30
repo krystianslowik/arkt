@@ -255,6 +255,18 @@ struct UpdateCenterTests {
     #expect(bench.driver.checks == (isForgotten ? 0 : 1))
   }
 
+  /// Off means that Arkt never checks by itself, not even then. What it knows stays for when the switch is on again.
+  @Test(arguments: [("0.3", "0.3.1"), ("0.3.1", nil)])
+  func withTheSwitchOffNoStartChecks(running: String, stillKnown: String?) {
+    let bench = UpdateBench(version: running, checksAutomatically: false) {
+      $0.set("0.3.1", forKey: UpdateCenter.securityBuildKey)
+    }
+    #expect(bench.driver.checks == 0)
+    #expect(bench.knownSecurityBuild == stillKnown)
+    bench.center.check()
+    #expect(bench.driver.checks == 1, "the user's own check still runs")
+  }
+
   @Test func anOlderSecurityUpdateDoesNotReplaceTheKnownOne() {
     let bench = UpdateBench { $0.set("10", forKey: UpdateCenter.securityBuildKey) }
     bench.driver.deliver(Self.next)
