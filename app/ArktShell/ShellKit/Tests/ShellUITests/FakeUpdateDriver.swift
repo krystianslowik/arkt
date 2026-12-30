@@ -7,11 +7,13 @@ final class FakeUpdateDriver: UpdateDriver {
   var checksAutomatically = true
   private(set) weak var delegate: (any UpdateDriverDelegate)?
   private(set) var checks = 0
+  private(set) var looks = 0
   private(set) var installs = 0
   var onInstall: @MainActor () -> Void = {}
 
   func start(reportingTo delegate: any UpdateDriverDelegate) { self.delegate = delegate }
   func check() { checks += 1 }
+  func lookForSecurityUpdate() { looks += 1 }
   func installAndReopen() {
     installs += 1
     onInstall()
@@ -47,9 +49,12 @@ final class UpdateBench {
   var quitRequests: [@MainActor () -> Void] = []
   /// Ends the wait for the installer's receipt.
   var endWait: [CheckedContinuation<Void, Never>] = []
+  /// The waits for the next day, each ended by the test.
+  let days = AsyncStream.makeStream(of: Void.self)
+  private(set) var waits = 0
   private(set) var center: UpdateCenter!
 
-  init(version: String = "0.2", isMisplaced: Bool = false) {
+  init(version: String = "0.2", isMisplaced: Bool = false, prepare: (UserDefaults) -> Void = { _ in }) {
     suiteName = "\(Self.suite).\(UUID().uuidString)"
     defaults = UserDefaults(suiteName: suiteName)!
     center = UpdateCenter(
@@ -60,7 +65,13 @@ final class UpdateBench {
       dates: { [unowned self] in UpdateDates(now: now, locale: locale, timeZone: TimeZone(identifier: "Europe/London")!) },
       announce: { [unowned self] text, _ in spoken.append(text) },
       handover: QuitHandover(takeQuitRequests: { [unowned self] in quitRequests.append($0) },
-                             sleep: { [unowned self] _ in await withCheckedContinuation { self.endWait.append($0) } }))
+                             sleep: { [unowned self] _ in await withCheckedContinuation { self.endWait.append($0) } }),
+      sleep: { [weak self, stream = days.stream] _ in
+        self?.waits += 1
+        for await _ in stream { return }
+        throw CancellationError()
+      })
+    prepare(defaults)
     center.start()
   }
 

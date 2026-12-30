@@ -63,6 +63,8 @@ public enum UpdateStatus: Equatable, Sendable {
   case downloading(version: String)
   /// Verified and unpacked; it installs when Arkt ends.
   case ready(version: String, isCritical: Bool)
+  /// `version` waits as in `ready`, and a security update came out after it. That one can only follow a restart.
+  case readyBeforeSecurityUpdate(version: String)
   case failed(UpdateFailure)
   case needsSpace(version: String, missing: Int64)
   /// Only the user can install it, from the download page. `isLocked`: this account may not replace Arkt.
@@ -73,6 +75,14 @@ public enum UpdateStatus: Equatable, Sendable {
   public var isBusy: Bool {
     switch self {
     case .checking, .downloading: true
+    default: false
+    }
+  }
+
+  /// An update waits for Arkt to end.
+  var isReady: Bool {
+    switch self {
+    case .ready, .readyBeforeSecurityUpdate: true
     default: false
     }
   }

@@ -116,6 +116,58 @@ struct UpdateCenterTests {
     #expect(bench.center.notices == [.securityUpdate(version: "0.3.1")])
   }
 
+  // MARK: A security update while another one waits
+
+  @Test func aWaitingUpdateLooksForASecurityUpdateOnceADay() async {
+    let bench = UpdateBench()
+    #expect(bench.waits == 0)
+    bench.driver.deliver(Self.next)
+    while bench.waits < 1 { await Task.yield() }
+    #expect(bench.driver.looks == 0)
+    bench.days.continuation.yield()
+    while bench.waits < 2 { await Task.yield() }
+    #expect(bench.driver.looks == 1)
+    bench.center.checksAutomatically = false
+    bench.days.continuation.yield()
+    while bench.waits < 3 { await Task.yield() }
+    #expect(bench.driver.looks == 1, "switched off, Arkt asks for nothing by itself")
+    #expect(bench.driver.checks == 0)
+  }
+
+  @Test func aSecurityUpdateBehindAWaitingOneTurnsTheBannerAndIsFetchedAfterTheRestart() {
+    let bench = UpdateBench()
+    bench.driver.deliver(Self.next)
+    bench.driver.delegate?.foundSecurityUpdate(UpdateOffer(version: "0.3.1", isCritical: true))
+    #expect(row(bench) == ["A security update is available.", "Restart Arkt to get it. Arkt 0.3 installs first.", "Restart"])
+    #expect(bench.center.notices == [.securityUpdate(version: "0.3")])
+    #expect(bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey))
+
+    let next = UpdateBench(version: "0.3") { $0.set(true, forKey: UpdateCenter.checksAtStartKey) }
+    #expect(next.driver.checks == 1)
+    #expect(!next.defaults.bool(forKey: UpdateCenter.checksAtStartKey), "once")
+    #expect(UpdateBench(version: "0.3").driver.checks == 0)
+  }
+
+  @Test func theWaitingVersionItselfAndAnUnsignedFeedChangeNothing() {
+    let bench = UpdateBench()
+    let found = UpdateOffer(version: "0.3.1", isCritical: true)
+    bench.driver.delegate?.foundSecurityUpdate(found)
+    #expect(bench.center.status == .idle, "nothing waits")
+    bench.driver.deliver(Self.next)
+    bench.driver.delegate?.foundSecurityUpdate(UpdateOffer(version: "0.3", isCritical: true))
+    bench.driver.delegate?.foundSecurityUpdate(UpdateOffer(version: "0.3.1", isCritical: true, isTrusted: false))
+    #expect(bench.center.status == .ready(version: "0.3", isCritical: false))
+  }
+
+  @Test func aSecurityUpdateBehindABrokenOneIsForgottenWithIt() {
+    let bench = UpdateBench()
+    bench.driver.deliver(Self.next)
+    bench.driver.delegate?.foundSecurityUpdate(UpdateOffer(version: "0.3.1", isCritical: true))
+    bench.driver.delegate?.checkEnded(.installFailed)
+    #expect(bench.center.notices.isEmpty)
+    #expect(!bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey), "the next daily check finds it")
+  }
+
   @Test func aWaitingUpdateThatBreaksIsWithdrawn() {
     let bench = UpdateBench()
     bench.driver.deliver(Self.next)

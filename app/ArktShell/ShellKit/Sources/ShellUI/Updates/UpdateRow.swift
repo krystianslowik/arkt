@@ -46,6 +46,10 @@ public struct UpdateRow: Equatable, Sendable {
       label = "Security update \(new) is ready."
       caption = "It fixes a serious security problem. Restart Arkt soon."
       action = .restart
+    case .readyBeforeSecurityUpdate(let new):
+      label = "A security update is available."
+      caption = "Restart Arkt to get it. Arkt \(new) installs first."
+      action = .restart
     case .failed(.offline):
       label = "Can\u{2019}t check for updates."
       caption = "Check your internet connection."

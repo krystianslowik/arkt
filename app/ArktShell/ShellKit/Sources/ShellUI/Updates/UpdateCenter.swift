@@ -9,6 +9,9 @@ public protocol UpdateDriver: AnyObject {
   func start(reportingTo delegate: any UpdateDriverDelegate)
   /// Checks now and downloads what it finds. Does nothing while a check runs; that one reports.
   func check()
+  /// While an update waits, no check can run. This only reads the feed, downloads nothing, and reports a security
+  /// update with `foundSecurityUpdate`; anything else, a failure too, is silent.
+  func lookForSecurityUpdate()
   /// Tells the installer to go on, and to open Arkt again once it has ended.
   func installAndReopen()
 }
@@ -22,6 +25,7 @@ public protocol UpdateDriverDelegate: AnyObject {
   /// The installer will not go on without the user.
   func updateNeedsUser(_ offer: UpdateOffer)
   func foundNothingNewer()
+  func foundSecurityUpdate(_ offer: UpdateOffer)
   /// The driver is done, with an update that waited too: that one does not install any more.
   func checkEnded(_ failure: UpdateFailure?)
 }
@@ -34,6 +38,8 @@ public final class UpdateCenter {
   public static let downloadPage = URL(string: "https://github.com/krystianslowik/arkt/releases")!
   static let lastCheckedKey = "updatesLastChecked"
   static let currentVersionKey = "updatesCurrentVersion"
+  /// A security update waits for the start after the restart.
+  static let checksAtStartKey = "updatesCheckAtStart"
   /// "Up to date" says so only while the answer is this fresh.
   static let freshness: TimeInterval = 2 * 24 * 60 * 60
 
@@ -59,6 +65,9 @@ public final class UpdateCenter {
   private let dates: @MainActor () -> UpdateDates
   private let announce: AXAnnouncement.Poster
   private let handover: QuitHandover
+  private let sleep: @MainActor (Duration) async throws -> Void
+  /// Once a day while an update waits.
+  private var securityLook: Task<Void, Never>?
   /// The user asked for the check that runs: they hear how it ends.
   private var isAwaited = false
   /// What was true before the check that runs.
@@ -69,12 +78,13 @@ public final class UpdateCenter {
 
   public convenience init(driver: any UpdateDriver, site: UpdateSite, version: String, defaults: UserDefaults) {
     self.init(driver: driver, site: UpdateSiteRules(site), version: version, defaults: defaults,
-              dates: { UpdateDates() }, announce: AXAnnouncement.post, handover: .app)
+              dates: { UpdateDates() }, announce: AXAnnouncement.post, handover: .app,
+              sleep: { try await Task.sleep(for: $0) })
   }
 
   init(driver: any UpdateDriver, site: UpdateSiteRules, version: String, defaults: UserDefaults,
        dates: @escaping @MainActor () -> UpdateDates, announce: @escaping AXAnnouncement.Poster,
-       handover: QuitHandover) {
+       handover: QuitHandover, sleep: @escaping @MainActor (Duration) async throws -> Void) {
     self.driver = driver
     self.site = site
     self.version = version
@@ -82,12 +92,17 @@ public final class UpdateCenter {
     self.dates = dates
     self.announce = announce
     self.handover = handover
+    self.sleep = sleep
   }
 
   /// From here on the driver checks. A copy that cannot be replaced where it is asks nobody.
   public func start() {
     guard !site.isMisplaced else { return status = .misplaced }
     driver.start(reportingTo: self)
+    if defaults.bool(forKey: Self.checksAtStartKey) {
+      defaults.removeObject(forKey: Self.checksAtStartKey)
+      driver.check()
+    }
   }
 
   // MARK: Settings
@@ -108,7 +123,7 @@ public final class UpdateCenter {
   /// Check for Updates, in the menu and in Settings.
   public func check() {
     switch status {
-    case .ready, .misplaced: announce(row.spokenText, .medium)      // nothing to ask: the row has the answer
+    case .ready, .readyBeforeSecurityUpdate, .misplaced: announce(row.spokenText, .medium)      // nothing to ask: the row has the answer
     default:
       isAwaited = true
       driver.check()
@@ -120,7 +135,7 @@ public final class UpdateCenter {
   /// The user confirmed it. Arkt quits first, and only a quit that nothing can stop any more tells the installer: told
   /// earlier, it would open Arkt again after a later, ordinary quit when a page held this one back.
   private func beginRestart() {
-    guard case .ready = status, restart == .off else { return }
+    guard status.isReady, restart == .off else { return }
     restart = .asked
     quit { [weak self] outcome in
       guard let self else { return }
@@ -138,7 +153,7 @@ public final class UpdateCenter {
 
   /// Nothing can stop the quit now. Ends once the installer has the message, or after `QuitHandover.limit`.
   public func finishQuit() async {
-    guard restart == .quitting, case .ready = status else { return }
+    guard restart == .quitting, status.isReady else { return }
     restart = .off
     await handover.run { driver.installAndReopen() }
   }
@@ -146,18 +161,20 @@ public final class UpdateCenter {
 
 extension UpdateCenter: SidebarNoticeSource {
   public var notices: [SidebarNotice] {
-    guard case .ready(let version, let isCritical) = status else { return [] }
-    return [isCritical ? .securityUpdate(version: version) : .update(version: version)]
+    switch status {
+    case .ready(let version, isCritical: false): [.update(version: version)]
+    case .ready(let version, isCritical: true), .readyBeforeSecurityUpdate(let version):
+      [.securityUpdate(version: version)]
+    default: []
+    }
   }
 
   public func perform(_ notice: SidebarNotice) { beginRestart() }
 }
 
 extension UpdateCenter: UpdateDriverDelegate {
-  private var isReady: Bool { if case .ready = status { true } else { false } }
-
   public func checkBegan() {
-    guard !isReady, !status.isBusy else { return }
+    guard !status.isReady, !status.isBusy else { return }
     earlier = status
     status = .checking
   }
@@ -185,6 +202,20 @@ extension UpdateCenter: UpdateDriverDelegate {
   public func updateIsReady(_ offer: UpdateOffer) {
     status = .ready(version: offer.version, isCritical: offer.isCritical)
     answer()
+    securityLook?.cancel()
+    guard !offer.isCritical else { return }
+    securityLook = Task { [weak self, sleep] in
+      while (try? await sleep(.seconds(24 * 60 * 60))) != nil, !Task.isCancelled, let self {
+        if checksAutomatically { driver.lookForSecurityUpdate() }
+      }
+    }
+  }
+
+  public func foundSecurityUpdate(_ offer: UpdateOffer) {
+    guard offer.isTrusted, case .ready(let version, isCritical: false) = status, offer.version != version else { return }
+    status = .readyBeforeSecurityUpdate(version: version)
+    securityLook?.cancel()
+    defaults.set(true, forKey: Self.checksAtStartKey)
   }
 
   public func updateNeedsUser(_ offer: UpdateOffer) {
@@ -199,7 +230,9 @@ extension UpdateCenter: UpdateDriverDelegate {
   }
 
   public func checkEnded(_ failure: UpdateFailure?) {
-    if isReady {
+    if status.isReady {
+      securityLook?.cancel()
+      defaults.removeObject(forKey: Self.checksAtStartKey)
       restart = .off
       status = .idle
     } else if status.isBusy {

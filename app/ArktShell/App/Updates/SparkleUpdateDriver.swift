@@ -20,6 +20,7 @@ final class SparkleUpdateDriver: NSObject, UpdateDriver {
   /// Lets the waiting installer go on. Called at most once.
   private var install: (() -> Void)?
   private var hasStarted = false
+  private lazy var feedReader = FeedReader { [weak self] in self?.delegate?.foundSecurityUpdate(UpdateOffer($0)) }
 
   var checksAutomatically: Bool {
     get { updater.automaticallyChecksForUpdates }
@@ -30,9 +31,7 @@ final class SparkleUpdateDriver: NSObject, UpdateDriver {
     self.delegate = delegate
     // Nothing about this Mac or its user goes out: no cookies, no version, and the same language for everyone.
     HTTPCookieStorage.shared.cookieAcceptPolicy = .never
-    updater.userAgentString = "Arkt"
-    updater.httpHeaders = ["Accept-Language": "en"]
-    updater.sendsSystemProfile = false
+    updater.keepPrivate()
     userDriver.onUpdateFound = { [weak self] item, stage, reply in self?.found(item, at: stage, reply) }
     do {
       try updater.start()
@@ -51,6 +50,8 @@ final class SparkleUpdateDriver: NSObject, UpdateDriver {
     // Else a check runs already, and reports.
     if !updater.sessionInProgress { updater.checkForUpdatesInBackground() }
   }
+
+  func lookForSecurityUpdate() { feedReader?.read() }
 
   func installAndReopen() {
     install?()
@@ -98,6 +99,45 @@ extension SparkleUpdateDriver: SPUUpdaterDelegate {
 
   func updaterShouldPromptForPermissionToCheck(forUpdates updater: SPUUpdater) -> Bool { false }
   func updater(_ updater: SPUUpdater, shouldDownloadReleaseNotesForUpdate item: SUAppcastItem) -> Bool { false }
+}
+
+/// A second updater that only reads the feed: the first one is busy until its waiting update installs. Sparkle keeps one
+/// session per host bundle, so this one has its own, a bundle with nothing but the keys (project.yml).
+@MainActor
+private final class FeedReader: NSObject, SPUUpdaterDelegate {
+  private let found: (SUAppcastItem) -> Void
+  private var updater: SPUUpdater?
+
+  init?(found: @escaping (SUAppcastItem) -> Void) {
+    guard let url = Bundle.main.url(forResource: "UpdateFeed", withExtension: "bundle"),
+          let host = Bundle(url: url) else { return nil }
+    self.found = found
+    super.init()
+    let updater = SPUUpdater(hostBundle: host, applicationBundle: .main, userDriver: WindowlessUserDriver(),
+                             delegate: self)
+    updater.keepPrivate()
+    guard (try? updater.start()) != nil else { return nil }
+    self.updater = updater
+  }
+
+  func read() {
+    if updater?.sessionInProgress == false { updater?.checkForUpdateInformation() }
+  }
+
+  func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+    if item.isCriticalUpdate { found(item) }
+  }
+
+  func updaterShouldPromptForPermissionToCheck(forUpdates updater: SPUUpdater) -> Bool { false }
+}
+
+extension SPUUpdater {
+  /// Every copy of Arkt sends the same request.
+  fileprivate func keepPrivate() {
+    userAgentString = "Arkt"
+    httpHeaders = ["Accept-Language": "en"]
+    sendsSystemProfile = false
+  }
 }
 
 extension UpdateOffer {

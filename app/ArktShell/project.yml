@@ -199,7 +199,7 @@ targets:
           [[ $CONFIGURATION == Distribution ]] || exit 0
           src="$DERIVED_FILE_DIR/Sparkle/Sparkle.framework"
           dest="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/Sparkle.framework"
-          rm -rf "$dest"
+          rm -rf "$dest" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/UpdateFeed.bundle"
           mkdir -p "${dest:h}"
           cp -Rp "$src" "$dest" || exit 1
           # The XPC services are for sandboxed apps only; headers and modules are for building.
@@ -221,6 +221,20 @@ targets:
           for name in SUEnableAutomaticChecks SUAllowsAutomaticUpdates SUAutomaticallyUpdate \
             SURequireSignedFeed SUVerifyUpdateBeforeExtraction SURequireFeedBundleIdentifier; do
             plutil -replace $name -bool YES "$plist" || exit 1
+          done
+          # The host of the updater that only reads the feed while an update waits (App/Updates). The feed has to name
+          # its identifier too.
+          host="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/UpdateFeed.bundle/Contents/Info.plist"
+          mkdir -p "${host:h}"
+          plutil -create xml1 "$host" || exit 1
+          for name in CFBundleShortVersionString CFBundleVersion SUFeedURL SUPublicEDKey; do
+            plutil -replace $name -string "$(plutil -extract $name raw "$plist")" "$host" || exit 1
+          done
+          plutil -replace CFBundleIdentifier -string "$PRODUCT_BUNDLE_IDENTIFIER.update-feed" "$host" || exit 1
+          plutil -replace CFBundlePackageType -string BNDL "$host" || exit 1
+          plutil -replace SUEnableAutomaticChecks -bool NO "$host" || exit 1
+          for name in SURequireSignedFeed SUVerifyUpdateBeforeExtraction SURequireFeedBundleIdentifier; do
+            plutil -replace $name -bool YES "$host" || exit 1
           done
     dependencies:
       - package: ShellKit

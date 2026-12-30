@@ -56,6 +56,10 @@ final class UpdatesPictureTests: XCTestCase {
     }),
     ("05-ready", { $0.driver.deliver(UpdateOffer(version: "0.3")) }),
     ("06-security", { $0.driver.deliver(UpdateOffer(version: "0.3.1", isCritical: true)) }),
+    ("06b-security-later", {
+      $0.driver.deliver(UpdateOffer(version: "0.3"))
+      $0.driver.delegate?.foundSecurityUpdate(UpdateOffer(version: "0.3.1", isCritical: true))
+    }),
     ("07-offline", { $0.fail(.offline) }),
     ("07b-server", { $0.fail(.checkFailed) }),
     ("08-disk", { bench in
