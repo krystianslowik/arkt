@@ -23,7 +23,10 @@ final class ChromiumShell: ChromiumEmbedderDelegate {
   private let quits: QuitRunner = .init(quit: { .unavailable }, terminate: { NSApp.terminate(nil) })
   private var launchObserver: (any NSObjectProtocol)?
 
-  private init() { composition.quitWarning.isQuitWaiting = { [quits] in quits.isWaiting } }
+  private init() {
+    composition.quitWarning.isQuitWaiting = { [quits] in quits.isWaiting }
+    quits.onSystemQuit = { [composition] in composition.systemQuits() }
+  }
 
   // MARK: Menu (W3-7 part D step 7)
 

@@ -166,6 +166,7 @@ struct DistributionConfigurationTests {
     ("App/AppComposition.swift", "connectRestart", "session.updates?.quit = { [weak self] done in self?.quitToRestart(done: done) }"),
     ("App/AppComposition.swift", "prepareForTermination", "session?.updates?.quitBegan()"),
     ("App/AppComposition.swift", "terminationCancelled", "session?.updates?.quitCancelled()"),
+    ("App/AppComposition.swift", "systemQuits", "session?.updates?.quitCancelled()"),
     ("App/Engine/ChromiumShell.swift", "engineWillBeginTerminating", "composition.prepareForTermination()"),
     ("App/Engine/ChromiumShell.swift", "engineDidCancelTerminating", "composition.terminationCancelled()"),
     ("App/Engine/ChromiumShell.swift", "engineWillTerminate", "let restart = Task { await composition.session?.updates?.finishQuit() }"),
@@ -173,6 +174,10 @@ struct DistributionConfigurationTests {
   ])
   func theQuitReachesTheUpdater(path: String, function: String, call: String) throws {
     #expect(try Self.body(of: function, in: path).contains { $0.hasPrefix(call) }, "\(function) without \(call)")
+  }
+
+  @Test func theSystemsQuitReachesTheUpdater() throws {
+    #expect(try Self.text("App/Engine/ChromiumShell.swift").contains("\n    quits.onSystemQuit = { [composition] in composition.systemQuits() }\n"))
   }
 
   // MARK: - Overrides and test switches are compiled out

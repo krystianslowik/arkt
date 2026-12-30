@@ -6,24 +6,18 @@ import XCTest
 @MainActor
 final class UpdatesSettingsTests: XCTestCase {
   private var controllers: [SettingsWindowController] = []
-  private var suites: [String] = []
 
   override func tearDown() async throws {
     for controller in controllers { controller.window?.close() }
     controllers = []
-    for name in suites { UserDefaults().removePersistentDomain(forName: name) }
-    suites = []
   }
 
   private func make(_ updates: UpdateCenter?, configure: (inout SettingsServices) -> Void = { _ in }) throws
     -> SettingsWindowController {
-    let name = "dev.arkt.tests.updatesettings.\(UUID().uuidString)"
-    suites.append(name)
     var services = SettingsServices()
     services.updates = updates
     configure(&services)
-    let controller = SettingsWindowController(settings: AppSettings(defaults: try XCTUnwrap(UserDefaults(suiteName: name))),
-                                              services: services)
+    let controller = SettingsWindowController(settings: .ephemeral(), services: services)
     controllers.append(controller)
     controller.show(pane: .general)
     return controller

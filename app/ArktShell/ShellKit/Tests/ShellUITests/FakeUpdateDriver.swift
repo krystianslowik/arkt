@@ -43,13 +43,25 @@ final class FakeUpdateDriver: UpdateDriver {
   }
 }
 
+/// User defaults that never reach a file. A suite leaves one in ~/Library/Preferences, also once its domain is removed.
+final class MemoryDefaults: UserDefaults, @unchecked Sendable {
+  private var values: [String: Any] = [:]
+
+  init() { super.init(suiteName: "dev.arkt.tests.memory")! }
+
+  override func object(forKey key: String) -> Any? { values[key] }
+  override func string(forKey key: String) -> String? { values[key] as? String }
+  override func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
+  override func set(_ value: Any?, forKey key: String) { values[key] = value }
+  override func set(_ value: Bool, forKey key: String) { values[key] = value }
+  override func removeObject(forKey key: String) { values[key] = nil }
+}
+
 /// An update center on the fake, with a fixed clock: Wednesday 30 December 2026, 09:41 in London.
 @MainActor
 final class UpdateBench {
-  static let suite = "dev.arkt.tests.updates"
   let driver = FakeUpdateDriver()
-  let defaults: UserDefaults
-  private let suiteName: String
+  let defaults = MemoryDefaults()
   var now = Date(timeIntervalSince1970: 1_798_623_660)
   var locale = Locale(identifier: "en_GB")
   var isReplaceable = true
@@ -68,8 +80,6 @@ final class UpdateBench {
 
   init(version: String = "0.2", isMisplaced: Bool = false, appBytes: Int64 = 0,
        prepare: (UserDefaults) -> Void = { _ in }) {
-    suiteName = "\(Self.suite).\(UUID().uuidString)"
-    defaults = UserDefaults(suiteName: suiteName)!
     self.appBytes = appBytes
     center = UpdateCenter(
       driver: driver,
@@ -84,7 +94,10 @@ final class UpdateBench {
       dates: { [unowned self] in UpdateDates(now: now, locale: locale, timeZone: TimeZone(identifier: "Europe/London")!) },
       announce: { [unowned self] text, _ in spoken.append(text) },
       handover: QuitHandover(takeQuitRequests: { [unowned self] in quitRequests.append($0) },
-                             sleep: { [unowned self] _ in await withCheckedContinuation { self.endWait.append($0) } }),
+                             sleep: { [weak self] _ in     // begins after the receipt, when the test may be over
+                               guard let self else { return }
+                               await withCheckedContinuation { self.endWait.append($0) }
+                             }),
       powerOff: powerOff,
       sleep: { [weak self] length in
         let (stream, end) = AsyncStream.makeStream(of: Void.self)
@@ -108,6 +121,4 @@ final class UpdateBench {
     for _ in 0..<10_000 where !condition() { await Task.yield() }
     guard condition() else { throw NotSettled() }
   }
-
-  isolated deinit { UserDefaults().removePersistentDomain(forName: suiteName) }
 }

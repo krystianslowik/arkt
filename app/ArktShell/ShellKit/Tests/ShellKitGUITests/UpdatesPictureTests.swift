@@ -84,13 +84,10 @@ final class UpdatesPictureTests: XCTestCase {
   ]
 
   private func settingsWindow(_ updates: UpdateCenter, dark: Bool) throws -> SettingsWindowController {
-    let suite = "dev.arkt.tests.updatepictures.\(UUID().uuidString)"
-    addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
     var services = SettingsServices()
     services.isDefaultBrowser = { true }
     services.updates = updates
-    let controller = SettingsWindowController(settings: AppSettings(defaults: try XCTUnwrap(UserDefaults(suiteName: suite))),
-                                              services: services)
+    let controller = SettingsWindowController(settings: .ephemeral(), services: services)
     controller.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     controller.show(pane: .general)
     return controller

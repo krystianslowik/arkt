@@ -132,6 +132,18 @@ final class RestartWithDownloadsTests: XCTestCase {
     XCTAssertEqual(try question().content, .restart(losing: RestartLoss(incognitoWindows: 1, blankWindows: 1)))
   }
 
+  func testAPrivateLittleArktIsAskedAboutAndANormalOneIsNot() throws {
+    let window = openWindow()
+    let little = set.openLittleArkt(url: URL(string: "https://little.example/")!)
+    defer { little.window.close() }
+    XCTAssertTrue(set.restartLoss.isEmpty)
+    little.isPrivate = true
+    XCTAssertEqual(set.restartLoss, RestartLoss(incognitoWindows: 1))
+    pressRestart(in: window)
+    XCTAssertEqual(try question().content, .restart(losing: RestartLoss(incognitoWindows: 1)))
+    XCTAssertTrue(source.performed.isEmpty)
+  }
+
   func testAPageThatUsesTheCameraIsNamedOncePerSite() throws {
     let window = openWindow()
     let engineWindow = try XCTUnwrap(window.engineWindow)
@@ -461,6 +473,41 @@ final class RestartWithDownloadsTests: XCTestCase {
     save.done[1](true)
     _ = try question()
     XCTAssertEqual(save.declined, 1)
+  }
+
+  func testRestartInSettingsWithUnsavedChangesWorksAlthoughTheBannerWasDismissed() throws {
+    let save = connectSave()
+    model.dismiss()
+    let window = settingsWindow()
+    center.restartToUpdate(from: window)
+    XCTAssertTrue(source.performed.isEmpty, "the save comes first")
+    save.done[0](false)
+    XCTAssertEqual(source.performed, [Self.update])
+
+    center.restartToUpdate(from: window)
+    save.done[1](true)
+    XCTAssertEqual(try question().content, .restartUnsaved(losing: RestartLoss()))
+    try question().view.primaryButton.performClick(nil)
+    XCTAssertEqual(source.performed, [Self.update, Self.update])
+    XCTAssertEqual(save.declined, 0)
+  }
+
+  /// No question on a window that is gone, and no restart without it.
+  func testSettingsClosedDuringTheSaveRestartsNothing() {
+    let save = connectSave()
+    for (index, isUnsaved) in [false, true].enumerated() {
+      let window = settingsWindow()
+      center.restartToUpdate(from: window)
+      window.close()
+      save.done[index](isUnsaved)
+      XCTAssertNil(center.restartSheet)
+      XCTAssertNil(window.attachedSheet)
+      XCTAssertTrue(source.performed.isEmpty)
+      XCTAssertEqual(save.declined, index + 1, "what the save prepared is taken back")
+    }
+    center.restartToUpdate(from: settingsWindow())
+    save.done[2](false)
+    XCTAssertEqual(source.performed, [Self.update], "Restart works again")
   }
 
   /// A logout or a closed window during the save: its answer comes too late. What the save prepared goes with the

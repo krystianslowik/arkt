@@ -233,6 +233,11 @@ final class AppComposition {
   /// Finalize recovery only once quit can no longer be cancelled.
   func finishSessionRecovery(cleanQuit: Bool) { session?.finishSessionRecovery(cleanQuit: cleanQuit) }
 
+  /// The Mac logs out or shuts down: a restart that waits is none any more, whatever quit comes next.
+  func systemQuits() {
+    session?.updates?.quitCancelled()                 // #126
+  }
+
   /// The user declined before the quit started.
   func quitDeclined() { session?.quitDeclined() }
 
