@@ -11,7 +11,8 @@ ARKT_ENGINE_APP =
 ARKT_SPARKLE_ARCHIVE =
 
 // Where Arkt looks for updates and the public half of the key that signs them (#126). Both or neither; without them the
-// app has no updater. "//" starts a comment here, so write the address as https:/$()/host/path.
+// app has no updater. "//" starts a comment here, so write the address as https:/$()/host/path,
+// and "//" inside the key as /$()/ too.
 ARKT_UPDATE_FEED =
 ARKT_UPDATE_PUBLIC_KEY =
 

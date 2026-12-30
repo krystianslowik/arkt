@@ -213,6 +213,14 @@ targets:
             print -u2 "error: set ARKT_UPDATE_FEED (https) and ARKT_UPDATE_PUBLIC_KEY together, or neither (Distribution.xcconfig)"
             exit 1
           fi
+          # With a damaged key the app would never update again. Encoded again it must be the same: base64 skips what it
+          # cannot read.
+          bytes=$(print -rn -- "$ARKT_UPDATE_PUBLIC_KEY" | base64 -D 2>/dev/null | wc -c)
+          again=$(print -rn -- "$ARKT_UPDATE_PUBLIC_KEY" | base64 -D 2>/dev/null | base64)
+          if (( bytes != 32 )) || [[ $again != "$ARKT_UPDATE_PUBLIC_KEY" ]]; then
+            print -u2 "error: ARKT_UPDATE_PUBLIC_KEY is not an EdDSA public key: base64 of exactly 32 bytes (Distribution.xcconfig)"
+            exit 1
+          fi
           plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
           plutil -replace SUFeedURL -string "$ARKT_UPDATE_FEED" "$plist" || exit 1
           plutil -replace SUPublicEDKey -string "$ARKT_UPDATE_PUBLIC_KEY" "$plist" || exit 1
