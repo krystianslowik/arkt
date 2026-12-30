@@ -2,6 +2,7 @@ import AppKit
 import CoreBridge
 import EngineAPI
 @testable import EngineAPITestSupport
+import MemoryDefaults
 import SidebarModel
 import XCTest
 @testable import ShellUI
@@ -105,8 +106,6 @@ final class ProfileScreenshotTests: XCTestCase {
 
   private func settings(_ name: String, _ flavor: ThemeFlavor, _ profiles: Profiles, _ spaces: [(String, Int)],
                         open: (SettingsWindowController) -> Void = { _ in }, type text: String? = nil) throws {
-    let suite = "dev.arkt.tests.profileShots.\(UUID().uuidString)"
-    defer { UserDefaults().removePersistentDomain(forName: suite) }
     var services = SettingsServices()
     services.shortcutsMenu = { NSMenu() }
     services.isSystemShortcut = { _ in false }
@@ -120,7 +119,7 @@ final class ProfileScreenshotTests: XCTestCase {
     services.spaces = { list }
     services.profiles = profiles
     let controller = SettingsWindowController(
-      settings: AppSettings(defaults: try XCTUnwrap(UserDefaults(suiteName: suite))), services: services)
+      settings: AppSettings(defaults: MemoryDefaults()), services: services)
     let window = try XCTUnwrap(controller.window)
     window.appearance = NSAppearance(named: flavor == .dark ? .darkAqua : .aqua)
     window.stayUnderTheDesktop()
@@ -222,9 +221,7 @@ final class ProfileScreenshotTests: XCTestCase {
     }
     let opensAtOnce = !engine.heldProfiles.contains(Self.work) && !engine.failingProfiles.contains(Self.work)
     if opensAtOnce { engine.openProfiles.insert(Self.work) }
-    let suite = "dev.arkt.tests.profileShots.\(UUID().uuidString)"
-    defer { UserDefaults().removePersistentDomain(forName: suite) }
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let defaults = MemoryDefaults()
     let menu = MainMenu.make(commands: AppCommands()).menu
     var services = SettingsServices()
     services.shortcutsMenu = { menu }

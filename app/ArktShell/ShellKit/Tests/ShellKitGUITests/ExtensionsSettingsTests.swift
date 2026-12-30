@@ -1,6 +1,7 @@
 import AppKit
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -12,16 +13,13 @@ import XCTest
 @MainActor
 final class ExtensionsSettingsTests: XCTestCase {
   private var controllers: [SettingsWindowController] = []
-  private var suiteName = ""
-  private var defaults = UserDefaults.standard
+  private let defaults = MemoryDefaults()
   private var webStoreOpens = 0
   private var openedURLs: [URL] = []
 
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    suiteName = "dev.arkt.tests.extensionsSettings.\(UUID().uuidString)"
-    defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     webStoreOpens = 0
     openedURLs = []
   }
@@ -32,7 +30,6 @@ final class ExtensionsSettingsTests: XCTestCase {
       controller.window?.close()
     }
     controllers = []
-    UserDefaults().removePersistentDomain(forName: suiteName)
   }
 
   // MARK: Fixtures

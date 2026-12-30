@@ -1,4 +1,5 @@
 import AppKit
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -7,20 +8,16 @@ import XCTest
 @MainActor
 final class SettingsWindowTests: XCTestCase {
   private var controllers: [SettingsWindowController] = []
-  private var suiteName = ""
-  private var defaults = UserDefaults.standard
+  private let defaults = MemoryDefaults()
 
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    suiteName = "dev.arkt.tests.settingsWindow.\(UUID().uuidString)"
-    defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
   }
 
   override func tearDown() async throws {
     controllers.forEach { $0.window?.close() }
     controllers = []
-    UserDefaults().removePersistentDomain(forName: suiteName)
   }
 
   /// Calls the services record, for the actions the app target answers.

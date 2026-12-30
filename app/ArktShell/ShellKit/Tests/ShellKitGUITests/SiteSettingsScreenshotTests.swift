@@ -1,6 +1,7 @@
 import AppKit
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -10,7 +11,6 @@ import XCTest
 @MainActor
 final class SiteSettingsScreenshotTests: XCTestCase {
   private var folder: URL?
-  private var suiteName = ""
   private var controller: SettingsWindowController?
 
   override func setUp() async throws {
@@ -20,7 +20,6 @@ final class SiteSettingsScreenshotTests: XCTestCase {
     let url = URL(fileURLWithPath: path, isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     folder = url
-    suiteName = "dev.arkt.tests.siteShots.\(UUID().uuidString)"
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
   }
@@ -29,7 +28,6 @@ final class SiteSettingsScreenshotTests: XCTestCase {
     controller?.resetSheet?.dismiss()
     controller?.window?.close()
     controller = nil
-    if !suiteName.isEmpty { UserDefaults().removePersistentDomain(forName: suiteName) }
   }
 
   private static let long =
@@ -124,7 +122,7 @@ final class SiteSettingsScreenshotTests: XCTestCase {
         var services = SettingsServices()
         services.siteSettings = engine
         services.enginePreferences = name.hasSuffix("managed") ? managed : InMemoryPreferences()
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let defaults = MemoryDefaults()
         let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
         self.controller = controller
         let window = try XCTUnwrap(controller.window)

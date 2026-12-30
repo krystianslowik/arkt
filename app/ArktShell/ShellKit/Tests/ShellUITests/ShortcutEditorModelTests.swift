@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
@@ -7,10 +8,7 @@ import Testing
 @MainActor
 struct ShortcutEditorModelTests {
   private final class Suite {
-    let name = "dev.arkt.tests.shortcuts.\(UUID().uuidString)"
-    let defaults: UserDefaults
-    init() throws { defaults = try #require(UserDefaults(suiteName: name)) }
-    deinit { UserDefaults().removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
   }
 
   private let newTab = ShortcutActionID("newTab")
@@ -25,7 +23,7 @@ struct ShortcutEditorModelTests {
   }
 
   @Test func overridesAndClearsSurviveReloadAndResetOne() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let store = ShortcutEditorModel(catalog: catalog(), defaults: suite.defaults)
     #expect(store.binding(for: newTab) == commandT)
     #expect(store.overrides.isEmpty)
@@ -46,7 +44,7 @@ struct ShortcutEditorModelTests {
   }
 
   @Test func resetAllRestoresDefaultsAndRemovesOverrides() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let store = ShortcutEditorModel(catalog: catalog(), defaults: suite.defaults)
     store.setBinding(commandE, for: newTab)
     store.setBinding(nil, for: sidebar)
@@ -58,7 +56,7 @@ struct ShortcutEditorModelTests {
   }
 
   @Test func recordingCancelClearAndConflictChoices() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let store = ShortcutEditorModel(catalog: catalog(), defaults: suite.defaults)
     store.beginRecording(newTab)
     store.record(event: try event("e", keyCode: 14, modifiers: .command))
@@ -86,7 +84,7 @@ struct ShortcutEditorModelTests {
   }
 
   @Test func multipleConflictsAreExplicitlyClearedAndPersisted() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let third = ShortcutActionID("third")
     let definitions = catalog() + [ShortcutDefinition(id: third, title: "Third", defaultBinding: commandS)]
     let store = ShortcutEditorModel(catalog: definitions, defaults: suite.defaults)
@@ -103,7 +101,7 @@ struct ShortcutEditorModelTests {
   }
 
   @Test func cancellationAndUnknownActionsCannotApplyPendingBinding() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let store = ShortcutEditorModel(catalog: catalog(), defaults: suite.defaults)
     store.useRecordedShortcut()
     store.beginRecording(newTab)
@@ -121,7 +119,7 @@ struct ShortcutEditorModelTests {
   }
 
   @Test func malformedStorageAndEventFlagsAreHandled() throws {
-    let suite = try Suite()
+    let suite = Suite()
     suite.defaults.set(Data("not json".utf8), forKey: "shortcutOverrides")
     let store = ShortcutEditorModel(catalog: catalog(), defaults: suite.defaults)
     #expect(store.binding(for: sidebar) == commandS)
@@ -133,7 +131,7 @@ struct ShortcutEditorModelTests {
   }
 
   @Test func resettingAReassignedDefaultUsesTheConflictChoices() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let store = ShortcutEditorModel(catalog: catalog(), defaults: suite.defaults)
     store.beginRecording(sidebar)
     store.record(event: try event("t", keyCode: 17, modifiers: .command))
@@ -160,7 +158,7 @@ struct ShortcutEditorModelTests {
   }
 
   @Test func malformedEntriesDoNotDiscardValidOverrides() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let saved = Data(#"""
       {"newTab":{"key":"e","modifiers":1048576},
        "showSidebar":{"key":42,"modifiers":1048576},
@@ -181,7 +179,7 @@ struct ShortcutEditorModelTests {
   /// A binding needs Command or Control, bare F1 ... F20 aside: a bare key, Shift or Option alone would take typing
   /// (Return, letters, accented Option letters) from every text field and page once the menu routes it first.
   @Test func keysWithoutCommandOrControlAreRejectedAndRecordingContinues() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let store = ShortcutEditorModel(catalog: catalog(), defaults: suite.defaults)
     let cases: [(String, UInt16, NSEvent.ModifierFlags, ShortcutEditorModel.Rejection)] = [
       ("\r", 36, [], .confirmOrFocusKey), ("k", 40, [], .needsCommandOrControl),
@@ -203,7 +201,7 @@ struct ShortcutEditorModelTests {
   /// Text fields own these: Cmd and Opt with an arrow or Delete move and delete by line and word, Ctrl-A / E / K and
   /// the other Emacs keys edit, and Return, Tab and Escape confirm, move focus and cancel, with any modifier.
   @Test func textEditingAndConfirmKeysAreRejected() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let store = ShortcutEditorModel(catalog: catalog(), defaults: suite.defaults)
     let left = String(UnicodeScalar(NSLeftArrowFunctionKey)!), up = String(UnicodeScalar(NSUpArrowFunctionKey)!)
     let forwardDelete = String(UnicodeScalar(NSDeleteFunctionKey)!)
@@ -229,7 +227,7 @@ struct ShortcutEditorModelTests {
 
   /// Allowed: bare F1 ... F20, Cmd-Opt with an arrow (Next Space's own keys), Ctrl with a letter outside the Emacs set.
   @Test func functionKeysAndCommandOrControlCombinationsAreAccepted() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let store = ShortcutEditorModel(catalog: catalog(), defaults: suite.defaults)
     let f5 = String(UnicodeScalar(NSF5FunctionKey)!), f20 = String(UnicodeScalar(NSF20FunctionKey)!)
     let right = String(UnicodeScalar(NSRightArrowFunctionKey)!)
@@ -245,7 +243,7 @@ struct ShortcutEditorModelTests {
 
   /// Delete clears only when pressed alone; Escape alone cancels.
   @Test func bareDeleteClearsAndBareEscapeCancels() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let store = ShortcutEditorModel(catalog: catalog(), defaults: suite.defaults)
     store.beginRecording(newTab)
     store.record(event: try event("\u{1b}", keyCode: 53))
@@ -260,7 +258,7 @@ struct ShortcutEditorModelTests {
   /// A saved key the recorder now refuses (a Ctrl-A or a Cmd-Left from an earlier build) loads Unavailable instead of
   /// taking text editing from fields; another saved key still applies.
   @Test func savedKeysTheRecorderRefusesLoadUnavailable() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let saved = #"{"newTab":{"key":"a","modifiers":262144},"showSidebar":{"key":"j","modifiers":262144}}"#
     suite.defaults.set(Data(saved.utf8), forKey: "shortcutOverrides")
     let store = ShortcutEditorModel(catalog: catalog(), defaults: suite.defaults)
@@ -277,7 +275,7 @@ struct ShortcutEditorModelTests {
 
   /// Entries for actions this build does not list (a newer build's #946 catalog) survive this build's saves.
   @Test func overridesForUnknownActionsSurviveASave() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let future = #"{"futureAction":{"key":"j","modifiers":1048576},"newTab":{"key":"e","modifiers":1048576}}"#
     suite.defaults.set(Data(future.utf8), forKey: "shortcutOverrides")
     let store = ShortcutEditorModel(catalog: catalog(), defaults: suite.defaults)
@@ -295,7 +293,7 @@ struct ShortcutEditorModelTests {
   /// Use Shortcut clears a conflicting action through the same path as Delete: an action whose default is no
   /// shortcut stores nothing, so Reset All does not light up for a non-deviation.
   @Test func usingAShortcutTakenFromAnUnboundDefaultStoresNoOverride() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let spare = ShortcutActionID("spare")
     let definitions = catalog() + [ShortcutDefinition(id: spare, title: "Spare", defaultBinding: nil)]
     let store = ShortcutEditorModel(catalog: definitions, defaults: suite.defaults)

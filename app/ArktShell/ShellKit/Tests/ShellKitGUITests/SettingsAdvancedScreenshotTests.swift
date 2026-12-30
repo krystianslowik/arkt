@@ -1,4 +1,5 @@
 import AppKit
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -14,9 +15,7 @@ final class SettingsAdvancedScreenshotTests: XCTestCase {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    let suite = "dev.arkt.tests.advancedShots.\(UUID().uuidString)"
-    defer { UserDefaults().removePersistentDomain(forName: suite) }
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let defaults = MemoryDefaults()
     for dark in [false, true] {
       for state in ["pane", "off", "reset"] {
         var services = SettingsServices()

@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import EngineAPI
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -145,9 +146,8 @@ final class ShellWindowKeyTests: XCTestCase {
     holder.submenu = view
     menu.addItem(holder)
     NSApp.mainMenu = menu
-    let suite = "dev.arkt.tests.defaults.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite); ShortcutCatalog.unbind(from: menu) }
+    let defaults = MemoryDefaults()
+    defer { ShortcutCatalog.unbind(from: menu) }
     let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
     ShortcutCatalog.bind(model: model, to: menu)
     let id = ShortcutActionID("toggleSidebarVisibility")
@@ -182,9 +182,8 @@ final class ShellWindowKeyTests: XCTestCase {
     holder.submenu = file
     menu.addItem(holder)
     NSApp.mainMenu = menu
-    let suite = "dev.arkt.tests.route.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite); ShortcutCatalog.unbind(from: menu) }
+    let defaults = MemoryDefaults()
+    defer { ShortcutCatalog.unbind(from: menu) }
     let first = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
     let id = ShortcutActionID("newTab")
     ShortcutCatalog.bind(model: first, to: menu)

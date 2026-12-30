@@ -1,6 +1,7 @@
 import AppKit
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
@@ -84,9 +85,7 @@ struct HiddenTextAccessibilityTests {
   // MARK: Downloads
 
   @Test func theLibrarysTitleIsTheWindowsTitle() throws {
-    let suite = "arkt.tests.hidden-texts.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = MemoryDefaults()
     let settings = AppSettings(defaults: defaults)
     let library = LibraryWindowController(model: DownloadsModel(engine: InMemoryEngine(), settings: settings),
                                           settings: settings)

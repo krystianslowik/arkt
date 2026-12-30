@@ -1,6 +1,7 @@
 import AppKit
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -131,9 +132,7 @@ final class DialogLabelColorTests: XCTestCase {
   /// No pane, and not the window's title, draws text through AppKit's own text layer. The Spaces,
   /// Archive and extension rows are only drawn with something in them, so the test gives them something.
   func testEverySettingsPaneUsesLabelsThatDrawTheirTokens() throws {
-    let suiteName = "dev.arkt.tests.settingsLabels.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-    defer { UserDefaults().removePersistentDomain(forName: suiteName) }
+    let defaults = MemoryDefaults()
     var services = SettingsServices()
     let shortcuts = MainMenu.make(commands: AppCommands()).menu
     services.shortcutsMenu = { shortcuts }

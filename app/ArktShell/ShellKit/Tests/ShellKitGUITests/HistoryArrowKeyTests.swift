@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import XCTest
 @testable import FakeEngineKit
 @testable import ShellUI
@@ -120,14 +121,11 @@ final class HistoryArrowKeyTests: XCTestCase {
   func testArktFirstTakesTheArrowsFromAPageButNotFromItsFields() throws {
     let (window, page) = makeShellWindow()
     try installMenu(aimedAt: window)
-    let menu = try XCTUnwrap(NSApp.mainMenu), suite = "dev.arkt.tests.historyPriority.\(UUID().uuidString)"
+    let menu = try XCTUnwrap(NSApp.mainMenu)
     let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu),
-                                    defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+                                    defaults: MemoryDefaults())
     ShortcutCatalog.bind(model: model, to: menu)
-    defer {
-      ShortcutCatalog.unbind(from: menu)
-      UserDefaults().removePersistentDomain(forName: suite)
-    }
+    defer { ShortcutCatalog.unbind(from: menu) }
     model.setPriority(.arkt, for: ShortcutActionID("page.back"))
     model.setPriority(.arkt, for: ShortcutActionID("page.forward"))
     XCTAssertEqual(model.priorities.count, 2)

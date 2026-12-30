@@ -3,6 +3,7 @@ import CoreTestSupport
 import EngineAPI
 import EngineAPITestSupport
 import FakeEngineKit
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -12,12 +13,10 @@ import XCTest
 @MainActor
 final class ClearBrowsingDataSheetTests: XCTestCase {
   private var windows: [NSWindow] = []
-  private var suiteName = ""
 
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    suiteName = "dev.arkt.tests.clearBrowsingData.\(UUID().uuidString)"
   }
 
   override func tearDown() async throws {
@@ -26,7 +25,6 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
       window.close()
     }
     windows = []
-    UserDefaults().removePersistentDomain(forName: suiteName)
   }
 
   private static func sample() -> InMemoryDataClearing {
@@ -352,7 +350,7 @@ final class ClearBrowsingDataSheetTests: XCTestCase {
   private func settings(_ target: (@MainActor () -> BrowsingDataTarget)?) throws -> SettingsWindowController {
     var services = SettingsServices()
     services.browsingDataTarget = target
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    let defaults = MemoryDefaults()
     let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
     controller.show(pane: .privacy)
     windows.append(try XCTUnwrap(controller.window))

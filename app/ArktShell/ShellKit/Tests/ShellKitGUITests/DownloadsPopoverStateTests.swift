@@ -1,6 +1,7 @@
 import AppKit
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -100,15 +101,13 @@ final class DownloadsPopoverStateTests: XCTestCase {
 
   /// #1021: the keycaps beside Show Library are Downloads' current key at each show, and gone without one.
   func testThePopoverShowsDownloadsCurrentKey() throws {
-    let suite = "dev.arkt.tests.popoverKey.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let defaults = MemoryDefaults()
     let saved = NSApp.mainMenu
     let menu = MainMenu.make(commands: AppCommands()).menu
     NSApp.mainMenu = menu
     defer {
       ShortcutCatalog.unbind(from: menu)
       NSApp.mainMenu = saved
-      UserDefaults().removePersistentDomain(forName: suite)
     }
     let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
     ShortcutCatalog.bind(model: model, to: menu)

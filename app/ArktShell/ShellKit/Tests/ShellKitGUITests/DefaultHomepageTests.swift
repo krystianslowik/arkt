@@ -2,6 +2,7 @@ import AppKit
 import EngineAPI
 import EngineAPITestSupport
 import FakeEngineKit
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -14,26 +15,25 @@ final class DefaultHomepageTests: XCTestCase {
   /// Never loaded: the engine is in memory.
   private let homepage = URL(string: "https://homepage.test/")!
   private let page = URL(string: "https://page.test/")!
-  private var suiteName = ""
   private var sets: [ShellWindowSet] = []
   private var focusFilters: [OutsideFocusFilter] = []
+  /// One per test: a second store over it is a relaunch.
+  private let defaults = MemoryDefaults()
   private let schedule = ManualOnboardingSchedule()
 
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    suiteName = "DefaultHomepageTests.\(UUID().uuidString)"
   }
 
   override func tearDown() async throws {
     for set in sets { for controller in set.controllers { controller.close() } }
     sets = []
     focusFilters = []
-    UserDefaults().removePersistentDomain(forName: suiteName)
   }
 
   private func store() throws -> WindowSessionStore {
-    WindowSessionStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suiteName)))
+    WindowSessionStore(defaults: defaults)
   }
 
   private func makeSet(_ sidebar: StubSidebar, store: WindowSessionStore = .ephemeral()) -> ShellWindowSet {
