@@ -146,10 +146,11 @@ final class AppComposition {
     Task.detached(priority: .utility) {
       ArcProfileSnapshot.sweepStale(scratchParent: AppEnvironment.scratchDirectory)
     }
+    let copy = CopyBeforeUpdate()                     // one for all tries: only the first may know that it failed
     while true {
       do {
         let location = try await AppEnvironment.databaseLocation()
-        let state = try await ArktLaunch.openAndLoad(location, now: .now)
+        let state = try await ArktLaunch.openAndLoad(location, now: .now, copy: copy)
         let recoveryPages = try await SettingsStore(database: state.database).loadRecoveryPages(at: .now)
         let boosts = await BoostSaver.load(from: BoostStore(database: state.database))    // #645: before a page loads
         let favicons = await AppEnvironment.faviconStore(in: location)

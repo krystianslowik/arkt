@@ -15,6 +15,9 @@ public struct ArktDatabase: Sendable {
   /// Set when a backup finds that the stored sidebar fails its checksum; the next save then writes it again, also when
   /// it did not change (#1080). Shared by all copies of this value.
   let sidebarNeedsRewrite = Flag()
+  /// Set by a launch that converted the data without a copy from before (#126): the names of the backups that were
+  /// there. No backup made through this value removes one of them, or an expired pre-update copy.
+  var olderBackups: Set<String>?
 
   final class Flag: Sendable {
     private let value = Atomic(false)

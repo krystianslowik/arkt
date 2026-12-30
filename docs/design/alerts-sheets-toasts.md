@@ -186,7 +186,7 @@ does today; a transient toast over a persistent one hides it only while it is up
 | Restore | Tab restored to Work / Folder restored to Work / Split View restored to Favorites; action View |
 | Restore failed | Couldn't restore from the Archive. |
 | Import failed | Couldn't import browser data. |
-| Recovery | the four `RecoveryNotice` texts, unchanged; action Show Files |
+| Recovery | the `RecoveryNotice` texts, at most three lines; action Show Files. After a failed copy from before an update (#126): Arkt updated your data but couldn't keep a copy of the old version. Check that your disk has free space. When a backup was restored in the same start, one toast says both |
 | Private page cap (Blank and Incognito windows, #668) | This window has 20 pages open, the most it keeps.; action Close Oldest (`design/private-pages`). When every page is shown, playing sound or has open Developer Tools: This window has 20 pages open. Close one to open another. (no action) |
 
 Counts and Space titles only, never a tab title or URL (the `ToastText` rule). The restore toast drops "Click to
