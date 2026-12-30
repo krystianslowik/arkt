@@ -1,4 +1,5 @@
 import AppKit
+import CoreBridge
 import EngineAPI
 import EngineAPITestSupport
 import XCTest
@@ -76,6 +77,26 @@ final class AlertScreenshotTests: XCTestCase {
                                    + "Recent changes may be missing.", kind: .persistent, actionTitle: "Show Files"))
       settle()
       try save(window, "toast-recovery-\(suffix)")
+      controller.close()
+    }
+  }
+
+  /// The launch notices after a failed copy from before an update (#126).
+  func testFailedCopyToastShots() throws {
+    let notices: [(String, RecoveryNotice)] = [
+      ("toast-updated-without-copy", .updatedWithoutCopy),
+      ("toast-backup-restored-without-copy", .restoredFromBackup(liveFileWasDamaged: true, copyFailed: true)),
+      ("toast-missing-restored-without-copy", .restoredFromBackup(liveFileWasDamaged: false, copyFailed: true)),
+      ("toast-empty-without-copy", .recreatedEmpty(liveFileWasDamaged: true, copyFailed: true)),
+    ]
+    for dark in [false, true] {
+      let controller = makeWindow(dark: dark)
+      let window = try XCTUnwrap(controller.window)
+      for (name, notice) in notices {
+        controller.toasts.show(notice.toast)
+        settle()
+        try save(window, "\(name)-\(dark ? "dark" : "light")")
+      }
       controller.close()
     }
   }

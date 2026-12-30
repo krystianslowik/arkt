@@ -107,6 +107,7 @@ final class AppSession {
     shortcutEditor.pagesReturnAllKeys = engine.reportsPageKeys                                 // #441
     self.location = location
     self.database = state.database
+    copyBeforeUpdateFailed = state.copyBeforeUpdateFailed
     self.engine = engine
     let source = ModelSidebarSource(sidebar: state.sidebar ?? SidebarModel.Sidebar())
     self.source = source
@@ -219,7 +220,7 @@ final class AppSession {
     crashCapture.start()                              // #129: before anything else can crash
     startFavicons(prune: outcome == .opened)          // before a window can create engine tabs
     engine.preferences?.setPageColorScheme(settings.websiteColorScheme)   // #628: before the first page
-    launchNotice = Self.notice(for: outcome)
+    launchNotice = Self.notice(for: outcome, copyFailed: copyBeforeUpdateFailed)
     if let notice = launchNotice {
       // The notice case only: `OpenOutcome` carries file names, which never go to the log.
       Self.log.notice("launch outcome \(String(describing: notice), privacy: .public)")
@@ -246,6 +247,7 @@ final class AppSession {
 
   /// The recovery notice of this launch; shown in the launch window.
   private var launchNotice: RecoveryNotice?
+  private let copyBeforeUpdateFailed: Bool
 
   /// Opens the launch window (with the launch's recovery notice), then starts auto-archive, so its first pass sees
   /// the shown tab. The Chromium engine passes false when the windows it queued before ready (a startup URL, an
@@ -383,11 +385,13 @@ final class AppSession {
     }
   }
 
-  static func notice(for outcome: OpenOutcome) -> RecoveryNotice? {
+  static func notice(for outcome: OpenOutcome, copyFailed: Bool) -> RecoveryNotice? {
     switch outcome {
-    case .created, .opened: nil
-    case .restoredFromBackup(_, let quarantined): .restoredFromBackup(liveFileWasDamaged: quarantined != nil)
-    case .recreatedEmpty(let quarantined): .recreatedEmpty(liveFileWasDamaged: quarantined != nil)
+    case .created, .opened: copyFailed ? .updatedWithoutCopy : nil
+    case .restoredFromBackup(_, let quarantined):
+      .restoredFromBackup(liveFileWasDamaged: quarantined != nil, copyFailed: copyFailed)
+    case .recreatedEmpty(let quarantined):
+      .recreatedEmpty(liveFileWasDamaged: quarantined != nil, copyFailed: copyFailed)
     }
   }
 

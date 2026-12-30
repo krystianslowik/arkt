@@ -287,8 +287,10 @@ struct SidebarStoreTests {
       let url = directory.appendingPathComponent("Arkt.sqlite")
       let backups = directory.appendingPathComponent("Backups", isDirectory: true)
       let sidebar = TestSidebars.make("v1")
-      let copy: (DatabaseQueue, ArktDatabase.PendingUpdate) -> Void = { queue, update in
-        #expect(throws: Never.self) { try Backups.writePreUpdate(from: queue, before: update, to: backups, now: .now) }
+      let copy: (DatabaseQueue, ArktDatabase.UpdateStart) -> Void = { queue, start in
+        #expect(throws: Never.self) {
+          try Backups.writePreUpdate(from: queue, before: start.update, to: backups, now: .now)
+        }
       }
       let v1 = try ArktDatabase.open(at: url, migrator: ArktDatabase.migrator, beforeUpdate: copy)
       #expect(try Backups.list(in: backups).isEmpty)  // a fresh file has nothing to protect

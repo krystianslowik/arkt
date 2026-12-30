@@ -15,6 +15,9 @@ public struct ArktDatabase: Sendable {
   /// Set when a backup finds that the stored sidebar fails its checksum; the next save then writes it again, also when
   /// it did not change (#1080). Shared by all copies of this value.
   let sidebarNeedsRewrite = Flag()
+  /// Set by a launch that converted the data without a copy from before (#126): the backups that were there. No
+  /// backup made through this value removes one of them, or an expired pre-update copy.
+  var olderBackups: Backups.Older?
 
   final class Flag: Sendable {
     private let value = Atomic(false)
@@ -47,6 +50,9 @@ public struct ArktDatabase: Sendable {
   /// What this build would write in a newer format than the file holds.
   enum PendingUpdate { case schema, sidebarFormat }
 
+  /// A pending update, and the migrations the file had when it was found.
+  struct UpdateStart: Equatable { let update: PendingUpdate; let applied: Set<String> }
+
   /// Nil for a new file, and for one that is current. A new archive snapshot format alone is not an update here (see
   /// `ArchiveStore.snapshotFormatVersion`).
   static func pendingUpdate(_ database: some DatabaseReader, migrator: DatabaseMigrator) throws -> PendingUpdate? {
@@ -67,7 +73,7 @@ public struct ArktDatabase: Sendable {
   /// `beforeUpdate` runs before any migration when the file has a pending update (#1073), so its caller can copy the
   /// data that neither a bad migration nor the first save in the new format can then lose.
   static func open(
-    at url: URL, migrator: DatabaseMigrator, beforeUpdate: ((DatabaseQueue, PendingUpdate) -> Void)? = nil,
+    at url: URL, migrator: DatabaseMigrator, beforeUpdate: ((DatabaseQueue, UpdateStart) -> Void)? = nil,
     repair: (URL) throws -> Bool = { try Backups.repairWriteVersion(of: $0) }
   ) throws -> ArktDatabase {
     try createPrivateDirectory(at: url.deletingLastPathComponent())
@@ -87,7 +93,10 @@ public struct ArktDatabase: Sendable {
           if try isReadOnly(queue) { throw DatabaseError(resultCode: .SQLITE_READONLY) }
         }
       }
-      if let beforeUpdate, let update = try pendingUpdate(queue, migrator: migrator) { beforeUpdate(queue, update) }
+      if let beforeUpdate, let update = try pendingUpdate(queue, migrator: migrator) {
+        let applied = try queue.read { try migrator.appliedIdentifiers($0) }
+        beforeUpdate(queue, UpdateStart(update: update, applied: applied))
+      }
       try migrator.migrate(queue)
     } catch {
       try? queue.close()

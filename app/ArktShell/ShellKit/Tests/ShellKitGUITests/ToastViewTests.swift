@@ -170,14 +170,10 @@ final class ToastLayoutTests: XCTestCase {
     controller.close()
   }
 
-  /// None of the four recovery texts truncates: they wrap to at most three lines in a 300 pt column, at most 480 pt
+  /// None of the recovery texts truncates: they wrap to at most three lines in a 300 pt column, at most 480 pt
   /// wide, with Show Files and the dismiss button top-aligned.
   func testNoRecoveryNoticeTruncates() throws {
-    let notices: [RecoveryNotice] = [.restoredFromBackup(liveFileWasDamaged: true),
-                                     .restoredFromBackup(liveFileWasDamaged: false),
-                                     .recreatedEmpty(liveFileWasDamaged: true),
-                                     .recreatedEmpty(liveFileWasDamaged: false)]
-    for notice in notices {
+    for notice in RecoveryNotice.allCases {
       let controller = makeController()
       let view = try shown(controller, notice.toast)
       XCTAssertTrue(view.showsWholeText, "truncated: \(notice)")
