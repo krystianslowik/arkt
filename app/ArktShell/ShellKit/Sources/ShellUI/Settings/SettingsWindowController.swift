@@ -76,6 +76,10 @@ public final class SettingsWindowController: NSWindowController, NSWindowDelegat
   var crashReportsSwitch: SettingsSwitch?
   var sendCrashReportButton: ArchivePillButton?
   var sendCrashReportRow: SettingsRowView?
+  /// Settings > General > Updates (#126), while the build has an updater.
+  var updatesSwitch: SettingsSwitch?
+  var updatesRow: SettingsRowView?
+  var updatesButton: ArchivePillButton?
   /// The rows the engine keeps or applies (#616, #628, #629), once built.
   var websiteColorsControl: SettingsSegmentedControl?
   var thirdPartyCookiesSwitch: SettingsSwitch?

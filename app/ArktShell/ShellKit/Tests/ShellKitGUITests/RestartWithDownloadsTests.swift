@@ -85,7 +85,7 @@ final class RestartWithDownloadsTests: XCTestCase {
     start("one.pdf")
     pressRestart(in: window)
     let sheet = try question()
-    XCTAssertEqual(sheet.content, .restart(stoppingDownloads: 1))
+    XCTAssertEqual(sheet.content, .restart(losing: RestartLoss(downloads: 1)))
     XCTAssertTrue(sheet.window?.sheetParent === window.window)
     XCTAssertTrue(source.performed.isEmpty)
   }
@@ -115,6 +115,74 @@ final class RestartWithDownloadsTests: XCTestCase {
     engine.deliverDownloadBytes(start("done.pdf"), 1_000)
     pressRestart(in: window)
     XCTAssertEqual(try question().content.title, "Stop 3 downloads and restart?")
+  }
+
+  // MARK: Private windows, camera and microphone (#126)
+
+  func testPrivateWindowsWithAPageAreAskedAboutAndEmptyOnesAreNot() throws {
+    let window = openWindow()
+    let empty = set.openWindow(opensFirstTab: false, kind: .incognito)
+    pressRestart(in: window)
+    XCTAssertNil(center.restartSheet)
+    XCTAssertEqual(source.performed.count, 1)
+    empty.openPrivately(URL(string: "https://private.example/")!)
+    set.openWindow(opensFirstTab: false, kind: .blank).openPrivately(URL(string: "https://blank.example/")!)
+    XCTAssertEqual(set.restartLoss, RestartLoss(incognitoWindows: 1, blankWindows: 1))
+    pressRestart(in: window)
+    XCTAssertEqual(try question().content, .restart(losing: RestartLoss(incognitoWindows: 1, blankWindows: 1)))
+  }
+
+  func testAPageThatUsesTheCameraIsNamedOncePerSite() throws {
+    let window = openWindow()
+    let engineWindow = try XCTUnwrap(window.engineWindow)
+    let meet = URL(string: "https://meet.example/room")!
+    let tabs = [meet, meet, URL(string: "https://quiet.example/")!].map { engine.createTab(url: $0, in: engineWindow) }
+    engine.setMediaUse(tabs[0], .camera)
+    engine.setMediaUse(tabs[1], .microphone)
+    XCTAssertEqual(set.restartLoss, RestartLoss(sites: [.init(host: "meet.example", use: [.camera, .microphone])]))
+    pressRestart(in: window)
+    XCTAssertEqual(try question().content.title, "Stop the camera and restart?")
+    try question().view.primaryButton.performClick(nil)
+    XCTAssertEqual(source.performed, [Self.update])
+  }
+
+  // MARK: Restart in Settings (#126)
+
+  private func settingsWindow() -> NSWindow {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled, .closable],
+                          backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.orderFront(nil)
+    addTeardownBlock { @MainActor in window.close() }
+    return window
+  }
+
+  func testRestartInSettingsWorksAlthoughTheBannerWasDismissed() throws {
+    model.dismiss()
+    XCTAssertNil(model.current)
+    let window = settingsWindow()
+    center.restartToUpdate(from: window)
+    XCTAssertEqual(source.performed, [Self.update])
+
+    start("one.pdf")
+    center.restartToUpdate(from: window)
+    let sheet = try question()
+    XCTAssertTrue(sheet.window?.sheetParent === window)
+    center.restartToUpdate(from: window)
+    XCTAssertTrue(center.restartSheet === sheet, "one question for the whole app")
+    sheet.view.primaryButton.performClick(nil)
+    XCTAssertEqual(source.performed, [Self.update, Self.update])
+  }
+
+  func testTheQuestionInSettingsGoesWithItsUpdate() throws {
+    model.dismiss()
+    start("one.pdf")
+    center.restartToUpdate(from: settingsWindow())
+    XCTAssertNotNil(center.restartSheet)
+    source.notices = []
+    XCTAssertNil(center.restartSheet)
+    center.restartToUpdate(from: settingsWindow())
+    XCTAssertTrue(source.performed.isEmpty)
   }
 
   // MARK: Answers
@@ -322,7 +390,7 @@ final class RestartWithDownloadsTests: XCTestCase {
     model.isSaveFailing = true
     save.done[0](true)
     let sheet = try question()
-    XCTAssertEqual(sheet.content, .restartUnsaved(stoppingDownloads: 2))
+    XCTAssertEqual(sheet.content, .restartUnsaved(losing: RestartLoss(downloads: 2)))
     model.isSaveFailing = false
     model.isSaveFailing = true
     XCTAssertTrue(center.restartSheet === sheet)

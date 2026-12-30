@@ -227,32 +227,12 @@ extension DialogContent {
                   primaryHelp: "Stops the downloads and closes the window")
   }
 
-  private static func downloads(_ count: Int) -> String { "\(count) \(count == 1 ? "download" : "downloads")" }
+  static func downloads(_ count: Int) -> String { "\(count) \(count == 1 ? "download" : "downloads")" }
 
   /// The line under "aren't saved" when downloads would stop as well; none without one.
-  private static func stoppingToo(_ count: Int) -> [Paragraph] {
+  static func stoppingToo(_ count: Int) -> [Paragraph] {
     guard count > 0 else { return [] }
     return [.init("\(downloads(count)) that \(count == 1 ? "hasn't" : "haven't") finished will stop too.")]
-  }
-}
-
-// MARK: - The update banner's Restart (#722, design/restart-downloads)
-
-extension DialogContent {
-  /// Restart while `count` downloads run or are paused. Restart stops them, so Return and Escape both cancel.
-  public static func restart(stoppingDownloads count: Int) -> DialogContent {
-    DialogContent(title: "Stop \(downloads(count)) and restart?", icon: .symbol(SidebarBannerView.updateSymbol),
-                  paragraphs: [.init("Arkt restarts to install the update. "
-                    + "Downloads that haven't finished will stop.")],
-                  primaryTitle: "Restart", cancelTitle: "Cancel", defaultButton: .cancel, isDestructive: true,
-                  primaryHelp: "Stops the downloads and restarts Arkt")
-  }
-
-  /// Restart while the latest changes cannot be saved (#928).
-  public static func restartUnsaved(stoppingDownloads count: Int) -> DialogContent {
-    DialogContent(title: "Your latest changes aren't saved. Restart anyway?",
-                  icon: .symbol(SidebarBannerView.updateSymbol), paragraphs: stoppingToo(count),
-                  primaryTitle: "Restart Anyway", cancelTitle: "Cancel", defaultButton: .cancel, isDestructive: true)
   }
 }
 

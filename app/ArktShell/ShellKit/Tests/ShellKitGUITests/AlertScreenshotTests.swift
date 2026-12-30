@@ -123,7 +123,7 @@ final class AlertScreenshotTests: XCTestCase {
         let source = ManualSidebarNoticeSource(notices: [.update(version: "1.4.2")])
         let model = SidebarBannerModel(source: source, dismissals: .ephemeral()) { _, _ in }
         let center = SidebarBannerCenter(model: model)
-        center.runningDownloadCount = { count }
+        center.restartLoss = { RestartLoss(downloads: count) }
         center.attach(to: controller)
         controller.sidebarController.view.banner.restartButton.performClick(nil)
         settle(1.2)

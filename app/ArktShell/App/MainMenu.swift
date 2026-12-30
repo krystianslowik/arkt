@@ -49,8 +49,8 @@ enum MainMenu {
   /// given (a later `servicesMenu` assignment is ignored), so a Services menu that exists already is moved into
   /// Arkt's App menu instead of replaced.
   static func install(commands: AppCommands, shortcutEditor: ShortcutEditorModel? = nil,
-                      hasDeveloperCommands: Bool = false) {
-    let built = make(commands: commands, hasDeveloperCommands: hasDeveloperCommands)
+                      hasDeveloperCommands: Bool = false, hasUpdates: Bool = false) {
+    let built = make(commands: commands, hasDeveloperCommands: hasDeveloperCommands, hasUpdates: hasUpdates)
     if let previous = NSApp.mainMenu { ShortcutCatalog.unbind(from: previous) }
     if let shortcutEditor { ShortcutCatalog.bind(model: shortcutEditor, to: built.menu) }
     if let current = NSApp.servicesMenu, current !== built.services,
@@ -65,13 +65,13 @@ enum MainMenu {
   }
 
   /// `hasDeveloperCommands`: the engine has the commands of `EngineDeveloperCommands` (#630), so View > Developer lists
-  /// them.
-  static func make(commands: AppCommands, hasDeveloperCommands: Bool = false) -> Built {
+  /// them. `hasUpdates`: this build has an updater (#126), so the app menu has Check for Updates....
+  static func make(commands: AppCommands, hasDeveloperCommands: Bool = false, hasUpdates: Bool = false) -> Built {
     let main = ShortcutMenu()                                                           // #441
     let services = NSMenu(title: "Services")
     let windows = NSMenu(title: "Window")
     let help = NSMenu(title: "Help")
-    main.addItem(submenu(title: "Arkt", items: appItems(commands: commands, services: services)))
+    main.addItem(submenu(title: "Arkt", items: appItems(commands: commands, services: services, hasUpdates: hasUpdates)))
     main.addItem(submenu(title: "File", items: fileItems(commands: commands)))
     main.addItem(submenu(title: "Edit", items: editItems(commands: commands)))
     main.addItem(submenu(title: "View", items: viewItems(hasDeveloperCommands: hasDeveloperCommands)))
@@ -90,13 +90,14 @@ enum MainMenu {
 
   // MARK: - Menus
 
-  private static func appItems(commands: AppCommands, services: NSMenu) -> [NSMenuItem] {
+  private static func appItems(commands: AppCommands, services: NSMenu, hasUpdates: Bool) -> [NSMenuItem] {
     // KB-069. Through the commands, not `terminate:` to NSApp: in the Engine build Chromium answers `terminate:` and
     // cannot be cancelled after it, so "Warn before quitting" asks first (#560).
     let quit = item("Quit Arkt", #selector(AppCommands.quit(_:)), "q", target: commands)
     quit.tag = Tag.exit
-    return [
-      item("About Arkt", #selector(AppCommands.orderFrontStandardAboutPanel(_:)), "", [], target: commands),   // #71
+    let about = item("About Arkt", #selector(AppCommands.orderFrontStandardAboutPanel(_:)), "", [], target: commands)   // #71
+    let updates = item("Check for Updates...", #selector(AppCommands.checkForUpdates(_:)), "", [], target: commands)    // #126
+    return (hasUpdates ? [about, updates] : [about]) + [
       .separator(),
       // KB-066: Arkt's Settings window (#307); it keeps Cmd-, from Chromium's settings page (decision 9).
       item("Settings...", #selector(AppCommands.showSettings(_:)), ",", target: commands),

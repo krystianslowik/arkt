@@ -1,0 +1,68 @@
+import Foundation
+@testable import ShellUI
+
+/// The updater of the tests: what it is told is recorded, and what it finds is said by hand. No network, no disk.
+@MainActor
+final class FakeUpdateDriver: UpdateDriver {
+  var checksAutomatically = true
+  private(set) weak var delegate: (any UpdateDriverDelegate)?
+  private(set) var checks = 0
+  private(set) var installs = 0
+  var onInstall: @MainActor () -> Void = {}
+
+  func start(reportingTo delegate: any UpdateDriverDelegate) { self.delegate = delegate }
+  func check() { checks += 1 }
+  func installAndReopen() {
+    installs += 1
+    onInstall()
+  }
+
+  /// A whole check that finds `offer`, up to the point where it waits for the restart.
+  func deliver(_ offer: UpdateOffer) {
+    delegate?.checkBegan()
+    guard delegate?.shouldDownload(offer) == true else { return delegate?.checkEnded(nil) ?? () }
+    delegate?.updateIsReady(offer)
+  }
+
+  /// A whole check that finds nothing, or fails.
+  func endCheck(_ failure: UpdateFailure? = nil) {
+    delegate?.checkBegan()
+    if failure == nil { delegate?.foundNothingNewer() }
+    delegate?.checkEnded(failure)
+  }
+}
+
+/// An update center on the fake, with a fixed clock: Wednesday 30 December 2026, 09:41 in London.
+@MainActor
+final class UpdateBench {
+  static let suite = "dev.arkt.tests.updates"
+  let driver = FakeUpdateDriver()
+  let defaults: UserDefaults
+  private let suiteName: String
+  var now = Date(timeIntervalSince1970: 1_798_623_660)
+  var locale = Locale(identifier: "en_GB")
+  var isReplaceable = true
+  var missingSpace: Int64 = 0
+  var spoken: [String] = []
+  var quitRequests: [@MainActor () -> Void] = []
+  /// Ends the wait for the installer's receipt.
+  var endWait: [CheckedContinuation<Void, Never>] = []
+  private(set) var center: UpdateCenter!
+
+  init(version: String = "0.2", isMisplaced: Bool = false) {
+    suiteName = "\(Self.suite).\(UUID().uuidString)"
+    defaults = UserDefaults(suiteName: suiteName)!
+    center = UpdateCenter(
+      driver: driver,
+      site: UpdateSiteRules(isMisplaced: isMisplaced, isReplaceable: { [unowned self] in isReplaceable },
+                            missingSpace: { [unowned self] _ in missingSpace }),
+      version: version, defaults: defaults,
+      dates: { [unowned self] in UpdateDates(now: now, locale: locale, timeZone: TimeZone(identifier: "Europe/London")!) },
+      announce: { [unowned self] text, _ in spoken.append(text) },
+      handover: QuitHandover(takeQuitRequests: { [unowned self] in quitRequests.append($0) },
+                             sleep: { [unowned self] _ in await withCheckedContinuation { self.endWait.append($0) } }))
+    center.start()
+  }
+
+  isolated deinit { UserDefaults().removePersistentDomain(forName: suiteName) }
+}

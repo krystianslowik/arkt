@@ -68,7 +68,7 @@ public final class ShellWindowSet {
   /// The sidebar banner (#648): every window this set builds shows its notice. Nil: no banner.
   public var sidebarBanner: SidebarBannerCenter? {
     didSet {
-      sidebarBanner?.runningDownloadCount = { [weak self] in self?.runningDownloadCount ?? 0 }
+      sidebarBanner?.restartLoss = { [weak self] in self?.restartLoss ?? RestartLoss() }
       sidebarBanner?.withdrawCloseQuestion = { [weak self] in self?.incognitoClose.withdraw() }
       incognitoClose.restart = sidebarBanner
     }
@@ -193,6 +193,32 @@ public final class ShellWindowSet {
 
   /// The downloads a quit or restart would stop, over all windows (#722, #928).
   public var runningDownloadCount: Int { downloads?.model.runningCount ?? 0 }
+
+  /// What a restart would stop or close for good (#722, #126), over all windows. Every other tab is in the sidebar and
+  /// comes back.
+  public var restartLoss: RestartLoss {
+    var loss = RestartLoss(downloads: runningDownloadCount)
+    for window in controllers where window.privatePageOrder.pages.contains(where: {
+      engine.snapshot(of: $0)?.isClosing == false
+    }) {
+      switch window.sidebarController.presentation {
+      case .standard: break
+      case .blank: loss.blankWindows += 1
+      case .incognito: loss.incognitoWindows += 1
+      }
+    }
+    loss.incognitoWindows += littleArkts.count { $0.isPrivate }
+    for tab in engine.tabIDs {
+      guard let page = engine.snapshot(of: tab), !page.mediaUse.isEmpty, !page.isClosing else { continue }
+      let host = page.url?.host().flatMap { $0.isEmpty ? nil : $0 }
+      if let index = loss.sites.firstIndex(where: { $0.host == host }) {
+        loss.sites[index].use.formUnion(page.mediaUse)
+      } else {
+        loss.sites.append(.init(host: host, use: page.mediaUse))
+      }
+    }
+    return loss
+  }
 
   private func connectIncognitoClose() {
     incognitoClose.runningDownloads = { [weak self] in self?.downloads?.model.runningIncognitoCount(of: $0) ?? 0 }

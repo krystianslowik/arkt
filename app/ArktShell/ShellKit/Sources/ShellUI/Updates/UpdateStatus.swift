@@ -1,0 +1,74 @@
+import Foundation
+
+/// A newer version the installer found (#126).
+public struct UpdateOffer: Equatable, Sendable {
+  /// As users read it: "0.3".
+  public var version: String
+  public var archiveBytes: Int64
+  /// Fixes a serious security problem.
+  public var isCritical: Bool
+  /// The installer would ask the user first: only a notice, or a major new version.
+  public var needsUser: Bool
+  /// The feed that names it is signed by us.
+  public var isTrusted: Bool
+
+  public init(version: String, archiveBytes: Int64 = 0, isCritical: Bool = false, needsUser: Bool = false,
+              isTrusted: Bool = true) {
+    self.version = version
+    self.archiveBytes = archiveBytes
+    self.isCritical = isCritical
+    self.needsUser = needsUser
+    self.isTrusted = isTrusted
+  }
+}
+
+/// Why a check or an installation ended without a new version.
+public enum UpdateFailure: Equatable, Sendable {
+  case offline
+  case checkFailed
+  /// A signature did not match, or the version is older than this one.
+  case unverified
+  case installFailed
+  /// macOS would ask for an administrator's password.
+  case needsAdministrator
+
+  /// Sparkle's error (`SUErrors.h`), as its bare code; `isConnection`: a `URLError` caused it.
+  public init(installerCode code: Int, isConnection: Bool) {
+    self = switch code {
+    case 3001, 3002, 4006, 4009: .unverified
+    case 4001, 4008, 4012: .needsAdministrator
+    case 3000, 4000..<5000: .installFailed
+    default: isConnection ? .offline : .checkFailed
+    }
+  }
+}
+
+/// What the updater does now, or how its last check ended.
+public enum UpdateStatus: Equatable, Sendable {
+  case idle
+  case checking
+  case downloading(version: String)
+  /// Verified and unpacked; it installs when Arkt ends.
+  case ready(version: String, isCritical: Bool)
+  case failed(UpdateFailure)
+  case needsSpace(version: String, missing: Int64)
+  /// Only the user can install it, from the download page. `isLocked`: this account may not replace Arkt.
+  case byHand(version: String, isLocked: Bool)
+  /// Arkt runs from a disk image or another place that cannot change.
+  case misplaced
+
+  public var isBusy: Bool {
+    switch self {
+    case .checking, .downloading: true
+    default: false
+    }
+  }
+
+  /// Still true when a later check could not run.
+  var outlivesAFailedCheck: Bool {
+    switch self {
+    case .needsSpace, .byHand: true
+    default: false
+    }
+  }
+}

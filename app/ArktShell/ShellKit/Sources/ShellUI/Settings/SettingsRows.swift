@@ -41,7 +41,7 @@ final class SettingsRowView: SettingsBlockView {
   private let leadingSize: NSSize
   private let label: NSTextField
   /// The whole label; a site's name may show shortened.
-  let labelText: String
+  private(set) var labelText: String
   private let shortensSiteName: Bool
   private var caption: NSTextField?
   /// Inline keycaps after the caption text ("Also with" Shift Command D).
@@ -128,6 +128,14 @@ final class SettingsRowView: SettingsBlockView {
     } else {
       addSubview(button)
     }
+    needsLayout = true
+  }
+
+  /// Replaces the label in place, so the focused control stays (the Updates row, #126).
+  func setLabel(_ text: String) {
+    guard text != labelText else { return }
+    labelText = text
+    label.stringValue = text
     needsLayout = true
   }
 

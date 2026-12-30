@@ -1,0 +1,245 @@
+import AppKit
+
+/// What finds, downloads and installs a new version (#126). The app's is Sparkle, in the Distribution build only; tests
+/// have a fake. It never shows a window.
+@MainActor
+public protocol UpdateDriver: AnyObject {
+  /// Once a day by itself. Off: only `check()`. The driver stores it.
+  var checksAutomatically: Bool { get set }
+  func start(reportingTo delegate: any UpdateDriverDelegate)
+  /// Checks now and downloads what it finds. Does nothing while a check runs; that one reports.
+  func check()
+  /// Tells the installer to go on, and to open Arkt again once it has ended.
+  func installAndReopen()
+}
+
+@MainActor
+public protocol UpdateDriverDelegate: AnyObject {
+  func checkBegan()
+  /// Before anything is downloaded; false: leave it.
+  func shouldDownload(_ offer: UpdateOffer) -> Bool
+  func updateIsReady(_ offer: UpdateOffer)
+  /// The installer will not go on without the user.
+  func updateNeedsUser(_ offer: UpdateOffer)
+  func foundNothingNewer()
+  /// The driver is done, with an update that waited too: that one does not install any more.
+  func checkEnded(_ failure: UpdateFailure?)
+}
+
+/// The rules of the updates: what Settings says, what the banner offers, and the order of a restart. One per app, and
+/// none in a build without an updater.
+@MainActor
+public final class UpdateCenter {
+  /// Where a user without the right to replace Arkt gets it. Built in: an address from the feed is never opened.
+  public static let downloadPage = URL(string: "https://github.com/krystianslowik/arkt/releases")!
+  static let lastCheckedKey = "updatesLastChecked"
+  static let currentVersionKey = "updatesCurrentVersion"
+  /// "Up to date" says so only while the answer is this fresh.
+  static let freshness: TimeInterval = 2 * 24 * 60 * 60
+
+  /// This copy's version.
+  public let version: String
+  public private(set) var status: UpdateStatus = .idle {
+    didSet {
+      guard status != oldValue else { return }
+      onChange?()
+      onRowChange?()
+    }
+  }
+  /// The banner's.
+  public var onChange: (@MainActor () -> Void)?
+  /// Settings shows the row again.
+  var onRowChange: (@MainActor () -> Void)?
+  /// Quits Arkt after everything was asked (`AppComposition.quitToRestart`).
+  public var quit: @MainActor (@escaping @MainActor (QuitRunner.Outcome) -> Void) -> Void = { $0(.dropped) }
+
+  private let driver: any UpdateDriver
+  private let site: UpdateSiteRules
+  private let defaults: UserDefaults
+  private let dates: @MainActor () -> UpdateDates
+  private let announce: AXAnnouncement.Poster
+  private let handover: QuitHandover
+  /// The user asked for the check that runs: they hear how it ends.
+  private var isAwaited = false
+  /// What was true before the check that runs.
+  private var earlier: UpdateStatus = .idle
+
+  private enum Restart { case off, asked, quitting }
+  private var restart: Restart = .off
+
+  public convenience init(driver: any UpdateDriver, site: UpdateSite, version: String, defaults: UserDefaults) {
+    self.init(driver: driver, site: UpdateSiteRules(site), version: version, defaults: defaults,
+              dates: { UpdateDates() }, announce: AXAnnouncement.post, handover: .app)
+  }
+
+  init(driver: any UpdateDriver, site: UpdateSiteRules, version: String, defaults: UserDefaults,
+       dates: @escaping @MainActor () -> UpdateDates, announce: @escaping AXAnnouncement.Poster,
+       handover: QuitHandover) {
+    self.driver = driver
+    self.site = site
+    self.version = version
+    self.defaults = defaults
+    self.dates = dates
+    self.announce = announce
+    self.handover = handover
+  }
+
+  /// From here on the driver checks. A copy that cannot be replaced where it is asks nobody.
+  public func start() {
+    guard !site.isMisplaced else { return status = .misplaced }
+    driver.start(reportingTo: self)
+  }
+
+  // MARK: Settings
+
+  public var checksAutomatically: Bool {
+    get { driver.checksAutomatically }
+    set { driver.checksAutomatically = newValue }
+  }
+
+  var row: UpdateRow {
+    let dates = dates()
+    let last = defaults.object(forKey: Self.lastCheckedKey) as? Date
+    let age = last.map { dates.now.timeIntervalSince($0) } ?? .infinity
+    let isCurrent = defaults.string(forKey: Self.currentVersionKey) == version && (0..<Self.freshness).contains(age)
+    return UpdateRow(status, version: version, lastChecked: last, isCurrent: isCurrent, dates: dates)
+  }
+
+  /// Check for Updates, in the menu and in Settings.
+  public func check() {
+    switch status {
+    case .ready, .misplaced: announce(row.spokenText, .medium)      // nothing to ask: the row has the answer
+    default:
+      isAwaited = true
+      driver.check()
+    }
+  }
+
+  // MARK: Restart
+
+  /// The user confirmed it. Arkt quits first, and only a quit that nothing can stop any more tells the installer: told
+  /// earlier, it would open Arkt again after a later, ordinary quit when a page held this one back.
+  private func beginRestart() {
+    guard case .ready = status, restart == .off else { return }
+    restart = .asked
+    quit { [weak self] outcome in
+      guard let self else { return }
+      // After `.terminated` the quit has begun or will not come.
+      if outcome == .dropped || (outcome == .terminated && restart == .asked) { restart = .off }
+    }
+  }
+
+  /// Arkt began to quit; a page can still stop it.
+  public func quitBegan() {
+    if restart == .asked { restart = .quitting }
+  }
+
+  public func quitCancelled() { restart = .off }
+
+  /// Nothing can stop the quit now. Ends once the installer has the message, or after `QuitHandover.limit`.
+  public func finishQuit() async {
+    guard restart == .quitting, case .ready = status else { return }
+    restart = .off
+    await handover.run { driver.installAndReopen() }
+  }
+}
+
+extension UpdateCenter: SidebarNoticeSource {
+  public var notices: [SidebarNotice] {
+    guard case .ready(let version, let isCritical) = status else { return [] }
+    return [isCritical ? .securityUpdate(version: version) : .update(version: version)]
+  }
+
+  public func perform(_ notice: SidebarNotice) { beginRestart() }
+}
+
+extension UpdateCenter: UpdateDriverDelegate {
+  private var isReady: Bool { if case .ready = status { true } else { false } }
+
+  public func checkBegan() {
+    guard !isReady, !status.isBusy else { return }
+    earlier = status
+    status = .checking
+  }
+
+  public func shouldDownload(_ offer: UpdateOffer) -> Bool {
+    guard offer.isTrusted else {
+      failed(.unverified)
+      return false
+    }
+    remember(current: nil)
+    let isLocked = !site.isReplaceable()
+    guard !offer.needsUser, !isLocked else {
+      status = .byHand(version: offer.version, isLocked: isLocked)
+      return false
+    }
+    let missing = site.missingSpace(offer.archiveBytes)
+    guard missing == 0 else {
+      status = .needsSpace(version: offer.version, missing: missing)
+      return false
+    }
+    status = .downloading(version: offer.version)
+    return true
+  }
+
+  public func updateIsReady(_ offer: UpdateOffer) {
+    status = .ready(version: offer.version, isCritical: offer.isCritical)
+    answer()
+  }
+
+  public func updateNeedsUser(_ offer: UpdateOffer) {
+    guard offer.isTrusted else { return failed(.unverified) }
+    status = .byHand(version: offer.version, isLocked: !offer.needsUser)
+  }
+
+  public func foundNothingNewer() {
+    guard status.isBusy else { return }
+    remember(current: version)
+    status = .idle
+  }
+
+  public func checkEnded(_ failure: UpdateFailure?) {
+    if isReady {
+      restart = .off
+      status = .idle
+    } else if status.isBusy {
+      failed(failure ?? .checkFailed)
+    }
+    // Else refused before the download, handed to the user or up to date: that is the answer, whatever ends the check.
+    answer()
+  }
+
+  /// Only the user's own check says what went wrong. After any other the next one tries again.
+  private func failed(_ failure: UpdateFailure) {
+    if failure == .needsAdministrator, case .downloading(let version) = status {
+      return status = .byHand(version: version, isLocked: true)
+    }
+    status = isAwaited ? .failed(failure) : earlier.outlivesAFailedCheck ? earlier : .idle
+  }
+
+  private func remember(current: String?) {
+    defaults.set(dates().now, forKey: Self.lastCheckedKey)
+    defaults.set(current, forKey: Self.currentVersionKey)
+  }
+
+  private func answer() {
+    guard isAwaited else { return }
+    isAwaited = false
+    announce(row.spokenText, .medium)
+  }
+}
+
+/// `UpdateSite`'s answers, so tests need no disk.
+@MainActor
+struct UpdateSiteRules {
+  var isMisplaced = false
+  var isReplaceable: @MainActor () -> Bool = { true }
+  var missingSpace: @MainActor (Int64) -> Int64 = { _ in 0 }
+}
+
+extension UpdateSiteRules {
+  init(_ site: UpdateSite) {
+    self.init(isMisplaced: site.isMisplaced, isReplaceable: { site.isReplaceable },
+              missingSpace: { site.missingSpace(archiveBytes: $0) })
+  }
+}

@@ -3,7 +3,15 @@ import EngineAPITestSupport
 import XCTest
 @testable import ShellUI
 
-/// Pictures of the updates proposal (#126) from the real components. Skipped unless `ARKT_UPDATES_SHOTS_DIR` is set.
+extension UpdateBench {
+  /// A check the user asked for ends with `failure`.
+  fileprivate func fail(_ failure: UpdateFailure) {
+    center.check()
+    driver.endCheck(failure)
+  }
+}
+
+/// Pictures of every state of the updates (#126), from the real update center. Skipped unless `ARKT_UPDATES_SHOTS_DIR` is set.
 @MainActor
 final class UpdatesPictureTests: XCTestCase {
   private var folder: URL!
@@ -32,102 +40,78 @@ final class UpdatesPictureTests: XCTestCase {
     try XCTUnwrap(rep.representation(using: .png, properties: [:])).write(to: folder.appendingPathComponent(name + ".png"))
   }
 
-  private struct State {
-    var name: String, label: String, caption: String?, button: String?
-    var isEnabled = true, isOn = true
-  }
-
-  private let states = [
-    State(name: "01-current", label: "Arkt is up to date.", caption: "Version 0.2. Last checked today at 09:41.",
-          button: "Check for Updates"),
-    State(name: "02-off", label: "Arkt 0.2", caption: "Last checked on 12 December.", button: "Check for Updates",
-          isOn: false),
-    State(name: "03-checking", label: "Checking for updates...", caption: "Version 0.2", button: "Check for Updates",
-          isEnabled: false),
-    State(name: "04-downloading", label: "Downloading Arkt 0.3...", caption: "You can keep browsing.",
-          button: "Check for Updates", isEnabled: false),
-    State(name: "05-ready", label: "Arkt 0.3 is ready.", caption: "It installs when you restart or quit Arkt.",
-          button: "Restart"),
-    State(name: "06-security", label: "Security update 0.3.1 is ready.",
-          caption: "It fixes a serious security problem. Restart Arkt soon.", button: "Restart"),
-    State(name: "06b-security-later", label: "A security update is available.",
-          caption: "Restart Arkt to get it. Arkt 0.3 installs first.", button: "Restart"),
-    State(name: "07-offline", label: "Can\u{2019}t check for updates.", caption: "Check your internet connection.",
-          button: "Check for Updates"),
-    State(name: "08-disk", label: "Not enough space for Arkt 0.3.", caption: "Free up 1.2 GB on this disk.",
-          button: "Check for Updates"),
-    State(name: "09-unverified", label: "The update wasn\u{2019}t installed.",
-          caption: "Arkt couldn\u{2019}t verify where it came from.", button: "Check for Updates"),
-    State(name: "10-no-admin", label: "Arkt 0.3 is available.",
-          caption: "This account can\u{2019}t replace Arkt. Install it from the download page.",
-          button: "Open Download Page"),
-    State(name: "11-move", label: "Move Arkt to Applications to get updates.",
-          caption: "Arkt can\u{2019}t update itself where it is now.", button: nil),
+  /// Each state, reached the way the updater reaches it.
+  private let states: [(name: String, reach: @MainActor (UpdateBench) -> Void)] = [
+    ("00-never", { _ in }),
+    ("01-current", { $0.driver.endCheck() }),
+    ("02-off", { bench in
+      bench.driver.checksAutomatically = false
+      bench.driver.endCheck()
+      bench.now += 18 * 24 * 60 * 60
+    }),
+    ("03-checking", { $0.driver.delegate?.checkBegan() }),
+    ("04-downloading", { bench in
+      bench.driver.delegate?.checkBegan()
+      _ = bench.driver.delegate?.shouldDownload(UpdateOffer(version: "0.3"))
+    }),
+    ("05-ready", { $0.driver.deliver(UpdateOffer(version: "0.3")) }),
+    ("06-security", { $0.driver.deliver(UpdateOffer(version: "0.3.1", isCritical: true)) }),
+    ("07-offline", { $0.fail(.offline) }),
+    ("07b-server", { $0.fail(.checkFailed) }),
+    ("08-disk", { bench in
+      bench.missingSpace = 1_150_000_000
+      bench.driver.deliver(UpdateOffer(version: "0.3"))
+    }),
+    ("09-unverified", { $0.fail(.unverified) }),
+    ("09b-not-installed", { $0.fail(.installFailed) }),
+    ("10-no-admin", { bench in
+      bench.isReplaceable = false
+      bench.driver.deliver(UpdateOffer(version: "0.3"))
+    }),
+    ("10b-major", { $0.driver.deliver(UpdateOffer(version: "1.0", needsUser: true)) }),
+    ("11-move", { _ in }),
   ]
 
-  private func settingsWindow(dark: Bool) throws -> (SettingsWindowController, SettingsPaneView) {
+  private func settingsWindow(_ updates: UpdateCenter, dark: Bool) throws -> SettingsWindowController {
     let suite = "dev.arkt.tests.updatepictures.\(UUID().uuidString)"
     addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
     var services = SettingsServices()
     services.isDefaultBrowser = { true }
+    services.updates = updates
     let controller = SettingsWindowController(settings: AppSettings(defaults: try XCTUnwrap(UserDefaults(suiteName: suite))),
                                               services: services)
     controller.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     controller.show(pane: .general)
-    func find(_ view: NSView) -> SettingsPaneView? {
-      (view as? SettingsPaneView) ?? view.subviews.lazy.compactMap(find).first
-    }
-    return (controller, try XCTUnwrap(find(try XCTUnwrap(controller.window?.contentView))))
-  }
-
-  private func updates(_ state: State, in controller: SettingsWindowController) -> SettingsSectionView {
-    let toggle = controller.toggle(.general, "updateAutomatically", on: state.isOn)
-    var trailing: [NSView] = []
-    if let title = state.button {
-      let button = controller.pill(.general, "updateAction", title) {}
-      button.isEnabled = state.isEnabled
-      trailing = [button]
-    }
-    return controller.section("Updates", [
-      controller.row("Update Arkt automatically", "Downloads new versions and installs them when you quit.", [toggle]),
-      controller.row(state.label, state.caption, trailing),
-    ])
+    return controller
   }
 
   func testSettings() throws {
     for dark in [false, true] {
       let theme = dark ? "dark" : "light"
-      let (controller, pane) = try settingsWindow(dark: dark)
-      let content = try XCTUnwrap(controller.window?.contentView)
-      let general = pane.blocks
       for state in states {
-        let section = updates(state, in: controller)
-        pane.setBlocks([section])
-        controller.layoutPane()
+        let bench = UpdateBench(isMisplaced: state.name == "11-move")
+        state.reach(bench)
+        let controller = try settingsWindow(bench.center, dark: dark)
+        let content = try XCTUnwrap(controller.window?.contentView)
         settle(0.1)
+        if state.name == "01-current" { try save(content, nil, "settings-window-\(theme)") }
+        let section = try XCTUnwrap(controller.updatesRow?.superview?.superview)
         let area = section.convert(section.bounds, to: content).insetBy(dx: -16, dy: -10).intersection(content.bounds)
         try save(content, area, "settings-\(state.name)-\(theme)")
-        if !state.isEnabled {                        // the dimmed button is a layer opacity, blended in afterwards
-          func pill(_ view: NSView) -> ArchivePillButton? {
-            (view as? ArchivePillButton) ?? view.subviews.lazy.compactMap(pill).first
-          }
-          pill(section)?.isHidden = true
+        if controller.updatesButton?.isEnabled == false {   // its opacity is a layer's, blended in afterwards
+          controller.updatesButton?.isHidden = true
           settle(0.05)
           try save(content, area, "settings-\(state.name)-\(theme)-nobutton")
         }
+        controller.close()
       }
-      pane.setBlocks([general[0], updates(states[0], in: controller)] + general.dropFirst())
-      controller.layoutPane()
-      settle(0.2)
-      try save(content, nil, "settings-window-\(theme)")
-      controller.close()
     }
   }
 
   func testBanner() throws {
     for dark in [false, true] {
-      for (name, title, symbol) in [("update", "Update", SidebarBannerView.updateSymbol),
-                                    ("security", "Security update", "exclamationmark.shield")] {
+      for (name, notice) in [("update", SidebarNotice.update(version: "0.3")),
+                             ("security", .securityUpdate(version: "0.3.1"))] {
         for narrow in [false, true] {
           let stub = StubSidebar()
           let space = stub.addSpace(title: "Work", theme: AlertScreenshotTests.workTheme(dark: dark))
@@ -135,7 +119,7 @@ final class UpdatesPictureTests: XCTestCase {
             _ = stub.addTab(url: URL(string: "https://example.com/\(title.count)")!, title: title, in: .today(space), at: nil)
           }
           let controller = ShellWindowController(engine: InMemoryEngine(), sidebar: stub)
-          let model = SidebarBannerModel(source: ManualSidebarNoticeSource(notices: [.update(version: "0.3")]),
+          let model = SidebarBannerModel(source: ManualSidebarNoticeSource(notices: [notice]),
                                          dismissals: .ephemeral()) { _, _ in }
           model.reduceMotion = { true }
           let center = SidebarBannerCenter(model: model)
@@ -148,26 +132,6 @@ final class UpdatesPictureTests: XCTestCase {
           controller.rootView.layoutSubtreeIfNeeded()
           settle()
           let banner = controller.sidebarController.view.banner
-          if name == "security" {
-            banner.label.stringValue = title
-            banner.darkLabel.stringValue = title
-            let flavor: ThemeFlavor = dark ? .dark : .light
-            banner.glyph.image = SymbolImageCache.shared.symbol(
-              symbol, box: SidebarBannerMetrics.glyphSize, color: ShellTokens.primaryText.resolve(flavor), scale: 2)
-            for label in [banner.label, banner.darkLabel] {
-              label.font = .systemFont(ofSize: SidebarBannerMetrics.wrappedLabelFontSize, weight: .semibold)
-              label.usesSingleLineMode = false
-              label.lineBreakMode = .byWordWrapping
-              label.maximumNumberOfLines = 2
-            }
-            let pillWidth = banner.restartButton.intrinsicContentSize.width
-            let layout = SidebarBannerLayout(rowWidth: banner.row.bounds.width, isUpdate: true, labelWidth: 54, pillWidth: pillWidth)
-            banner.restartButton.frame = layout.pill
-            for label in [banner.label, banner.darkLabel] {
-              label.isHidden = layout.isCompact
-              label.frame = NSRect(x: layout.label.minX, y: 2, width: layout.label.width, height: 30)
-            }
-          }
           settle(0.1)
           let content = try XCTUnwrap(window.contentView)
           let row = banner.convert(banner.bounds, to: content)
@@ -180,24 +144,17 @@ final class UpdatesPictureTests: XCTestCase {
     }
   }
 
-  private func question(_ title: String, _ body: String, items: [String] = []) -> DialogContent {
-    DialogContent(title: title, icon: .symbol(SidebarBannerView.updateSymbol), paragraphs: [.init(body)],
-                  listItems: items, primaryTitle: "Restart", cancelTitle: "Cancel", defaultButton: .cancel,
-                  isDestructive: true)
-  }
-
   func testQuestions() throws {
+    let meet = RestartLoss.Site(host: "meet.example.com", use: [.camera, .microphone])
+    let all = RestartLoss(downloads: 3, incognitoWindows: 2, blankWindows: 1, sites: [meet])
     let contents: [(String, DialogContent)] = [
-      ("restart-1-downloads", .restart(stoppingDownloads: 3)),
-      ("restart-2-private", question("Close 2 Incognito windows and restart?",
-                                     "Arkt restarts to install the update. Their tabs don\u{2019}t come back.")),
-      ("restart-3-camera", question("Stop the camera and restart?",
-                                    "Arkt restarts to install the update. meet.example.com is using your camera and microphone.")),
-      ("restart-4-together", question("Restart Arkt now?", "Arkt restarts to install the update. This will stop:",
-                                      items: ["3 downloads", "2 Incognito windows", "1 Blank Window",
-                                              "Camera and microphone on meet.example.com"])),
-      ("check-dialog", DialogContent(title: "Arkt is up to date.", icon: .appIcon, iconPlacement: .stacked,
-                                     paragraphs: [.init("Version 0.2")], primaryTitle: "OK", width: 280)),
+      ("restart-1-downloads", .restart(losing: RestartLoss(downloads: 3))),
+      ("restart-2-private", .restart(losing: RestartLoss(incognitoWindows: 2))),
+      ("restart-3-camera", .restart(losing: RestartLoss(sites: [meet]))),
+      ("restart-4-together", .restart(losing: all)),
+      ("restart-5-microphone", .restart(losing: RestartLoss(sites: [.init(host: "call.example.com", use: .microphone)]))),
+      ("restart-6-screen", .restart(losing: RestartLoss(sites: [.init(host: "meet.example.com", use: .screen)]))),
+      ("restart-7-unsaved", .restartUnsaved(losing: all)),
     ]
     for dark in [false, true] {
       for (name, content) in contents {

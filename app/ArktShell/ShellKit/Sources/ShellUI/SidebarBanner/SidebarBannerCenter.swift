@@ -6,8 +6,8 @@ import AppKit
 @MainActor
 public final class SidebarBannerCenter {
   public let model: SidebarBannerModel
-  /// The downloads a restart would stop, over all windows (#722). The window set connects it to the app's Downloads.
-  public var runningDownloadCount: @MainActor () -> Int = { 0 }
+  /// What a restart would stop or close for good, over all windows (#722, #126). The window set connects it.
+  public var restartLoss: @MainActor () -> RestartLoss = { RestartLoss() }
   /// Whether a change is not on disk yet; then Restart runs `saveBeforeRestart` first, which hears whether it failed
   /// (#928). The app connects both.
   public var hasUnsavedChanges: @MainActor () -> Bool = { false }
@@ -54,7 +54,7 @@ public final class SidebarBannerCenter {
     let attachment = SidebarBannerAttachment(model: model, controller: controller)
     attachment.onRestart = { [weak self, weak controller] in
       guard let window = controller?.window else { return }
-      self?.restart(from: window)
+      self?.restartFromBanner(of: window)
     }
     attachment.onWindowClose = { [weak self, weak attachment, weak controller] in
       if let window = controller?.window { self?.windowWillClose(window) }
@@ -68,11 +68,22 @@ public final class SidebarBannerCenter {
     if restartSheet?.window?.sheetParent === window || saving?.window == ObjectIdentifier(window) { withdraw() }
   }
 
-  /// Restart in `window`'s banner: at once, or after one question when changes cannot be saved or downloads run.
-  private func restart(from window: NSWindow) {
-    guard !bringForward(forQuit: false), !isQuitAsking(), let notice = model.current else { return }
+  private func restartFromBanner(of window: NSWindow) {
+    guard let notice = model.current else { return }
+    restart(notice, from: window, evenDismissed: false)
+  }
+
+  /// Restart in Settings > General > Updates (#126): the same question, also when the banner's notice was dismissed.
+  public func restartToUpdate(from window: NSWindow) {
+    guard let notice = model.source.notices.first(where: \.isUpdate) else { return }
+    restart(notice, from: window, evenDismissed: true)
+  }
+
+  /// At once, or after one question when changes cannot be saved or something would be lost.
+  private func restart(_ notice: SidebarNotice, from window: NSWindow, evenDismissed: Bool) {
+    guard !bringForward(forQuit: false), !isQuitAsking() else { return }
     withdrawCloseQuestion()
-    guard hasUnsavedChanges() else { return decide(notice, isUnsaved: false, on: window) }
+    guard hasUnsavedChanges() else { return decide(notice, isUnsaved: false, on: window, evenDismissed: evenDismissed) }
     let id = UUID()
     saving = (id, ObjectIdentifier(window), false)
     saveBeforeRestart { [weak self, weak window] isUnsaved in
@@ -83,31 +94,37 @@ public final class SidebarBannerCenter {
         return
       }
       self.saving = nil
-      guard let window, self.model.isOffered(notice) else { return self.onRestartDeclined() }
-      self.decide(notice, isUnsaved: isUnsaved, on: window)
+      guard let window, window.isVisible || window.isMiniaturized, self.isOpen(notice, evenDismissed) else {
+        return self.onRestartDeclined()
+      }
+      self.decide(notice, isUnsaved: isUnsaved, on: window, evenDismissed: evenDismissed)
       if saving.isQuitWaiting { _ = self.bringForward(forQuit: true) }
     }
   }
 
+  private func isOpen(_ notice: SidebarNotice, _ evenDismissed: Bool) -> Bool {
+    evenDismissed ? model.source.notices.contains(notice) : model.isOffered(notice)
+  }
+
   /// The question stays as asked when downloads finish meanwhile, and goes when its notice does.
-  private func decide(_ notice: SidebarNotice, isUnsaved: Bool, on window: NSWindow) {
-    let count = runningDownloadCount()
-    guard isUnsaved || count > 0 else { return model.perform(notice) }
+  private func decide(_ notice: SidebarNotice, isUnsaved: Bool, on window: NSWindow, evenDismissed: Bool) {
+    let loss = restartLoss()
+    guard isUnsaved || !loss.isEmpty else { return model.perform(notice, evenDismissed: evenDismissed) }
     guard window.attachedSheet == nil else { return onRestartDeclined() }
-    let sheet = DialogSheet(content: isUnsaved ? .restartUnsaved(stoppingDownloads: count)
-                              : .restart(stoppingDownloads: count))
+    let sheet = DialogSheet(content: isUnsaved ? .restartUnsaved(losing: loss) : .restart(losing: loss))
     // Else AppKit refuses a quit while the sheet is up, before Arkt hears of it.
     sheet.window?.preventsApplicationTerminationWhenModal = false
     sheet.onAnswer = { [weak self] answer in
       self?.restartSheet = nil
       self?.model.onRefresh = nil
-      if answer == .primary { self?.model.perform(notice) } else { self?.onRestartDeclined() }
+      guard answer == .primary else { self?.onRestartDeclined(); return }
+      self?.model.perform(notice, evenDismissed: evenDismissed)
     }
     restartSheet = sheet
     model.onRefresh = { [weak self] in
       guard let self else { return }
       // The failed save puts its own notice in front; that is what this question is about.
-      if !(isUnsaved ? model.isOffered(notice) : model.current == notice) { withdraw() }
+      if !(isUnsaved || evenDismissed ? isOpen(notice, evenDismissed) : model.current == notice) { withdraw() }
     }
     sheet.begin(on: window)
   }
