@@ -75,5 +75,13 @@ final class UpdateBench {
     center.start()
   }
 
+  struct NotSettled: Error {}
+
+  /// Waits by main-actor turns, not by the clock, and fails when `condition` never holds.
+  func settle(_ condition: () -> Bool) async throws {
+    for _ in 0..<10_000 where !condition() { await Task.yield() }
+    guard condition() else { throw NotSettled() }
+  }
+
   isolated deinit { UserDefaults().removePersistentDomain(forName: suiteName) }
 }

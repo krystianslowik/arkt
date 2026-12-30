@@ -118,18 +118,18 @@ struct UpdateCenterTests {
 
   // MARK: A security update while another one waits
 
-  @Test func aWaitingUpdateLooksForASecurityUpdateOnceADay() async {
+  @Test func aWaitingUpdateLooksForASecurityUpdateOnceADay() async throws {
     let bench = UpdateBench()
     #expect(bench.waits == 0)
     bench.driver.deliver(Self.next)
-    while bench.waits < 1 { await Task.yield() }
+    try await bench.settle { bench.waits == 1 }
     #expect(bench.driver.looks == 0)
     bench.days.continuation.yield()
-    while bench.waits < 2 { await Task.yield() }
+    try await bench.settle { bench.waits == 2 }
     #expect(bench.driver.looks == 1)
     bench.center.checksAutomatically = false
     bench.days.continuation.yield()
-    while bench.waits < 3 { await Task.yield() }
+    try await bench.settle { bench.waits == 3 }
     #expect(bench.driver.looks == 1, "switched off, Arkt asks for nothing by itself")
     #expect(bench.driver.checks == 0)
   }
@@ -291,15 +291,16 @@ struct UpdateCenterTests {
     #expect(quits().count == 2, "Restart works again")
   }
 
-  @Test func withoutAReceiptTheQuitGoesOnAfterTheLimit() async {
+  @Test func withoutAReceiptTheQuitGoesOnAfterTheLimit() async throws {
     let (bench, _) = readyBench()
     bench.center.perform(.update(version: "0.3"))
     bench.center.quitBegan()
-    let end = Task { await bench.center.finishQuit() }
-    while bench.endWait.isEmpty { await Task.yield() }
+    var hasEnded = false
+    Task { await bench.center.finishQuit(); hasEnded = true }
+    try await bench.settle { !bench.endWait.isEmpty }
     #expect(bench.driver.installs == 1)
     bench.endWait.removeFirst().resume()
-    await end.value
+    try await bench.settle { hasEnded }
     bench.quitRequests[0]()                          // too late: harmless
     #expect(QuitHandover.limit == .seconds(1))
   }
