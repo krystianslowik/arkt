@@ -11,14 +11,13 @@ import XCTest
 @MainActor
 final class SiteSettingsWindowTests: XCTestCase {
   private var controllers: [SettingsWindowController] = []
-  private var defaults = UserDefaults.standard
+  private let defaults = MemoryDefaults()
   private static let guide = "https://fieldguide.example"
   private static let meet = "https://meet.example"
 
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    defaults = MemoryDefaults()
   }
 
   override func tearDown() async throws {

@@ -13,12 +13,11 @@ import XCTest
 /// lists, Restore Pages, folder previews, the emoji prompt, permission panels, and dialogs other than a prompt.
 @MainActor
 final class ControlNameTests: XCTestCase {
-  private var defaults = UserDefaults.standard
+  private let defaults = MemoryDefaults()
 
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    defaults = MemoryDefaults()
   }
 
   // MARK: The rules

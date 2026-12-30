@@ -11,7 +11,7 @@ import XCTest
 @MainActor
 final class ExtensionShortcutsSettingsTests: XCTestCase {
   private var controllers: [SettingsWindowController] = []
-  private var defaults = UserDefaults.standard
+  private let defaults = MemoryDefaults()
 
   private let open = ExtensionCommandID(extensionID: "reader", name: "_execute_action")
   private let read = ExtensionCommandID(extensionID: "reader", name: "toggle-reading")
@@ -21,7 +21,6 @@ final class ExtensionShortcutsSettingsTests: XCTestCase {
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    defaults = MemoryDefaults()
   }
 
   override func tearDown() async throws {

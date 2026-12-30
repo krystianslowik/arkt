@@ -15,13 +15,12 @@ final class LittleArktLookupBarTests: XCTestCase {
   private var bars: [LittleArktLookupController] = []
   private var sets: [ShellWindowSet] = []
   private var controllers: [SettingsWindowController] = []
-  private var defaults = UserDefaults.standard
+  private let defaults = MemoryDefaults()
 
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
     NSApp.activate()
-    defaults = MemoryDefaults()
   }
 
   // XCTest keeps each test case object until the run ends: release the windows too, not only hide them (#805).

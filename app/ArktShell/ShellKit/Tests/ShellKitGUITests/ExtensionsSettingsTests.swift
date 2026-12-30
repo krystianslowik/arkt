@@ -13,14 +13,13 @@ import XCTest
 @MainActor
 final class ExtensionsSettingsTests: XCTestCase {
   private var controllers: [SettingsWindowController] = []
-  private var defaults = UserDefaults.standard
+  private let defaults = MemoryDefaults()
   private var webStoreOpens = 0
   private var openedURLs: [URL] = []
 
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    defaults = MemoryDefaults()
     webStoreOpens = 0
     openedURLs = []
   }

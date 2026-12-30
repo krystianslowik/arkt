@@ -10,12 +10,11 @@ import XCTest
 @MainActor
 final class SettingsResetTests: XCTestCase {
   private var controllers: [SettingsWindowController] = []
-  private var defaults = UserDefaults.standard
+  private let defaults = MemoryDefaults()
 
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    defaults = MemoryDefaults()
   }
 
   override func tearDown() async throws {

@@ -11,7 +11,7 @@ import XCTest
 @MainActor
 final class SettingsDataProfileTests: XCTestCase {
   private var controllers: [SettingsWindowController] = []
-  private var defaults = UserDefaults.standard
+  private let defaults = MemoryDefaults()
   private let engine = InMemoryEngine()
   private let work = EngineProfileID("work"), old = EngineProfileID("old")
   private var all: [HistoryProfile] = []
@@ -24,7 +24,6 @@ final class SettingsDataProfileTests: XCTestCase {
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    defaults = MemoryDefaults()
     all = [HistoryProfile(id: .default, name: "Default"), HistoryProfile(id: work, name: "Work"),
            HistoryProfile(id: old, name: "Old")]
     engine.offersProfiles = true

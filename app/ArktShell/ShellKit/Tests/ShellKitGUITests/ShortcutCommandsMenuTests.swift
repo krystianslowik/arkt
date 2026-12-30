@@ -8,13 +8,12 @@ import XCTest
 /// #946: every static command of the real `App/MainMenu.swift` is rebindable; the rest is read-only for a reason.
 @MainActor
 final class ShortcutCommandsMenuTests: XCTestCase {
-  private var defaults = UserDefaults.standard
+  private let defaults = MemoryDefaults()
   private var bound: [NSMenu] = []
 
   override func setUp() async throws {
     _ = NSApplication.shared
     NSMenuItem.usesUserKeyEquivalents = false       // the Mac's own App Shortcuts must not change the defaults
-    defaults = MemoryDefaults()
   }
 
   override func tearDown() async throws {

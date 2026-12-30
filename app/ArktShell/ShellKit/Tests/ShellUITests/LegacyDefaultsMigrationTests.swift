@@ -10,7 +10,7 @@ import Testing
   private let newName = "dev.arkt.test.current"
 
   private func suites() throws -> (old: UserDefaults, new: UserDefaults) {
-    (MemoryDefaults(), MemoryDefaults())
+    (MemoryDefaults(domain: oldName), MemoryDefaults(domain: newName))
   }
 
   private func migration(_ old: UserDefaults, _ new: UserDefaults) -> LegacyDefaultsMigration {
