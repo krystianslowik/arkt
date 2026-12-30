@@ -2,6 +2,7 @@ import AppKit
 import ArcImport
 @testable import CoreBridge
 import EngineAPITestSupport
+import MemoryDefaults
 import SidebarModel
 import XCTest
 @testable import ShellUI
@@ -443,9 +444,7 @@ final class OnboardingTests: XCTestCase {
 
   /// The session is saved on losing focus and before the tabs close, both while the welcome still has the window.
   func testLosingFocusOrClosingInTheMiddleOfTheWelcomeSavesTheUsersFrame() throws {
-    let suite = "OnboardingTests.\(UUID().uuidString)"
-    defer { UserDefaults().removePersistentDomain(forName: suite) }
-    let store = WindowSessionStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+    let store = WindowSessionStore(defaults: MemoryDefaults())
     let set = ShellWindowSet(engine: InMemoryEngine(), sidebar: StubSidebar.sample(), sessionStore: store)
     let window = set.openWindow()
     windows.append(window)
@@ -481,15 +480,13 @@ final class OnboardingTests: XCTestCase {
 
   /// The tip on screen names the keys the commands have when it shows, in its text and for VoiceOver.
   func testTheTourNamesTheCurrentKeys() throws {
-    let suite = "dev.arkt.tests.tourKeys.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let defaults = MemoryDefaults()
     let saved = NSApp.mainMenu
     let menu = MainMenu.make(commands: AppCommands()).menu
     NSApp.mainMenu = menu
     defer {
       ShortcutCatalog.unbind(from: menu)
       NSApp.mainMenu = saved
-      UserDefaults().removePersistentDomain(forName: suite)
     }
     let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
     ShortcutCatalog.bind(model: model, to: menu)
@@ -514,15 +511,13 @@ final class OnboardingTests: XCTestCase {
 
   /// A key changed while its tip is on screen: after a resize or a new appearance, text and drawing name the same one.
   func testATipOnScreenRedrawsItsTextAndKeycapsTogether() throws {
-    let suite = "dev.arkt.tests.tourKeys.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let defaults = MemoryDefaults()
     let saved = NSApp.mainMenu
     let menu = MainMenu.make(commands: AppCommands()).menu
     NSApp.mainMenu = menu
     defer {
       ShortcutCatalog.unbind(from: menu)
       NSApp.mainMenu = saved
-      UserDefaults().removePersistentDomain(forName: suite)
     }
     let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
     ShortcutCatalog.bind(model: model, to: menu)

@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import Foundation
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
@@ -8,12 +9,9 @@ import Testing
 /// (#354, KB-044, KB-045; docs/design/little-arkt.md, "Quick lookup").
 @MainActor
 struct LittleArktLookupTests {
-  /// A fresh suite per test, removed afterwards; never the real defaults.
+  /// Fresh defaults per test, in memory; never the real ones.
   private final class Suite {
-    let name = "dev.arkt.tests.lookup.\(UUID().uuidString)"
-    let defaults: UserDefaults
-    init() throws { defaults = try #require(UserDefaults(suiteName: name)) }
-    deinit { UserDefaults().removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
   }
 
   // MARK: Copy
@@ -51,7 +49,7 @@ struct LittleArktLookupTests {
 
   /// Off by default (decision 2026-10-25), stored under Arc's key, on again for a new store over the same suite.
   @Test func theHotKeySwitchIsOffByDefaultAndPersists() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     #expect(!settings.opensLittleArktWithHotKey)
     settings.opensLittleArktWithHotKey = true
@@ -61,7 +59,7 @@ struct LittleArktLookupTests {
 
   /// The conflict is runtime state: it reaches the Settings window through the observers and is never persisted.
   @Test func theConflictIsRuntimeState() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     let recorder = Recorder()
     settings.addObserver(recorder)
@@ -88,7 +86,7 @@ struct LittleArktLookupTests {
 
   /// A combination macOS refuses for another reason turns the switch off, says so, and can be tried again.
   @Test func aRefusedCombinationTurnsTheSettingOffAndKeepsTheNotice() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     let registrar = FakeRegistrar()
     let wiring = Wiring(LittleArktHotKeyMonitor(registrar: registrar), settings)
@@ -108,7 +106,7 @@ struct LittleArktLookupTests {
 
   /// A combination another app holds leaves the setting on; turning it off takes the notice away.
   @Test func aTakenCombinationLeavesTheSettingOn() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     let registrar = FakeRegistrar()
     let wiring = Wiring(LittleArktHotKeyMonitor(registrar: registrar), settings)

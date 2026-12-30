@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -50,9 +51,7 @@ final class MainMenuKeyEquivalentTests: XCTestCase {
   /// App composition and responder-chain wiring are covered separately by ShortcutWiringTests.
   func testOverridesDriveRealMenuAndCommandAfterReload() throws {
     _ = NSApplication.shared
-    let suite = "dev.arkt.tests.shortcutMenu.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let defaults = MemoryDefaults()
     let commands = AppCommands()
     let menu = MainMenu.make(commands: commands).menu
     let definitions = ShortcutCatalog.definitions(from: menu)
@@ -386,7 +385,7 @@ final class MainMenuKeyEquivalentTests: XCTestCase {
                    "listed once in Settings, by the Pinned extensions row")
     XCTAssertEqual(ShortcutCatalog.keptOwnerIndex(in: menu, editable: [])[cmdE], [item.title])
     let editor = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu),
-                                     defaults: try XCTUnwrap(UserDefaults(suiteName: "dev.arkt.tests.cmdE.\(UUID())")))
+                                     defaults: MemoryDefaults())
     ShortcutCatalog.bind(model: editor, to: menu)
     defer { ShortcutCatalog.unbind(from: menu) }
     XCTAssertEqual(editor.protectedOwners?(cmdE).map(\.title), [item.title], "the app recorder reads it as taken")
@@ -677,15 +676,13 @@ final class MainMenuInventoryTests: XCTestCase {
 
   func testReinstallBindsSharedEditorAndDisconnectsReplacedMenu() throws {
     let saved = (NSApp.mainMenu, NSApp.servicesMenu, NSApp.windowsMenu, NSApp.helpMenu)
-    let suite = "dev.arkt.tests.menuInstall.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let defaults = MemoryDefaults()
     defer {
       if let menu = NSApp.mainMenu { ShortcutCatalog.unbind(from: menu) }
       NSApp.mainMenu = saved.0
       NSApp.servicesMenu = saved.1
       NSApp.windowsMenu = saved.2
       NSApp.helpMenu = saved.3
-      defaults.removePersistentDomain(forName: suite)
     }
     let definitions = ShortcutCatalog.definitions(from: MainMenu.make(commands: commands).menu)
     let id = ShortcutActionID("newTab")

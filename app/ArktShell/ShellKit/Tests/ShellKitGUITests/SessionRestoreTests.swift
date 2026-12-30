@@ -1,6 +1,7 @@
 import AppKit
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -9,16 +10,12 @@ import XCTest
 /// is moved onto one. Only the session's first window restores and saves.
 @MainActor
 final class SessionRestoreTests: XCTestCase {
-  private var suiteName = ""
+  /// One per test: a second store over it is a relaunch.
+  private let defaults = MemoryDefaults()
 
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    suiteName = "SessionRestoreTests.\(UUID().uuidString)"
-  }
-
-  override func tearDown() async throws {
-    UserDefaults().removePersistentDomain(forName: suiteName)
   }
 
   /// The machine's own main screen, so AppKit never constrains a frame that sits inside it: a screen of fixed size can
@@ -54,7 +51,7 @@ final class SessionRestoreTests: XCTestCase {
   }
 
   private func store() throws -> WindowSessionStore {
-    WindowSessionStore(defaults: try XCTUnwrap(UserDefaults(suiteName: suiteName)))
+    WindowSessionStore(defaults: defaults)
   }
 
   private func makeSet(_ world: World, store: WindowSessionStore) -> ShellWindowSet {

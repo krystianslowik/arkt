@@ -1,4 +1,5 @@
 import AppKit
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
@@ -31,9 +32,7 @@ struct ReorderHapticTests {
   }
 
   @Test func theGateFollowsTheSetting() throws {
-    let name = "dev.arkt.tests.reorder-haptics.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: name))
-    defer { UserDefaults().removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
     let settings = AppSettings(defaults: defaults)
     ReorderHapticGate.bind(settings)
     defer { ReorderHapticGate.enabled = { true } }

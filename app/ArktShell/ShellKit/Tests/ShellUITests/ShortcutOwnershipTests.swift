@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import EngineAPI
 import EngineAPITestSupport
 import Foundation
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
@@ -13,7 +14,6 @@ struct ShortcutOwnershipTests {
   /// The menu, the editor bound to it and the extension commands, as the app connects them.
   @MainActor
   private final class Rig {
-    let suite = "dev.arkt.tests.shortcutOwnership.\(UUID().uuidString)"
     let defaults: UserDefaults
     let engine = InMemoryEngine()
     let menu: NSMenu
@@ -24,14 +24,12 @@ struct ShortcutOwnershipTests {
 
     init(saved: String? = nil) throws {
       _ = NSApplication.shared
-      defaults = try #require(UserDefaults(suiteName: suite))
+      defaults = MemoryDefaults()
       if let saved { defaults.set(Data(saved.utf8), forKey: "shortcutOverrides") }
       menu = MainMenu.make(commands: AppCommands()).menu
       (editor, extensions) = Self.connected(menu, defaults, engine)
       startCheck()
     }
-
-    deinit { UserDefaults().removePersistentDomain(forName: suite) }
 
     /// A relaunch: the saved shortcuts are read again.
     func reload() {

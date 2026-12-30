@@ -1,4 +1,5 @@
 import AppKit
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -9,14 +10,12 @@ import XCTest
 @MainActor
 final class SettingsResetTests: XCTestCase {
   private var controllers: [SettingsWindowController] = []
-  private var suiteName = ""
   private var defaults = UserDefaults.standard
 
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    suiteName = "dev.arkt.tests.settingsReset.\(UUID().uuidString)"
-    defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    defaults = MemoryDefaults()
   }
 
   override func tearDown() async throws {
@@ -25,7 +24,6 @@ final class SettingsResetTests: XCTestCase {
       controller.window?.close()
     }
     controllers = []
-    UserDefaults().removePersistentDomain(forName: suiteName)
   }
 
   /// The archive rows' values and every reset the window asks for.

@@ -2,6 +2,7 @@ import AppKit
 @testable import CoreBridge
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import SidebarModel
 import XCTest
 @_spi(Smoke) @testable import ShellUI
@@ -61,9 +62,7 @@ final class SitePreviewScreenshotTests: XCTestCase {
 
   func testSettingsShots() throws {
     for dark in [false, true] {
-      let suite = "dev.arkt.tests.sitePreviewShots.\(UUID().uuidString)"
-      let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-      defer { UserDefaults().removePersistentDomain(forName: suite) }
+      let defaults = MemoryDefaults()
       let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: SettingsServices())
       defer { controller.close() }
       controller.window?.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)

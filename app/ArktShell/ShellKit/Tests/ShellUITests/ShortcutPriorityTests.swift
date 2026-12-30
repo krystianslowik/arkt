@@ -1,5 +1,6 @@
 import AppKit
 import EngineAPI
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
@@ -14,11 +15,7 @@ struct ShortcutPriorityTests {
     let menu: NSMenu
     let model: ShortcutEditorModel
     let defaults: UserDefaults
-    let suite: String
-    func close() {
-      ShortcutCatalog.unbind(from: menu)
-      defaults.removePersistentDomain(forName: suite)
-    }
+    func close() { ShortcutCatalog.unbind(from: menu) }
   }
 
   private func makeRig(saved: [String: String]? = nil) throws -> Rig {
@@ -35,12 +32,11 @@ struct ShortcutPriorityTests {
     _ = item("Add Split View", "addSplitPane:", "=", [.control, .shift])
     item("Save Page As", "commandDispatch:", "s", .command).tag = EngineCommand.savePage.rawValue
     item("Find", "commandDispatch:", "f", .command).tag = EngineCommand.find.rawValue
-    let suite = "dev.arkt.tests.priority.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
+    let defaults = MemoryDefaults()
     if let saved { defaults.set(saved, forKey: "shortcutPriorities") }
     let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
     ShortcutCatalog.bind(model: model, to: menu)
-    return Rig(menu: menu, model: model, defaults: defaults, suite: suite)
+    return Rig(menu: menu, model: model, defaults: defaults)
   }
 
   private func reload(_ rig: Rig) -> ShortcutEditorModel {
@@ -340,9 +336,8 @@ struct ShortcutPriorityTests {
 
   /// With the system-wide shortcut on, macOS takes Option-Command-N before any window (#354).
   @Test func theSystemWideShortcutHasNoChoice() throws {
-    let little = ShortcutCommands.newLittleArktWindow, suite = "dev.arkt.tests.priority.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let little = ShortcutCommands.newLittleArktWindow
+    let defaults = MemoryDefaults()
     let key = ShortcutBinding(key: "n", modifiers: [.command, .option])
     let model = ShortcutEditorModel(
       catalog: [ShortcutDefinition(id: little, title: "New Little Arkt Window", defaultBinding: key)],

@@ -2,6 +2,7 @@ import AppKit
 import EngineAPI
 import EngineAPITestSupport
 @testable import CoreBridge
+import MemoryDefaults
 import SidebarModel
 import XCTest
 @testable import ShellUI
@@ -14,15 +15,13 @@ final class LittleArktLookupBarTests: XCTestCase {
   private var bars: [LittleArktLookupController] = []
   private var sets: [ShellWindowSet] = []
   private var controllers: [SettingsWindowController] = []
-  private var suiteName = ""
   private var defaults = UserDefaults.standard
 
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
     NSApp.activate()
-    suiteName = "dev.arkt.tests.lookupBar.\(UUID().uuidString)"
-    defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    defaults = MemoryDefaults()
   }
 
   // XCTest keeps each test case object until the run ends: release the windows too, not only hide them (#805).
@@ -37,7 +36,6 @@ final class LittleArktLookupBarTests: XCTestCase {
     sets = []
     controllers.forEach { $0.window?.close() }
     controllers = []
-    UserDefaults().removePersistentDomain(forName: suiteName)
   }
 
   private func makeBar() -> LittleArktLookupController {

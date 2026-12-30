@@ -1,4 +1,5 @@
 import AppKit
+import MemoryDefaults
 import XCTest
 import EngineAPI
 import EngineAPITestSupport
@@ -8,19 +9,7 @@ import EngineAPITestSupport
 /// No synthetic input: presses go through accessibility actions and menu items, hits through `hitTest`.
 @MainActor
 final class URLBarTests: XCTestCase {
-  private var suiteName: String?
-
   override func setUp() async throws { _ = NSApplication.shared }
-
-  override func tearDown() async throws {
-    if let suiteName { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
-  }
-
-  private func makeDefaults() throws -> UserDefaults {
-    let name = "dev.arkt.tests.urlbar.\(UUID().uuidString)"
-    suiteName = name
-    return try XCTUnwrap(UserDefaults(suiteName: name))
-  }
 
   private func makeController(engine: InMemoryEngine = InMemoryEngine(),
                               setting: ToolbarSetting = .ephemeral()) -> ShellWindowController {
@@ -291,7 +280,7 @@ final class URLBarTests: XCTestCase {
   }
 
   func testToolbarSettingPersistsAcrossWindows() throws {
-    let defaults = try makeDefaults()
+    let defaults = MemoryDefaults()
     let first = makeController(setting: ToolbarSetting(defaults: defaults))
     XCTAssertFalse(first.isToolbarVisible)
     first.toggleToolbar(nil)

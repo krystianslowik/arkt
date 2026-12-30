@@ -1,4 +1,5 @@
 import Foundation
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
@@ -6,13 +7,6 @@ import Testing
 /// already uses it.
 @MainActor
 struct CopyLinkEducationTests {
-  private func suite() -> UserDefaults {
-    let name = "CopyLinkEducationTests.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: name)!
-    defaults.removePersistentDomain(forName: name)
-    return defaults
-  }
-
   @Test func theTipComesOnTheThirdManualCopyOnly() {
     let education = CopyLinkEducation.ephemeral()
     #expect(!education.recordManualCopy(hasKey: true))
@@ -29,7 +23,7 @@ struct CopyLinkEducationTests {
   }
 
   @Test func theTipIsRememberedAcrossLaunches() {
-    let defaults = suite()
+    let defaults = MemoryDefaults()
     let first = CopyLinkEducation(defaults: defaults, now: { Date(timeIntervalSince1970: 100) })
     _ = first.recordManualCopy(hasKey: true)
     _ = first.recordManualCopy(hasKey: true)
@@ -41,7 +35,7 @@ struct CopyLinkEducationTests {
   }
 
   @Test func theCountSurvivesARelaunch() {
-    let defaults = suite()
+    let defaults = MemoryDefaults()
     let first = CopyLinkEducation(defaults: defaults)
     _ = first.recordManualCopy(hasKey: true)
     _ = first.recordManualCopy(hasKey: true)
@@ -50,7 +44,7 @@ struct CopyLinkEducationTests {
 
   /// #1021: without a key there is nothing to suggest. The tip is not used up, so it can still come once there is one.
   @Test func withoutAKeyTheTipWaits() {
-    let defaults = suite()
+    let defaults = MemoryDefaults()
     let education = CopyLinkEducation(defaults: defaults)
     for _ in 0..<5 { #expect(!education.recordManualCopy(hasKey: false)) }
     #expect(defaults.object(forKey: CopyLinkEducation.lastSeenDefaultsKey) == nil)

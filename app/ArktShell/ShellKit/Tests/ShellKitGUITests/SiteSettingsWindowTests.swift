@@ -1,5 +1,6 @@
 import AppKit
 import EngineAPI
+import MemoryDefaults
 import XCTest
 @testable import EngineAPITestSupport
 @testable import ShellUI
@@ -10,7 +11,6 @@ import XCTest
 @MainActor
 final class SiteSettingsWindowTests: XCTestCase {
   private var controllers: [SettingsWindowController] = []
-  private var suiteName = ""
   private var defaults = UserDefaults.standard
   private static let guide = "https://fieldguide.example"
   private static let meet = "https://meet.example"
@@ -18,8 +18,7 @@ final class SiteSettingsWindowTests: XCTestCase {
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    suiteName = "dev.arkt.tests.siteSettings.\(UUID().uuidString)"
-    defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    defaults = MemoryDefaults()
   }
 
   override func tearDown() async throws {
@@ -28,7 +27,6 @@ final class SiteSettingsWindowTests: XCTestCase {
       controller.window?.close()
     }
     controllers = []
-    UserDefaults().removePersistentDomain(forName: suiteName)
   }
 
   // MARK: Fixtures

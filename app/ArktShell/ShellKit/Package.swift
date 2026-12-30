@@ -56,7 +56,9 @@ let package = Package(
     .testTarget(name: "EngineAPITests", dependencies: ["EngineAPI", "EngineAPITestSupport", .product(name: "ArcImport", package: "ArktCore")]),
     .testTarget(name: "MotionTests", dependencies: ["Motion"]),
     .testTarget(name: "CrashReportingTests", dependencies: ["CrashReporting"]),
-    .testTarget(name: "ShellUITests", dependencies: ["ShellUI", "EngineAPITestSupport"]),
+    // Test-only: user defaults in memory, so no test leaves a file in ~/Library/Preferences (TestDefaultsLintTests).
+    .target(name: "MemoryDefaults", path: "Tests/MemoryDefaults"),
+    .testTarget(name: "ShellUITests", dependencies: ["ShellUI", "EngineAPITestSupport", "MemoryDefaults"]),
     .testTarget(name: "IsolationTests"),
     .testTarget(name: "ArktEngineABITests", dependencies: ["ArktEngineABI"]),
     // The shared contract against a scripted facade, no Chromium.
@@ -83,7 +85,7 @@ let package = Package(
     .testTarget(
       name: "ShellKitGUITests",
       dependencies: [
-        "ShellUI", "FakeEngineKit", "EngineAPITestSupport", "Motion", "CoreBridge", "PrivatePasteboard",
+        "ShellUI", "FakeEngineKit", "EngineAPITestSupport", "Motion", "CoreBridge", "PrivatePasteboard", "MemoryDefaults",
         .product(name: "CoreTestSupport", package: "ArktCore"),
         .product(name: "SidebarModel", package: "ArktCore"),
         .product(name: "Archive", package: "ArktCore"),

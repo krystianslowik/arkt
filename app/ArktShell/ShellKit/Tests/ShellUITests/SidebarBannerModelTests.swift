@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
@@ -12,9 +13,7 @@ struct SidebarBannerModelTests {
     id: "archive-search", title: "Archived tabs can now be searched by what was on the page",
     body: "Open the Archive and type a few words you remember.", actionTitle: "Open Archive")
 
-  private func defaults() throws -> UserDefaults {
-    try #require(UserDefaults(suiteName: "SidebarBannerModelTests.\(UUID().uuidString)"))
-  }
+  private func defaults() throws -> UserDefaults { MemoryDefaults() }
 
   private final class Spoken {
     var words: [String] = []

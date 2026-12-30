@@ -4,6 +4,7 @@ import CoreBridge
 import CoreTestSupport
 import EngineAPI
 @testable import EngineAPITestSupport
+import MemoryDefaults
 import SidebarModel
 import XCTest
 @testable import ShellUI
@@ -43,7 +44,6 @@ final class ProfilesSettingsTests: XCTestCase {
     var openQuestion: (@MainActor (Bool) -> Void)?
     /// Puts the sheets back in place of the answers above.
     private(set) var showsSheets: @MainActor () -> Void = {}
-    private let suite = "dev.arkt.tests.profiles.\(UUID().uuidString)"
 
     init(offers: Bool = true, onlyDefault: Bool = false, oneSpace: Bool = false) throws {
       var sidebar = SidebarModel.Sidebar()
@@ -71,7 +71,7 @@ final class ProfilesSettingsTests: XCTestCase {
       services.passwordPage = { EngineWorld.url("passwords") }
       services.openInBrowser = { _ in }
       services.dataProfiles = model.forSettings()
-      let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+      let defaults = MemoryDefaults()
       settings = SettingsWindowController(settings: AppSettings(defaults: defaults), services: services)
       let mover = set.profileMover, sheets = mover.askForSpace
       showsSheets = { mover.askForSpace = sheets }
@@ -87,7 +87,6 @@ final class ProfilesSettingsTests: XCTestCase {
       settings.window?.close()
       for controller in set.controllers { controller.close() }
       set.closeAllForTesting()
-      UserDefaults().removePersistentDomain(forName: suite)
     }
 
     // MARK: Reading and pressing
@@ -763,9 +762,7 @@ final class ProfilesSettingsTests: XCTestCase {
   /// A page kept for Reopen Closed Tab holds a window of its profile open, which the engine would not delete.
   func testADeletedProfileLeavesNoKeptPageAndNoKeysBehind() async throws {
     let f = try make(), work = EngineProfileID(f.work)
-    let suite = "dev.arkt.tests.deleted.\(UUID().uuidString)"
-    defer { UserDefaults().removePersistentDomain(forName: suite) }
-    let editor = ShortcutEditorModel(catalog: [], defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+    let editor = ShortcutEditorModel(catalog: [], defaults: MemoryDefaults())
     let checks = ExtensionShortcutChecks(windows: f.set, engine: f.engine, editor: editor)
     let window = f.set.openWindow(opensFirstTab: false)
     let tab = try XCTUnwrap(f.source.children(of: .today(f.office)).first)
@@ -793,10 +790,8 @@ final class ProfilesSettingsTests: XCTestCase {
     let f = try make(), work = EngineProfileID(f.work)
     f.engine.openProfiles.remove(work)
     let menu = MainMenu.make(commands: AppCommands()).menu
-    let suite = "dev.arkt.tests.keys.\(UUID().uuidString)"
-    defer { UserDefaults().removePersistentDomain(forName: suite) }
     let editor = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu),
-                                     defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+                                     defaults: MemoryDefaults())
     func take(_ profile: EngineProfileID) {
       f.engine.inProfile(profile) {
         f.engine.setExtensionCommands([ExtensionCommand(

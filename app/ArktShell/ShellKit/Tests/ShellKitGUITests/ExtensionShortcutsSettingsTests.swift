@@ -1,6 +1,7 @@
 import AppKit
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -10,7 +11,6 @@ import XCTest
 @MainActor
 final class ExtensionShortcutsSettingsTests: XCTestCase {
   private var controllers: [SettingsWindowController] = []
-  private var suiteName = ""
   private var defaults = UserDefaults.standard
 
   private let open = ExtensionCommandID(extensionID: "reader", name: "_execute_action")
@@ -21,14 +21,12 @@ final class ExtensionShortcutsSettingsTests: XCTestCase {
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    suiteName = "dev.arkt.tests.extensionShortcuts.\(UUID().uuidString)"
-    defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    defaults = MemoryDefaults()
   }
 
   override func tearDown() async throws {
     controllers.forEach { $0.window?.close() }
     controllers = []
-    UserDefaults().removePersistentDomain(forName: suiteName)
   }
 
   private func shortcut(_ key: ExtensionShortcut.Key, _ modifiers: ExtensionShortcut.Modifiers) -> ExtensionShortcut {

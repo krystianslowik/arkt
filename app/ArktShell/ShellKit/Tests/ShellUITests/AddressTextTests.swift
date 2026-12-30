@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
@@ -71,9 +72,7 @@ struct CardToolbarLayoutTests {
 @MainActor
 struct ToolbarSettingTests {
   private func withSuite(_ body: (UserDefaults) throws -> Void) rethrows {
-    let name = "dev.arkt.tests.toolbar.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
     try body(defaults)
   }
 

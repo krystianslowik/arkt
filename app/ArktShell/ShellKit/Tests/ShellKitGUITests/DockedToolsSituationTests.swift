@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 @testable import CoreBridge
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import SidebarModel
 import XCTest
 @testable import ShellUI
@@ -288,14 +289,13 @@ final class DockedToolsSituationTests: DockedToolsTestCase {
     engine.dockTools(of: tab, .right)
     let tools = try XCTUnwrap(engine.inMemoryTools(of: tab))
     XCTAssertTrue(window.firstResponder === tools.view)
-    let commands = Commands(), suite = "dev.arkt.tests.toolsPriority.\(UUID().uuidString)"
-    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let commands = Commands()
     let items = [item(#selector(Commands.showSettings(_:)), "j", .command, target: commands),
                  item(#selector(Commands.closeTab(_:)), "w", .command, target: commands)]
     try withMainMenu(items) {
       let menu = try XCTUnwrap(NSApp.mainMenu)
       let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu),
-                                      defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+                                      defaults: MemoryDefaults())
       ShortcutCatalog.bind(model: model, to: menu)
       defer { ShortcutCatalog.unbind(from: menu) }
       model.setPriority(.website, for: ShortcutActionID("showSettings"))

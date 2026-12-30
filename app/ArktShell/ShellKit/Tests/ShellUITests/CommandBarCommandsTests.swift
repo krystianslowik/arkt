@@ -1,4 +1,5 @@
 import AppKit
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
@@ -148,16 +149,14 @@ struct CommandBarCommandsTests {
   // MARK: Last used
 
   @Test func lastUsedKeepsTenIdentifiersTheNewestFirst() throws {
-    let name = "arkt.tests.recent-commands.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: name))
-    defer { defaults.removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
     let settings = CommandBarSettings(defaults: defaults)
     for index in 0..<12 { settings.noteCommandUsed(Self.id("\(index)")) }
     settings.noteCommandUsed(Self.id("5"))
     let expected = ["5", "11", "10", "9", "8", "7", "6", "4", "3", "2"]
     #expect(settings.recentCommands.map(\.rawValue) == expected)
     #expect(CommandBarSettings(defaults: defaults).recentCommands.map(\.rawValue) == expected)
-    #expect(defaults.persistentDomain(forName: name)?.keys.sorted() == [CommandBarSettings.recentCommandsDefaultsKey])
+    #expect(defaults.stored.keys.sorted() == [CommandBarSettings.recentCommandsDefaultsKey])
   }
 
   // MARK: Size
