@@ -204,11 +204,12 @@ enum Backups {
     }
   }
 
-  /// Keeps the newest `DatabaseLocation.preUpdateBackupsKept` pre-update copies that are not expired. Best effort.
-  static func prunePreUpdate(in directory: URL, now: Date) {
+  /// Keeps the newest `DatabaseLocation.preUpdateBackupsKept` pre-update copies that are not expired, or with
+  /// `keepsExpired` also those that are. Best effort.
+  static func prunePreUpdate(in directory: URL, now: Date, keepsExpired: Bool = false) {
     lock.withLock { _ in
       for (index, copy) in ((try? list(in: directory)) ?? []).enumerated()
-      where index >= DatabaseLocation.preUpdateBackupsKept || isExpired(copy, now: now) {
+      where index >= DatabaseLocation.preUpdateBackupsKept || (!keepsExpired && isExpired(copy, now: now)) {
         try? FileManager.default.removeItem(at: copy)
       }
     }
@@ -422,8 +423,10 @@ extension ArktDatabase {
       sidebarNeedsRewrite.set(true)
       throw SidebarStoreError.checksumMismatch
     }
-    // Not when the backup failed, and not when the copy from before an update did.
-    if olderBackups == nil { Backups.removeExpired(in: location.preUpdateBackupsDirectory, now: now) }
+    // Not when the backup failed, when the copy from before an update did, or while that copy may still be needed.
+    if olderBackups == nil, !keepsExpiredCopies {
+      Backups.removeExpired(in: location.preUpdateBackupsDirectory, now: now)
+    }
     return made
   }
 }

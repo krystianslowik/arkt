@@ -17,10 +17,12 @@ public struct ArktDatabase: Sendable {
   let sidebarNeedsRewrite = Flag()
   /// Set when `finishUpdate` could not remove the marker; the next save does it. Shared by all copies of this value.
   let updateNeedsFinish = Flag()
-  /// Set by a launch that converted the data without a copy from before (#126), or that found a note about an update it
-  /// does not understand (`UpdateMarker.unknown`): the backups that were there. No backup made through this value
-  /// removes one of them, or an expired pre-update copy.
+  /// Set by a launch that converted the data without a copy from before (#126): the backups that were there. No
+  /// backup made through this value removes one of them, or an expired pre-update copy.
   var olderBackups: Backups.Older?
+  /// Set by a launch that finished the update of an earlier one: no backup made through this value removes an expired
+  /// pre-update copy.
+  var keepsExpiredCopies = false
 
   final class Flag: Sendable {
     private let value = Atomic(false)

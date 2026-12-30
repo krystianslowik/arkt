@@ -28,9 +28,6 @@ public struct LaunchState: Sendable {
   /// The data was converted to a newer format without a copy of it from before (#126), in this start or in one that
   /// stopped before it was through. The user must be told once: call `ArktDatabase.finishUpdate` when they will be.
   public fileprivate(set) var copyBeforeUpdateFailed = false
-  /// The file had a note about an update that this version does not understand. There is nothing to tell, but nothing
-  /// is deleted.
-  fileprivate var isUnsure = false
 }
 
 /// What one try of a launch found out about an update of the file it opened.
@@ -38,8 +35,6 @@ private struct UpdateNote {
   /// The file waits for a newer format and is the old version, so it needs a copy.
   var pending: ArktDatabase.PendingUpdate?
   var copyFailed = false
-  /// See `UpdateMarker.isUnsure`.
-  var isUnsure = false
 }
 
 public enum ArktLaunch {
@@ -68,7 +63,7 @@ public enum ArktLaunch {
   ) async throws -> LaunchState {
     dispatchPrecondition(condition: .notOnQueue(.main))
     var state = try await load(location, now: now, migrator: migrator)
-    if state.copyBeforeUpdateFailed || state.isUnsure {
+    if state.copyBeforeUpdateFailed {
       // Without the copy, the backups that are there now are the only older state.
       let older = Backups.Older()
       if let backups = try? Backups.list(in: location.backupsDirectory) { older.note(backups) }
@@ -94,15 +89,13 @@ public enum ArktLaunch {
     var quarantined: String?
     var journalAside: String?
     var liveCopyFailed = false
-    var isLiveUnsure = false
     if fileManager.fileExists(atPath: live.path) {
       var note = UpdateNote()
       if let opened = try await attempt(live, migrator, copyBeforeUpdate: (directory: preUpdate, now: now), &note) {
         return LaunchState(
           database: opened.database, sidebar: opened.sidebar, outcome: .opened,
-          copyBeforeUpdateFailed: note.copyFailed, isUnsure: note.isUnsure)
+          copyBeforeUpdateFailed: note.copyFailed)
       }
-      isLiveUnsure = note.isUnsure
       // With only the sidebar format pending nothing was converted: the file set aside is still the old version.
       liveCopyFailed = note.copyFailed && note.pending != .sidebarFormat
       quarantined = try quarantine(live, journal: journal, in: location.directory, now: now)
@@ -112,13 +105,10 @@ public enum ArktLaunch {
     }
 
     do {
-      var state = try await restore(
-        location, now: now, migrator: migrator, quarantined: quarantined,
-        keepsCopies: liveCopyFailed || isLiveUnsure)
+      var state = try await restore(location, now: now, migrator: migrator, quarantined: quarantined)
       if liveCopyFailed { state.copyBeforeUpdateFailed = true }
-      if isLiveUnsure { state.isUnsure = true }
       // In the new file, as the one that knew is set aside: the user may have to try again, or quit.
-      writeMarker(for: state, migrator)
+      writeMarker(copyFailed: state.copyBeforeUpdateFailed, in: state.database, migrator)
       return state
     } catch {
       if let name = quarantined ?? journalAside { putBack(name, live, journal: journal, in: location.directory) }
@@ -126,11 +116,9 @@ public enum ArktLaunch {
     }
   }
 
-  /// Opens the newest usable backup under the live name, or a new empty database when there is none. `keepsCopies`: no
-  /// copy from before an update is pruned.
+  /// Opens the newest usable backup under the live name, or a new empty database when there is none.
   private static func restore(
-    _ location: DatabaseLocation, now: Date, migrator: DatabaseMigrator, quarantined: String?,
-    keepsCopies: Bool
+    _ location: DatabaseLocation, now: Date, migrator: DatabaseMigrator, quarantined: String?
   ) async throws -> LaunchState {
     let fileManager = FileManager.default
     let live = location.databaseURL
@@ -166,12 +154,13 @@ public enum ArktLaunch {
         if let opened = try await attempt(live, migrator, copyBeforeUpdate: nil, &note) {
           if let update = note.pending {
             note.copyFailed = !copyBeforeUpdate(ofRestored: backup, update, to: preUpdate, now: now)
-            if !note.copyFailed, !note.isUnsure, !keepsCopies { Backups.prunePreUpdate(in: preUpdate, now: now) }
+            // The file set aside may have had no copy, also when its marker could not be read.
+            if !note.copyFailed, quarantined == nil { Backups.prunePreUpdate(in: preUpdate, now: now) }
           }
           return LaunchState(
             database: opened.database, sidebar: opened.sidebar,
             outcome: .restoredFromBackup(fileName: backup.lastPathComponent, quarantinedAs: quarantined),
-            copyBeforeUpdateFailed: note.copyFailed, isUnsure: note.isUnsure)
+            copyBeforeUpdateFailed: note.copyFailed)
         }
       } catch ArktDatabaseError.newerSchema {
         isNewer = true
@@ -264,9 +253,9 @@ public enum ArktLaunch {
     var found = note
     defer { note = found }
     var isProtected = false
-    let database = try ArktDatabase.open(at: url, migrator: migrator) { queue, update in
+    var isNewUpdate = false
+    var database = try ArktDatabase.open(at: url, migrator: migrator) { queue, update in
       let (old, applied) = try queue.read { (try UpdateMarker.read($0), try migrator.appliedIdentifiers($0).count) }
-      if old?.isUnsure == true { found.isUnsure = true }
       let isConverted = old?.isConverted(applied) == true
       if isConverted, update == .sidebarFormat { return }  // the old version is gone, or has its copy
       let isHalfConverted = old?.isHalfConverted(applied) == true
@@ -282,29 +271,33 @@ public enum ArktLaunch {
         }
       }
       isProtected = isCopied
+      isNewUpdate = !isConverted
       // The first copy, or that there is none, stays the truth until the data has loaded.
       let hasCopy = isHalfConverted ? old?.hasCopy == true : isCopied && (!isConverted || old?.hasCopy == true)
       found.copyFailed = !hasCopy
       guard update == .schema else { return }
       let marker = UpdateMarker(
-        from: isHalfConverted ? old?.from ?? applied : applied, to: migrator.migrations.count, hasCopy: hasCopy,
-        isUnsure: found.isUnsure)
+        from: isHalfConverted ? old?.from ?? applied : applied, to: migrator.migrations.count, hasCopy: hasCopy)
       try queue.write { try marker.begin($0, migrator, applied: applied) }
     }
     do {
-      let (note, applied) = try await database.writer.read {
-        (try UpdateMarker.read($0), try migrator.appliedIdentifiers($0).count)
-      }
-      if note?.isUnsure == true { found.isUnsure = true }
       // Not one of an update that never got to convert anything.
-      let marker = note.flatMap { $0.isConverted(applied) ? $0 : nil }
-      if let marker { found.copyFailed = !marker.hasCopy }
-      let sidebar = try await SidebarStore(database: database).load()
-      if let destination, !found.isUnsure {
-        if marker != nil { Backups.removeHalfConverted(in: destination.directory, migrator) }
-        if isProtected, !found.copyFailed { Backups.prunePreUpdate(in: destination.directory, now: destination.now) }
+      let marker = try await database.writer.read { db in
+        let applied = try migrator.appliedIdentifiers(db).count
+        return try UpdateMarker.read(db).flatMap { $0.isConverted(applied) ? $0 : nil }
       }
-      if marker?.hasCopy == true, !found.isUnsure { await database.finishUpdate() }  // nothing to report
+      if let marker { found.copyFailed = !marker.hasCopy }
+      // Begun by an earlier start, maybe long ago: the copy of the old version must outlast this one.
+      database.keepsExpiredCopies = marker != nil && !isNewUpdate
+      let sidebar = try await SidebarStore(database: database).load()
+      if let destination {
+        if marker != nil { Backups.removeHalfConverted(in: destination.directory, migrator) }
+        if isProtected, !found.copyFailed {
+          Backups.prunePreUpdate(
+            in: destination.directory, now: destination.now, keepsExpired: database.keepsExpiredCopies)
+        }
+      }
+      if marker?.hasCopy == true { await database.finishUpdate() }  // nothing to report
       return (database: database, sidebar: sidebar)
     } catch {
       try? database.close()
@@ -331,18 +324,11 @@ public enum ArktLaunch {
     }
   }
 
-  /// Notes in a restored or new file whether the start has a failed copy to report, or may delete nothing. Best
-  /// effort.
-  private static func writeMarker(for state: LaunchState, _ migrator: DatabaseMigrator) {
-    var marker: UpdateMarker?
-    if state.copyBeforeUpdateFailed || state.isUnsure {
-      marker = UpdateMarker(
-        from: 0, to: migrator.migrations.count, hasCopy: !state.copyBeforeUpdateFailed, isUnsure: state.isUnsure)
-    }
+  /// Notes in a restored or new file whether the start has a failed copy to report. Best effort.
+  private static func writeMarker(copyFailed: Bool, in database: ArktDatabase, _ migrator: DatabaseMigrator) {
+    let marker = copyFailed ? UpdateMarker(from: 0, to: migrator.migrations.count, hasCopy: false) : nil
     do {
-      try state.database.writer.write { [marker] db in
-        if try UpdateMarker.read(db) != marker { try UpdateMarker.write(marker, db) }
-      }
+      try database.writer.write { if try UpdateMarker.read($0) != marker { try UpdateMarker.write(marker, $0) } }
     } catch {
       log.error("update marker not written \(String(describing: type(of: error)), privacy: .public)")
     }

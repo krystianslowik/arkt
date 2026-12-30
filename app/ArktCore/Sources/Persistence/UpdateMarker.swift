@@ -14,35 +14,25 @@ struct UpdateMarker: Equatable {
   var to: Int
   /// Whether the data as it was at `from` has a copy.
   var hasCopy: Bool
-  /// The note before this one could not be understood: until this update is through, nothing older is deleted.
-  var isUnsure = false
-
-  /// A number this version never writes: from a later one, or damaged. It counts as no update begun, and nothing is
-  /// deleted.
-  static let unknown = UpdateMarker(from: limit, to: limit, hasCopy: true, isUnsure: true)
 
   /// Some migrations are done, so the data is no longer the old version. False also when the old version has worked
   /// with the file since: then the update starts anew.
   func isConverted(_ applied: Int) -> Bool { applied > from }
   func isHalfConverted(_ applied: Int) -> Bool { applied > from && applied < to }
 
-  // Bit 30 is always set, 27 to 29 hold the version of this layout, 26 is free, 25 is `isUnsure`, 24 is `hasCopy`, 12
-  // to 23 are `from` and 0 to 11 are `to`. Give a changed layout the next version.
+  // Bit 30 is always set, 27 to 29 hold the version of this layout, 25 and 26 are free, 24 is `hasCopy`, 12 to 23 are
+  // `from` and 0 to 11 are `to`. Give a changed layout the next version.
   private static let layout = 1 << 30 | 1 << 27
-  private static let unsureBit = 1 << 25
   private static let copyBit = 1 << 24
   private static let limit = 0xFFF
 
-  /// Counts out of range become a number that is read back as `unknown`.
+  /// Counts out of range become a number that is read back as no note.
   private var number: Int {
-    Self.layout | (isUnsure ? Self.unsureBit : 0) | (hasCopy ? Self.copyBit : 0) | min(from, Self.limit) << 12
-      | min(to, Self.limit)
+    Self.layout | (hasCopy ? Self.copyBit : 0) | min(from, Self.limit) << 12 | min(to, Self.limit)
   }
 
-  /// Nil without a note.
   static func read(_ db: Database) throws -> UpdateMarker? {
-    let number = try Int.fetchOne(db, sql: "PRAGMA user_version") ?? 0
-    return number == 0 ? nil : UpdateMarker(number: number)
+    try Int.fetchOne(db, sql: "PRAGMA user_version").flatMap(Self.init(number:))
   }
 
   static func write(_ marker: UpdateMarker?, _ db: Database) throws {
@@ -71,11 +61,10 @@ struct UpdateMarker: Equatable {
 }
 
 extension UpdateMarker {
-  private init(number: Int) {
-    let marker = UpdateMarker(
-      from: number >> 12 & Self.limit, to: number & Self.limit, hasCopy: number & Self.copyBit != 0,
-      isUnsure: number & Self.unsureBit != 0)
-    self = marker.from < marker.to && marker.number == number ? marker : .unknown
+  /// Nil for a number this version never writes, from a later one or damaged: that is no note.
+  private init?(number: Int) {
+    self.init(from: number >> 12 & Self.limit, to: number & Self.limit, hasCopy: number & Self.copyBit != 0)
+    guard from < to, self.number == number else { return nil }
   }
 }
 

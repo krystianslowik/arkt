@@ -31,11 +31,6 @@ struct UpdateMarkerTests {
     return queue
   }
 
-  /// Everything under `Backups`, by name.
-  private static func files(_ location: DatabaseLocation) throws -> Set<String> {
-    Set(try FileManager.default.subpathsOfDirectory(atPath: location.backupsDirectory.path))
-  }
-
   /// The marker counts migrations, so what is released keeps its name and its place. A new one goes at the end, here
   /// too. Never combine released ones: that would make the count smaller.
   @Test func releasedMigrationsKeepTheirPlace() {
@@ -81,88 +76,94 @@ struct UpdateMarkerTests {
     1 << 30 | 1 << 27 | 5 << 12 | 5, -1,
   ]
 
-  /// Arkt starts and says nothing, and that start deletes nothing, whether an update is due or not. After it, the
-  /// number is gone, so that backups do not pile up for good.
+  /// Such a number is no note: Arkt starts, says nothing, and removes old copies and backups as always, whether an
+  /// update is due or not.
   @Test(arguments: unknown, [0, 2])
-  func anUnknownNumberDeletesNothing(number: Int, steps: Int) async throws {
+  func anUnknownNumberIsNoNote(number: Int, steps: Int) async throws {
     try await withTemporaryDirectory { directory in
       let location = DatabaseLocation(directory: directory)
       let sidebar = TestSidebars.make("before")
       try await KeptCopyTests.seed(sidebar, location)
-      _ = try Copies.putCopies(location)
-      _ = try await Copies.putBackups(location, at: 1...5)
+      let copies = try Copies.putCopies(location)
+      let backups = try await Copies.putBackups(location, at: 1...5)
       try Self.setNumber(number, location.databaseURL)
-      let before = try Self.files(location)
 
-      let late = Self.at(90 * 86_400)  // by now every copy has expired
-      let state = try await ArktLaunch.openAndLoad(location, now: late, migrator: Copies.steps(steps))
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(6), migrator: Copies.steps(steps))
+      defer { try? state.database.close() }
       #expect(state.outcome == .opened)
       #expect(state.sidebar == sidebar)
       #expect(!state.copyBeforeUpdateFailed)
-      await state.database.finishUpdate()
-      _ = try await ArktLaunchTests.backup(state.database, location, at: 90 * 86_400 + 1)
-      #expect(try Self.files(location).isSuperset(of: before))
-      try state.database.close()
-      #expect(try Self.number(location.databaseURL) == 0)
+      let left = try PreUpdateBackupTests.preUpdate(location)
+      if steps == 0 { #expect(left == copies) } else { #expect(left.count == 2 && left[1] == copies[0]) }
+      let made = try await ArktLaunchTests.backup(state.database, location, at: 7)
+      #expect(try Backups.list(in: location.backupsDirectory) == [made] + backups.dropLast())
     }
   }
 
-  /// The update that follows stops halfway: the starts after it still know that something could not be read.
-  @Test func anUnknownNumberIsNotForgottenHalfway() async throws {
+  /// More than 30 days between the stop and the start that works, which may have only the note left to remove. The copy
+  /// is the only one of the old version: it stays for as long as that start runs, and expires after it.
+  @Test(arguments: [true, false])
+  func theStartThatFinishesAnUpdateExpiresNoCopy(isConverted: Bool) async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try await KeptCopyTests.seed(TestSidebars.make("before"), location)
+      await Copies.stop(location, at: 1, done: 3)
+      let copy = try PreUpdateBackupTests.preUpdate(location)
+      #expect(copy.count == 1)
+      if isConverted {
+        let queue = try DatabaseQueue(path: location.databaseURL.path)
+        try Copies.steps(4).migrate(queue)
+        try queue.close()
+      }
+      let late = 31 * PreUpdateBackupTests.day
+      for start in 0...1 {
+        let now = late + Double(start) * 10
+        let state = try await ArktLaunch.openAndLoad(location, now: Self.at(now), migrator: Copies.steps(4))
+        #expect(!state.copyBeforeUpdateFailed)
+        #expect(try PreUpdateBackupTests.preUpdate(location) == copy)
+        await state.database.finishUpdate()
+        _ = try await state.database.makeBackup(in: location, now: Self.at(now + 1))
+        #expect(try PreUpdateBackupTests.preUpdate(location) == (start == 0 ? copy : []))
+        try state.database.close()
+      }
+    }
+  }
+
+  /// An update that begins and finishes in one start has its new copy, so expired ones go as always.
+  @Test func aNewUpdateRemovesExpiredCopies() async throws {
     try await withTemporaryDirectory { directory in
       let location = DatabaseLocation(directory: directory)
       try await KeptCopyTests.seed(TestSidebars.make("before"), location)
       _ = try Copies.putCopies(location)
-      try Self.setNumber(7, location.databaseURL)
-      for done in 0...3 { await Copies.stop(location, at: Double(5 + done), done: done) }
-      let before = try Self.files(location)
-      for second in 9...10 {  // the first of them quits before the window is there
-        let state = try await ArktLaunch.openAndLoad(location, now: Self.at(Double(second)), migrator: Copies.steps(4))
-        #expect(!state.copyBeforeUpdateFailed)
-        #expect(try await Copies.marker(state.database)?.isUnsure == true)
-        try state.database.close()
-        #expect(try Self.files(location).isSuperset(of: before))
-      }
+      let now = Self.at(31 * PreUpdateBackupTests.day)
+      let state = try await ArktLaunch.openAndLoad(location, now: now, migrator: Copies.steps(2))
+      defer { try? state.database.close() }
+      #expect(try PreUpdateBackupTests.preUpdate(location).map(\.lastPathComponent) == [Backups.fileName(for: now)])
     }
   }
 
-  /// The data does not load, so a backup takes its place. The number is in the data set aside, or in that backup:
-  /// neither that start, nor the next when it was quit too early, deletes anything.
-  @Test(arguments: [true, false])
-  func anUnknownNumberInDataSetAsideDeletesNothing(isInBackup: Bool) async throws {
+  /// The copy failed, the update stopped, and then the file was damaged so badly that its note cannot be read. The copy
+  /// of the restored backup removes no older one.
+  @Test func aDamagedFileCostsNoOlderCopy() async throws {
     try await withTemporaryDirectory { directory in
       let location = DatabaseLocation(directory: directory)
-      _ = try Copies.putCopies(location)
-      let backups = try await Copies.putBackups(location, at: 5...9)
-      if isInBackup {
-        try Data("no database".utf8).write(to: location.databaseURL)
-      } else {
-        try await KeptCopyTests.seed(TestSidebars.make("spoiled"), location)
+      try await KeptCopyTests.seed(TestSidebars.make("before"), location)
+      let older = try Copies.putCopies(location)
+      _ = try await Copies.putBackups(location, at: 5...5)
+      let folder = location.preUpdateBackupsDirectory.path
+      try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: folder)
+      defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: folder) }
+      await Copies.stop(location, at: 6, done: 1)
+      try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: folder)
+      try corrupt(location.databaseURL, at: 0, with: [0xFF, 0xFF])
+
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(7), migrator: Copies.steps(4))
+      defer { try? state.database.close() }
+      guard case .restoredFromBackup(_, .some) = state.outcome else {
+        Issue.record("unexpected outcome \(state.outcome)")
+        return
       }
-      try Self.setNumber(7, isInBackup ? backups[0] : location.databaseURL)
-      // A copy that does not load moves to `Kept`; the names stay.
-      func names() throws -> Set<String> {
-        Set(try Self.files(location).map { ($0 as NSString).lastPathComponent })
-      }
-      let before = try names()
-      for second in [10.0, 12.0] {
-        let state = try await ArktLaunch.openAndLoad(
-          location, now: Self.at(second), migrator: KeptCopyTests.spoiling("spoiled"))
-        if second == 10 {
-          guard case .restoredFromBackup(backups[0].lastPathComponent, .some) = state.outcome else {
-            Issue.record("unexpected outcome \(state.outcome)")
-            return
-          }
-        } else {
-          #expect(state.outcome == .opened)
-        }
-        #expect(!state.copyBeforeUpdateFailed)
-        _ = try await SidebarStore(database: state.database).save(
-          TestSidebars.make("\(second)"), at: Self.at(second))
-        _ = try await ArktLaunchTests.backup(state.database, location, at: second + 1)
-        try state.database.close()
-        #expect(try names().isSuperset(of: before))
-      }
+      #expect(Array(try PreUpdateBackupTests.preUpdate(location).dropFirst()) == older)
     }
   }
 

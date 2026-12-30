@@ -597,7 +597,7 @@ struct FailedPreUpdateCopyTests {
   @Test func theMarkerIsReadBack() async throws {
     let database = try ArktDatabase.inMemory()
     for marker in [
-      UpdateMarker(from: 0, to: 4095, hasCopy: true), UpdateMarker(from: 6, to: 7, hasCopy: false, isUnsure: true),
+      UpdateMarker(from: 0, to: 4095, hasCopy: true), UpdateMarker(from: 6, to: 7, hasCopy: false),
     ] {
       try await database.writer.write { try UpdateMarker.write(marker, $0) }
       #expect(try await Self.marker(database) == marker)
@@ -606,7 +606,7 @@ struct FailedPreUpdateCopyTests {
     #expect(try await Self.marker(database) == nil)
     // More migrations than fit: no trap, and nothing false is read back.
     try await database.writer.write { try UpdateMarker.write(UpdateMarker(from: 5000, to: 5001, hasCopy: true), $0) }
-    #expect(try await Self.marker(database) == .unknown)
+    #expect(try await Self.marker(database) == nil)
   }
 
   /// Another Arkt converted something after this one made its copy: this one stops and leaves the other's marker.
@@ -623,21 +623,24 @@ struct FailedPreUpdateCopyTests {
     #expect(try await Self.marker(database) == first)
   }
 
-  /// A backup from before the update was restored and copied: nothing is left to say, now or later.
+  /// The data was missing, so a backup from before the update was restored and copied: nothing is left to say, now or
+  /// later, and older copies are removed as always.
   @Test func aRestoredBackupWithACopyLeavesNoMarker() async throws {
     try await withTemporaryDirectory { directory in
       let location = DatabaseLocation(directory: directory)
-      _ = try await Self.putBackups(location, at: 0...0)
-      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(1), migrator: Self.steps(2))
+      let older = try Self.putCopies(location)
+      _ = try await Self.putBackups(location, at: 5...5)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(6), migrator: Self.steps(2))
       guard case .restoredFromBackup = state.outcome else {
         Issue.record("unexpected outcome \(state.outcome)")
         return
       }
       #expect(!state.copyBeforeUpdateFailed)
-      #expect(try PreUpdateBackupTests.preUpdate(location).count == 1)
+      let copies = try PreUpdateBackupTests.preUpdate(location)
+      #expect(copies.count == 2 && copies[1] == older[0])
       #expect(try await Self.marker(state.database) == nil)
       try state.database.close()
-      let next = try await ArktLaunch.openAndLoad(location, now: Self.at(2), migrator: Self.steps(2))
+      let next = try await ArktLaunch.openAndLoad(location, now: Self.at(7), migrator: Self.steps(2))
       defer { try? next.database.close() }
       #expect(!next.copyBeforeUpdateFailed)
     }
