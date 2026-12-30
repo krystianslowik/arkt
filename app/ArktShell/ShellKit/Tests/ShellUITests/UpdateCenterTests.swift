@@ -329,6 +329,13 @@ struct UpdateRulesTests {
     #expect(UpdateFailure(sparkle(2001, sparkle(2001, url(NSURLErrorTimedOut)))) == .offline)
     #expect(UpdateFailure(sparkle(2001, url(NSURLErrorFileDoesNotExist))) == .checkFailed)
     #expect(UpdateFailure(sparkle(3001)) == .unverified)
+    // As Sparkle 2.11.1 nests them: a feed with a bad signature, an archive with one, an app that fails after unpacking.
+    #expect(UpdateFailure(sparkle(1000, sparkle(3002))) == .unverified)
+    #expect(UpdateFailure(sparkle(4005, sparkle(4005, sparkle(3002)))) == .unverified)
+    #expect(UpdateFailure(sparkle(4005, sparkle(10, sparkle(3002, sparkle(3002))))) == .unverified)
+    #expect(UpdateFailure(sparkle(1000, sparkle(1000))) == .checkFailed, "a feed for another app")
+    #expect(UpdateFailure(sparkle(4005, sparkle(4005))) == .installFailed)
+    #expect(UpdateFailure(sparkle(1000, NSError(domain: "Other", code: 3002))) == .checkFailed)
     #expect(UpdateFailure(NSError(domain: "Other", code: 3001)) == .checkFailed)
   }
 

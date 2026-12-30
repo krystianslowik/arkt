@@ -128,3 +128,39 @@ jobs:
           test "$(plutil -extract ArktEngineFrameworkName raw $plist)" = "Arkt Framework"
           test "$(plutil -extract ArktEngineFrameworkVersion raw $plist)" = 0.0.0.0
           test "$(plutil -extract CrProductDirName raw $plist)" = "Arkt/Engine"
+          if plutil -p $plist | grep '"SU'; then
+            print "::error::This build has no update key, so it must have no update settings."
+            exit 1
+          fi
+          test ! -e $out/Arkt.app/Contents/Resources/UpdateFeed.bundle
+      # The same build with dummy values, never shipped: a release with a key must carry every rule for updates (#126),
+      # because each shipped version keeps its own.
+      - name: Update rules in Distribution (dummy key and feed)
+        if: ${{ !cancelled() && steps.generate.outcome == 'success' }}
+        working-directory: app/ArktShell
+        run: |
+          out=$RUNNER_TEMP/dummy-updates
+          xcodebuild -project ArktShell.xcodeproj -scheme ArktShell -configuration Distribution \
+            -derivedDataPath build -clonedSourcePackagesDirPath build/SourcePackages \
+            ARKT_ENGINE_APP=$STUB_ENGINE_APP ARKT_SPARKLE_ARCHIVE=$SPARKLE_ARCHIVE \
+            ARKT_UPDATE_FEED=https://dummy.invalid/feed.xml ARKT_UPDATE_PUBLIC_KEY=DUMMY-NOT-A-KEY \
+            CONFIGURATION_BUILD_DIR=$out ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+          contents=$out/Arkt.app/Contents
+          expect() {
+            value=$(plutil -extract $2 raw $1) || value=missing
+            [[ $value == $3 ]] || { print "::error::$2 in $1 is $value, not $3"; exit 1 }
+          }
+          for plist in $contents/Info.plist $contents/Resources/UpdateFeed.bundle/Contents/Info.plist; do
+            expect $plist SURequireSignedFeed true
+            expect $plist SUVerifyUpdateBeforeExtraction true
+            expect $plist SURequireFeedBundleIdentifier true
+            expect $plist SUSignedFeedFailureExpirationInterval 0
+            expect $plist SUAllowsPackageUpdates false
+            expect $plist SUPublicEDKey DUMMY-NOT-A-KEY
+            expect $plist SUFeedURL https://dummy.invalid/feed.xml
+          done
+          expect $contents/Info.plist SUEnableAutomaticChecks true
+          expect $contents/Info.plist SUAllowsAutomaticUpdates true
+          expect $contents/Info.plist SUAutomaticallyUpdate true
+          expect $contents/Resources/UpdateFeed.bundle/Contents/Info.plist SUEnableAutomaticChecks false
+          expect $contents/Resources/UpdateFeed.bundle/Contents/Info.plist SUAllowsAutomaticUpdates false

@@ -216,10 +216,8 @@ targets:
           plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
           plutil -replace SUFeedURL -string "$ARKT_UPDATE_FEED" "$plist" || exit 1
           plutil -replace SUPublicEDKey -string "$ARKT_UPDATE_PUBLIC_KEY" "$plist" || exit 1
-          # Settings changes only the first. The next two keep every check on Sparkle's silent path; the last three
-          # refuse a feed or an archive that is not signed, or that names another app.
-          for name in SUEnableAutomaticChecks SUAllowsAutomaticUpdates SUAutomaticallyUpdate \
-            SURequireSignedFeed SUVerifyUpdateBeforeExtraction SURequireFeedBundleIdentifier; do
+          # Settings changes only the first. The other two keep every check on Sparkle's silent path.
+          for name in SUEnableAutomaticChecks SUAllowsAutomaticUpdates SUAutomaticallyUpdate; do
             plutil -replace $name -bool YES "$plist" || exit 1
           done
           # The host of the updater that only reads the feed while an update waits (App/Updates). The feed has to name
@@ -232,9 +230,18 @@ targets:
           done
           plutil -replace CFBundleIdentifier -string "$PRODUCT_BUNDLE_IDENTIFIER.update-feed" "$host" || exit 1
           plutil -replace CFBundlePackageType -string BNDL "$host" || exit 1
-          plutil -replace SUEnableAutomaticChecks -bool NO "$host" || exit 1
-          for name in SURequireSignedFeed SUVerifyUpdateBeforeExtraction SURequireFeedBundleIdentifier; do
-            plutil -replace $name -bool YES "$host" || exit 1
+          for name in SUEnableAutomaticChecks SUAllowsAutomaticUpdates; do
+            plutil -replace $name -bool NO "$host" || exit 1
+          done
+          # Both refuse a feed or an archive that is not signed or names another app, and packages. An interval of 0:
+          # never fall back to an unsigned feed or to Apple's signature alone (Sparkle's own: after 20 days). So an
+          # update cannot replace a lost key.
+          for file in "$plist" "$host"; do
+            for name in SURequireSignedFeed SUVerifyUpdateBeforeExtraction SURequireFeedBundleIdentifier; do
+              plutil -replace $name -bool YES "$file" || exit 1
+            done
+            plutil -replace SUSignedFeedFailureExpirationInterval -integer 0 "$file" || exit 1
+            plutil -replace SUAllowsPackageUpdates -bool NO "$file" || exit 1
           done
     dependencies:
       - package: ShellKit

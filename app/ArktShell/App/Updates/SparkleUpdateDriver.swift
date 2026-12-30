@@ -13,6 +13,8 @@ import Sparkle
 final class SparkleUpdateDriver: NSObject, UpdateDriver {
   private static let log = Logger(subsystem: "dev.arkt.shell", category: "updates")
 
+  private static let day: TimeInterval = 24 * 60 * 60
+
   private let userDriver = WindowlessUserDriver()
   private lazy var updater = SPUUpdater(hostBundle: .main, applicationBundle: .main, userDriver: userDriver,
                                         delegate: self)
@@ -32,6 +34,9 @@ final class SparkleUpdateDriver: NSObject, UpdateDriver {
     // Nothing about this Mac or its user goes out: no cookies, no version, and the same language for everyone.
     HTTPCookieStorage.shared.cookieAcceptPolicy = .never
     updater.keepPrivate()
+    // A user default can override both. Without the first Sparkle asks its user driver, and nothing would install.
+    if !updater.automaticallyDownloadsUpdates { updater.automaticallyDownloadsUpdates = true }
+    if updater.updateCheckInterval != Self.day { updater.updateCheckInterval = Self.day }
     userDriver.onUpdateFound = { [weak self] item, stage, reply in self?.found(item, at: stage, reply) }
     do {
       try updater.start()
@@ -74,6 +79,8 @@ final class SparkleUpdateDriver: NSObject, UpdateDriver {
 extension SparkleUpdateDriver: SPUUpdaterDelegate {
   /// The update was refused before its download; `UpdateCenter` knows why.
   private struct Refused: Error {}
+
+  func feedURLString(for updater: SPUUpdater) -> String? { Bundle.main.builtInFeed }
 
   func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws { delegate?.checkBegan() }
 
@@ -124,11 +131,18 @@ private final class FeedReader: NSObject, SPUUpdaterDelegate {
     if updater?.sessionInProgress == false { updater?.checkForUpdateInformation() }
   }
 
+  func feedURLString(for updater: SPUUpdater) -> String? { updater.hostBundle.builtInFeed }
+
   func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
     if item.isCriticalUpdate { found(item) }
   }
 
   func updaterShouldPromptForPermissionToCheck(forUpdates updater: SPUUpdater) -> Bool { false }
+}
+
+extension Bundle {
+  /// Sparkle alone would let a user default replace it, and another feed can hide a security update.
+  fileprivate var builtInFeed: String? { object(forInfoDictionaryKey: "SUFeedURL") as? String }
 }
 
 extension SPUUpdater {
@@ -144,7 +158,7 @@ extension UpdateOffer {
   fileprivate init(_ item: SUAppcastItem) {
     self.init(version: item.displayVersionString, archiveBytes: Int64(clamping: item.contentLength),
               isCritical: item.isCriticalUpdate, needsUser: item.isInformationOnlyUpdate || item.isMajorUpgrade,
-              isTrusted: item.signingValidationStatus != .failed)
+              isTrusted: item.signingValidationStatus == .succeeded)
   }
 }
 

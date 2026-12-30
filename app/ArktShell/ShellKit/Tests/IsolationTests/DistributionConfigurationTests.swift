@@ -135,6 +135,9 @@ struct DistributionConfigurationTests {
     let driver = try Self.text("App/Updates/SparkleUpdateDriver.swift")
     #expect(driver.hasPrefix("#if ARKT_CHROMIUM_ENGINE && !ARKT_TEST_SWITCHES\n"))
     #expect(!driver.contains(".checkForUpdates()"), "that check ends in Sparkle's own window")
+    #expect(driver.contains("signingValidationStatus == .succeeded"), "an unchecked feed is not a trusted one")
+    #expect(driver.components(separatedBy: "func feedURLString(for updater: SPUUpdater)").count == 3,
+            "both updaters: else a user default replaces the address")
   }
 
   /// The repository holds no key and no address, so nothing built from it alone looks for updates.

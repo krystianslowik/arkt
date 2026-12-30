@@ -34,8 +34,13 @@ public enum UpdateFailure: Equatable, Sendable {
 
   /// The error a check ended with; its cause can lie deeper.
   public init(_ error: NSError) {
-    let causes = sequence(first: error) { $0.userInfo[NSUnderlyingErrorKey] as? NSError }
-    let isConnection = causes.prefix(8).contains { $0.domain == NSURLErrorDomain && Self.connection.contains($0.code) }
+    let causes = Array(sequence(first: error) { $0.userInfo[NSUnderlyingErrorKey] as? NSError }.prefix(8))
+    // A bad signature is never the outer error: 1000 is around it for the feed, 4005 for the archive.
+    if causes.contains(where: { $0.domain == "SUSparkleErrorDomain" && [3001, 3002].contains($0.code) }) {
+      self = .unverified
+      return
+    }
+    let isConnection = causes.contains { $0.domain == NSURLErrorDomain && Self.connection.contains($0.code) }
     self.init(installerCode: error.domain == "SUSparkleErrorDomain" ? error.code : 0, isConnection: isConnection)
   }
 
