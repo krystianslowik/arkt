@@ -146,17 +146,17 @@ final class AppComposition {
     Task.detached(priority: .utility) {
       ArcProfileSnapshot.sweepStale(scratchParent: AppEnvironment.scratchDirectory)
     }
-    let copy = CopyBeforeUpdate()                     // one for all tries: only the first may know that it failed
     while true {
       do {
         let location = try await AppEnvironment.databaseLocation()
-        let state = try await ArktLaunch.openAndLoad(location, now: .now, copy: copy)
+        let state = try await ArktLaunch.openAndLoad(location, now: .now)
         let recoveryPages = try await SettingsStore(database: state.database).loadRecoveryPages(at: .now)
         let boosts = await BoostSaver.load(from: BoostStore(database: state.database))    // #645: before a page loads
         let favicons = await AppEnvironment.faviconStore(in: location)
         // #612. An engine that restores no lists must not leave older ones on disk, where no deletion reaches them.
         let tabHistory = engine.restoresTabHistory ? await TabHistoryStore.open(in: location) : nil
         if !engine.restoresTabHistory { await TabHistoryStore.remove(in: location) }
+        await state.database.finishUpdate()           // nothing below stops the start, so its notice will show
         let session = AppSession(state: state, recoveryState: recoveryPages, location: location, engine: engine,
                                  tabHistory: tabHistory,
                                  faviconStore: favicons, shortcutEditor: shortcutEditor, boosts: boosts,
