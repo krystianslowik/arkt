@@ -14,31 +14,35 @@ struct UpdateMarker: Equatable {
   var to: Int
   /// Whether the data as it was at `from` has a copy.
   var hasCopy: Bool
+  /// The note before this one could not be understood: until this update is through, nothing older is deleted.
+  var isUnsure = false
+
+  /// A number this version never writes: from a later one, or damaged. It counts as no update begun, and nothing is
+  /// deleted.
+  static let unknown = UpdateMarker(from: limit, to: limit, hasCopy: true, isUnsure: true)
 
   /// Some migrations are done, so the data is no longer the old version. False also when the old version has worked
   /// with the file since: then the update starts anew.
   func isConverted(_ applied: Int) -> Bool { applied > from }
   func isHalfConverted(_ applied: Int) -> Bool { applied > from && applied < to }
 
-  private static let mark = 1 << 30
-  private static let copyBit = 1 << 28
+  // Bit 30 is always set, 27 to 29 hold the version of this layout, 26 is free, 25 is `isUnsure`, 24 is `hasCopy`, 12
+  // to 23 are `from` and 0 to 11 are `to`. Give a changed layout the next version.
+  private static let layout = 1 << 30 | 1 << 27
+  private static let unsureBit = 1 << 25
+  private static let copyBit = 1 << 24
+  private static let limit = 0xFFF
 
-  private var number: Int { Self.mark | (hasCopy ? Self.copyBit : 0) | from << 12 | to }
-
-  init(from: Int, to: Int, hasCopy: Bool) {
-    precondition(0..<4096 ~= from && 0..<4096 ~= to)
-    self.from = from
-    self.to = to
-    self.hasCopy = hasCopy
+  /// Counts out of range become a number that is read back as `unknown`.
+  private var number: Int {
+    Self.layout | (isUnsure ? Self.unsureBit : 0) | (hasCopy ? Self.copyBit : 0) | min(from, Self.limit) << 12
+      | min(to, Self.limit)
   }
 
-  private init?(number: Int) {
-    guard number & Self.mark != 0 else { return nil }
-    self.init(from: number >> 12 & 0xFFF, to: number & 0xFFF, hasCopy: number & Self.copyBit != 0)
-  }
-
+  /// Nil without a note.
   static func read(_ db: Database) throws -> UpdateMarker? {
-    try Int.fetchOne(db, sql: "PRAGMA user_version").flatMap(Self.init(number:))
+    let number = try Int.fetchOne(db, sql: "PRAGMA user_version") ?? 0
+    return number == 0 ? nil : UpdateMarker(number: number)
   }
 
   static func write(_ marker: UpdateMarker?, _ db: Database) throws {
@@ -66,15 +70,28 @@ struct UpdateMarker: Equatable {
   }
 }
 
+extension UpdateMarker {
+  private init(number: Int) {
+    let marker = UpdateMarker(
+      from: number >> 12 & Self.limit, to: number & Self.limit, hasCopy: number & Self.copyBit != 0,
+      isUnsure: number & Self.unsureBit != 0)
+    self = marker.from < marker.to && marker.number == number ? marker : .unknown
+  }
+}
+
 extension ArktDatabase {
   /// Call when nothing can stop the start any more, so that `LaunchState.copyBeforeUpdateFailed` reaches the user.
-  /// Until then every start says it again. Best effort: when it fails, the next start repeats the message.
+  /// Until then every start says it again. Best effort: when it fails, the next save that works does it. So only a
+  /// start in which nothing could be saved at all is followed by one that repeats the message.
   @concurrent
   public func finishUpdate() async {
     do {
-      guard try await writer.read(UpdateMarker.read) != nil else { return }
-      try await writer.write { try UpdateMarker.write(nil, $0) }
+      if try await writer.read(UpdateMarker.read) != nil {
+        try await writer.write { try UpdateMarker.write(nil, $0) }
+      }
+      updateNeedsFinish.set(false)
     } catch {
+      updateNeedsFinish.set(true)
       ArktLaunch.log.error("update marker not removed \(String(describing: type(of: error)), privacy: .public)")
     }
   }

@@ -11,7 +11,7 @@ struct FailedPreUpdateCopyTests {
 
   /// Runs `body` while nothing can be written into `Backups`; what is in there can still be read, unless
   /// `permissions` say otherwise.
-  private static func withReadOnlyBackups<T>(
+  static func withReadOnlyBackups<T>(
     _ location: DatabaseLocation, permissions: Int = 0o500, _ body: () async throws -> T
   ) async throws -> T {
     let backups = location.backupsDirectory
@@ -21,13 +21,13 @@ struct FailedPreUpdateCopyTests {
     return try await body()
   }
 
-  private static func rolling(_ location: DatabaseLocation, at seconds: Double) throws -> URL {
+  static func rolling(_ location: DatabaseLocation, at seconds: Double) throws -> URL {
     try FileManager.default.createDirectory(at: location.backupsDirectory, withIntermediateDirectories: true)
     return location.backupsDirectory.appendingPathComponent(Backups.fileName(for: at(seconds)))
   }
 
   /// A rolling backup of this version at each of `seconds`, titled with its number.
-  private static func putBackups(_ location: DatabaseLocation, at seconds: ClosedRange<Int>) async throws -> [URL] {
+  static func putBackups(_ location: DatabaseLocation, at seconds: ClosedRange<Int>) async throws -> [URL] {
     for second in seconds {
       let database = try ArktDatabase.open(at: try rolling(location, at: Double(second)))
       _ = try await SidebarStore(database: database).save(TestSidebars.make("\(second)"), at: at(Double(second)))
@@ -302,7 +302,7 @@ struct FailedPreUpdateCopyTests {
   // MARK: - An update that stops halfway
 
   /// This version and `count` more migrations. The one after `done` stops on a full disk; nil: none does.
-  private static func steps(_ count: Int, done: Int? = nil) -> DatabaseMigrator {
+  static func steps(_ count: Int, done: Int? = nil) -> DatabaseMigrator {
     var migrator = ArktDatabase.migrator
     for step in 0..<count {
       migrator.registerMigration("test-\(step)") { db in
@@ -314,7 +314,7 @@ struct FailedPreUpdateCopyTests {
   }
 
   /// Three copies from earlier updates, one more than a launch keeps.
-  private static func putCopies(_ location: DatabaseLocation) throws -> [URL] {
+  static func putCopies(_ location: DatabaseLocation) throws -> [URL] {
     let folder = location.preUpdateBackupsDirectory
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     for second in 0..<3 {
@@ -375,7 +375,7 @@ struct FailedPreUpdateCopyTests {
     try await withTemporaryDirectory { directory in
       let location = DatabaseLocation(directory: directory)
       try await KeptCopyTests.seed(TestSidebars.make("before"), location)
-      try await Self.withReadOnlyBackups(location) {
+      _ = try await Self.withReadOnlyBackups(location) {
         await #expect(throws: DatabaseError.self) {
           _ = try await ArktLaunch.openAndLoad(
             location, now: Self.at(1), migrator: Self.steps(2, done: 1))
@@ -458,13 +458,13 @@ struct FailedPreUpdateCopyTests {
   // MARK: - Quit in between
 
   /// Stops at step `done` of four, as on a full disk. The next start is a new one: nothing is kept in memory.
-  private static func stop(_ location: DatabaseLocation, at second: Double, done: Int) async {
+  static func stop(_ location: DatabaseLocation, at second: Double, done: Int) async {
     await #expect(throws: DatabaseError.self) {
       _ = try await ArktLaunch.openAndLoad(location, now: at(second), migrator: steps(4, done: done))
     }
   }
 
-  private static func marker(_ database: ArktDatabase) async throws -> UpdateMarker? {
+  static func marker(_ database: ArktDatabase) async throws -> UpdateMarker? {
     try await database.writer.read(UpdateMarker.read)
   }
 
@@ -594,16 +594,19 @@ struct FailedPreUpdateCopyTests {
     }
   }
 
-  @Test func theMarkerIsReadBackAndLeavesOtherNumbersAlone() async throws {
+  @Test func theMarkerIsReadBack() async throws {
     let database = try ArktDatabase.inMemory()
-    for marker in [UpdateMarker(from: 0, to: 4095, hasCopy: true), UpdateMarker(from: 4095, to: 7, hasCopy: false)] {
+    for marker in [
+      UpdateMarker(from: 0, to: 4095, hasCopy: true), UpdateMarker(from: 6, to: 7, hasCopy: false, isUnsure: true),
+    ] {
       try await database.writer.write { try UpdateMarker.write(marker, $0) }
       #expect(try await Self.marker(database) == marker)
     }
     await database.finishUpdate()
     #expect(try await Self.marker(database) == nil)
-    try await database.writer.write { try $0.execute(sql: "PRAGMA user_version = 7") }
-    #expect(try await Self.marker(database) == nil)
+    // More migrations than fit: no trap, and nothing false is read back.
+    try await database.writer.write { try UpdateMarker.write(UpdateMarker(from: 5000, to: 5001, hasCopy: true), $0) }
+    #expect(try await Self.marker(database) == .unknown)
   }
 
   /// Another Arkt converted something after this one made its copy: this one stops and leaves the other's marker.
