@@ -186,6 +186,22 @@ final class RestartWithDownloadsTests: XCTestCase {
     XCTAssertEqual(source.performed, [Self.update, Self.update])
   }
 
+  /// The banner has nothing to show, and changes anyway while the question is open.
+  func testTheQuestionInSettingsStaysWhenTheBannerChanges() throws {
+    model.dismiss()
+    start("one.pdf")
+    center.restartToUpdate(from: settingsWindow())
+    let sheet = try question()
+    source.notices = [Self.update]
+    XCTAssertTrue(center.restartSheet === sheet)
+    model.isSaveFailing = true
+    model.isSaveFailing = false
+    XCTAssertTrue(center.restartSheet === sheet)
+    XCTAssertNotNil(sheet.window?.sheetParent)
+    sheet.view.primaryButton.performClick(nil)
+    XCTAssertEqual(source.performed, [Self.update])
+  }
+
   func testTheQuestionInSettingsGoesWithItsUpdate() throws {
     model.dismiss()
     start("one.pdf")

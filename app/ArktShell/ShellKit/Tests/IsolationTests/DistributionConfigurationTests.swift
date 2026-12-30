@@ -176,6 +176,18 @@ struct DistributionConfigurationTests {
     #expect(try Self.body(of: function, in: path).contains { $0.hasPrefix(call) }, "\(function) without \(call)")
   }
 
+  /// No test runs Sparkle. An update from an earlier run must offer no Restart, or Sparkle's own window opens; and a
+  /// click that waits for Sparkle runs only when the driver says that it is free.
+  @Test(arguments: [
+    ("found", "delegate?.updateIsReady(offer, canRestart: false)"),
+    ("start", "session = updater.observe(\\.sessionInProgress)"),
+    ("start", "if let self, !self.isBusy { self.delegate?.driverIsFree() }"),
+  ])
+  func theDriverReports(function: String, call: String) throws {
+    let body = try Self.body(of: function, in: "App/Updates/SparkleUpdateDriver.swift")
+    #expect(body.contains { $0.hasPrefix(call) }, "\(function) without \(call)")
+  }
+
   @Test func theSystemsQuitReachesTheUpdater() throws {
     #expect(try Self.text("App/Engine/ChromiumShell.swift").contains("\n    quits.onSystemQuit = { [composition] in composition.systemQuits() }\n"))
   }
