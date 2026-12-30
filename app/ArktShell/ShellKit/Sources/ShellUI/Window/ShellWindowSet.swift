@@ -210,7 +210,7 @@ public final class ShellWindowSet {
     loss.incognitoWindows += littleArkts.count { $0.isPrivate }
     for tab in engine.tabIDs {
       guard let page = engine.snapshot(of: tab), !page.mediaUse.isEmpty, !page.isClosing else { continue }
-      let host = page.url?.host().flatMap { $0.isEmpty ? nil : $0 }
+      let host = page.url.flatMap(HostDisplay.host(of:))
       if let index = loss.sites.firstIndex(where: { $0.host == host }) {
         loss.sites[index].use.formUnion(page.mediaUse)
       } else {
