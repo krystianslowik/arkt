@@ -1,4 +1,5 @@
 import AppKit
+import MemoryDefaults
 @testable import ShellUI
 
 /// The updater of the tests: what it is told is recorded, and what it finds is said by hand. No network, no disk.
@@ -41,20 +42,6 @@ final class FakeUpdateDriver: UpdateDriver {
     if failure == nil { delegate?.foundNothingNewer() }
     delegate?.checkEnded(failure)
   }
-}
-
-/// User defaults that never reach a file. A suite leaves one in ~/Library/Preferences, also once its domain is removed.
-final class MemoryDefaults: UserDefaults, @unchecked Sendable {
-  private var values: [String: Any] = [:]
-
-  init() { super.init(suiteName: "dev.arkt.tests.memory")! }
-
-  override func object(forKey key: String) -> Any? { values[key] }
-  override func string(forKey key: String) -> String? { values[key] as? String }
-  override func bool(forKey key: String) -> Bool { values[key] as? Bool ?? false }
-  override func set(_ value: Any?, forKey key: String) { values[key] = value }
-  override func set(_ value: Bool, forKey key: String) { values[key] = value }
-  override func removeObject(forKey key: String) { values[key] = nil }
 }
 
 /// An update center on the fake, with a fixed clock: Wednesday 30 December 2026, 09:41 in London.
