@@ -45,9 +45,9 @@ public final class UpdateCenter {
   public static let downloadPage = URL(string: "https://github.com/krystianslowik/arkt/releases")!
   static let lastCheckedKey = "updatesLastChecked"
   static let currentVersionKey = "updatesCurrentVersion"
-  /// A security update came out after the one that waited. Arkt checks at its next start, and at each one until a check
-  /// has an answer.
-  static let checksAtStartKey = "updatesCheckAtStart"
+  /// The build of a security update that came out after the one that waited. Arkt checks at each start until it runs
+  /// that build or a later one: a feed that does not name it can be an old one.
+  static let securityBuildKey = "updatesKnownSecurityBuild"
   /// How long a click may wait for its check to begin. Sparkle's look for an installer takes 7 s at most, and two can
   /// come first.
   static let beginLimit = Duration.seconds(20)
@@ -56,6 +56,7 @@ public final class UpdateCenter {
 
   /// This copy's version.
   public let version: String
+  private let build: String
   public private(set) var status: UpdateStatus = .idle {
     didSet {
       guard status != oldValue else { return }
@@ -98,19 +99,20 @@ public final class UpdateCenter {
   private(set) var freeBytes: [Int64] = []
   private var measurement: Task<Void, Never>?
 
-  public convenience init(driver: any UpdateDriver, site: UpdateSite, version: String, defaults: UserDefaults) {
-    self.init(driver: driver, site: UpdateSiteRules(site), version: version, defaults: defaults,
+  public convenience init(driver: any UpdateDriver, site: UpdateSite, version: String, build: String, defaults: UserDefaults) {
+    self.init(driver: driver, site: UpdateSiteRules(site), version: version, build: build, defaults: defaults,
               dates: { UpdateDates() }, announce: AXAnnouncement.post, handover: .app,
               powerOff: NSWorkspace.shared.notificationCenter, sleep: { try await Task.sleep(for: $0) })
   }
 
-  init(driver: any UpdateDriver, site: UpdateSiteRules, version: String, defaults: UserDefaults,
+  init(driver: any UpdateDriver, site: UpdateSiteRules, version: String, build: String, defaults: UserDefaults,
        dates: @escaping @MainActor () -> UpdateDates, announce: @escaping AXAnnouncement.Poster,
        handover: QuitHandover, powerOff: NotificationCenter,
        sleep: @escaping @MainActor (Duration) async throws -> Void) {
     self.driver = driver
     self.site = site
     self.version = version
+    self.build = build
     self.defaults = defaults
     self.dates = dates
     self.announce = announce
@@ -136,7 +138,19 @@ public final class UpdateCenter {
       self?.appBytes = bytes
     }
     driver.start(reportingTo: self)
-    if defaults.bool(forKey: Self.checksAtStartKey) { driver.check() }
+    if let known = knownSecurityBuild {
+      if Self.isBuild(build, before: known) {
+        driver.check()
+      } else {
+        defaults.removeObject(forKey: Self.securityBuildKey)
+      }
+    }
+  }
+
+  private var knownSecurityBuild: String? { defaults.string(forKey: Self.securityBuildKey) }
+
+  private static func isBuild(_ build: String, before other: String) -> Bool {
+    build.compare(other, options: .numeric) == .orderedAscending
   }
 
   // MARK: Settings
@@ -245,7 +259,6 @@ extension UpdateCenter: UpdateDriverDelegate {
     let isLocked = !site.isReplaceable()
     guard !offer.needsUser, !isLocked else {
       status = .byHand(version: offer.version, isLocked: isLocked)
-      defaults.removeObject(forKey: Self.checksAtStartKey)
       return false
     }
     let missing = UpdateSite.missingSpace(archiveBytes: offer.archiveBytes, appBytes: appBytes, free: freeBytes)
@@ -258,10 +271,11 @@ extension UpdateCenter: UpdateDriverDelegate {
   }
 
   public func updateIsReady(_ offer: UpdateOffer, canRestart: Bool) {
+    // The one that waited already comes from another process, and any program can pose as that.
+    guard offer.isTrusted else { return failed(.unverified) }
     if canRestart {
-      defaults.removeObject(forKey: Self.checksAtStartKey)
       status = .ready(version: offer.version, isCritical: offer.isCritical)
-    } else {                                         // it waited already, and says nothing about a later one
+    } else {
       status = .readyAtQuit(version: offer.version, isCritical: offer.isCritical)
     }
     answer()
@@ -283,7 +297,9 @@ extension UpdateCenter: UpdateDriverDelegate {
     default: return
     }
     securityLook?.cancel()
-    defaults.set(true, forKey: Self.checksAtStartKey)
+    if knownSecurityBuild.map({ Self.isBuild($0, before: offer.build) }) ?? true {
+      defaults.set(offer.build, forKey: Self.securityBuildKey)
+    }
   }
 
   public func updateNeedsUser(_ offer: UpdateOffer) {
@@ -293,8 +309,7 @@ extension UpdateCenter: UpdateDriverDelegate {
 
   public func foundNothingNewer() {
     guard status.isBusy else { return }
-    remember(current: version)
-    defaults.removeObject(forKey: Self.checksAtStartKey)
+    remember(current: knownSecurityBuild == nil ? version : nil)
     status = .idle
   }
 
@@ -302,13 +317,12 @@ extension UpdateCenter: UpdateDriverDelegate {
     guard status.isBusy else { return }
     guard offer?.isTrusted != false else { return failed(.unverified) }
     remember(current: nil)
-    defaults.removeObject(forKey: Self.checksAtStartKey)
     status = .needsNewerMacOS(version: offer?.version)
   }
 
   public func checkEnded(_ failure: UpdateFailure?) {
     guard click == nil else { return }               // an earlier check's end; the click's has not begun
-    if status == .checking, defaults.bool(forKey: Self.checksAtStartKey) { checkAgainInAnHour() }
+    if status == .checking, knownSecurityBuild != nil { checkAgainInAnHour() }
     if status.isReady {
       securityLook?.cancel()
       restart = .off
@@ -324,7 +338,7 @@ extension UpdateCenter: UpdateDriverDelegate {
     securityLook?.cancel()
     securityLook = Task { [weak self, sleep] in
       guard (try? await sleep(.seconds(60 * 60))) != nil, !Task.isCancelled, let self,
-            defaults.bool(forKey: Self.checksAtStartKey), checksAutomatically, !status.isReady else { return }
+            knownSecurityBuild != nil, checksAutomatically, !status.isReady else { return }
       driver.check()
     }
   }

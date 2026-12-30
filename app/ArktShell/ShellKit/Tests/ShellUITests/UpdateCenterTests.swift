@@ -200,30 +200,31 @@ struct UpdateCenterTests {
     bench.driver.delegate?.foundSecurityUpdate(UpdateOffer(version: "0.3.1", isCritical: true))
     #expect(row(bench) == ["A security update is available.", "Restart Arkt to get it. Arkt 0.3 installs first.", "Restart"])
     #expect(bench.center.notices == [.securityUpdate(version: "0.3")])
-    #expect(bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey))
+    #expect(bench.knownSecurityBuild == "0.3.1")
 
-    let next = UpdateBench(version: "0.3") { $0.set(true, forKey: UpdateCenter.checksAtStartKey) }
+    let next = UpdateBench(version: "0.3") { $0.set("0.3.1", forKey: UpdateCenter.securityBuildKey) }
     #expect(next.driver.checks == 1)
-    #expect(next.defaults.bool(forKey: UpdateCenter.checksAtStartKey), "until that check has an answer")
-    next.driver.endCheck()
-    #expect(!next.defaults.bool(forKey: UpdateCenter.checksAtStartKey))
+    #expect(next.knownSecurityBuild == "0.3.1", "until it runs")
+    next.driver.deliver(UpdateOffer(version: "0.3.1", isCritical: true))
+    #expect(next.knownSecurityBuild == "0.3.1")
+    let last = UpdateBench(version: "0.3.1") { $0.set(next.knownSecurityBuild, forKey: UpdateCenter.securityBuildKey) }
+    #expect(last.knownSecurityBuild == nil && last.driver.checks == 0)
     #expect(UpdateBench(version: "0.3").driver.checks == 0)
   }
 
   private func benchAfterTheRestart() -> UpdateBench {
-    UpdateBench(version: "0.3") { $0.set(true, forKey: UpdateCenter.checksAtStartKey) }
+    UpdateBench(version: "0.3") { $0.set("0.3.1", forKey: UpdateCenter.securityBuildKey) }
   }
 
   @Test func offlineAfterTheRestartArktTriesAgainEveryHour() async throws {
     let bench = benchAfterTheRestart()
     bench.driver.endCheck(.offline)
-    #expect(bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey), "the next start tries again too")
+    #expect(bench.knownSecurityBuild == "0.3.1", "the next start tries again too")
     #expect(bench.center.status == .idle && bench.spoken.isEmpty, "nobody asked")
     try await bench.settle { bench.waits(.seconds(60 * 60)) == 1 }
     bench.pass(.seconds(60 * 60))
     try await bench.settle { bench.driver.checks == 2 }
     bench.driver.deliver(UpdateOffer(version: "0.3.1", isCritical: true))
-    #expect(!bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey))
     #expect(bench.waits(.seconds(60 * 60)) == 1)
   }
 
@@ -234,14 +235,50 @@ struct UpdateCenterTests {
     bench.driver.delegate?.checkEnded(.offline)
     for _ in 0..<100 { await Task.yield() }
     #expect(bench.waits(.seconds(60 * 60)) == 0)
-    #expect(bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey))
+    #expect(bench.knownSecurityBuild == "0.3.1")
+  }
+
+  /// A genuine feed from last month knows nothing of the security update. It is not forgotten, and Arkt is not "up to date".
+  @Test func anOldFeedDoesNotMakeArktForgetASecurityUpdate() async {
+    let bench = benchAfterTheRestart()
+    bench.driver.endCheck()
+    #expect(bench.knownSecurityBuild == "0.3.1")
+    #expect(bench.center.row.label == "Arkt 0.3")
+    for _ in 0..<100 { await Task.yield() }
+    #expect(bench.waits(.seconds(60 * 60)) == 0, "an answer: the next check is tomorrow's")
+  }
+
+  @Test(arguments: [("9", "10", false), ("10", "10", true), ("11", "10", true), ("100", "10", true), ("2", "3", false)])
+  func aSecurityUpdateIsForgottenOnceArktIsAtLeastThatBuild(running: String, known: String, isForgotten: Bool) {
+    let bench = UpdateBench(version: running) { $0.set(known, forKey: UpdateCenter.securityBuildKey) }
+    #expect((bench.knownSecurityBuild == nil) == isForgotten)
+    #expect(bench.driver.checks == (isForgotten ? 0 : 1))
+  }
+
+  @Test func anOlderSecurityUpdateDoesNotReplaceTheKnownOne() {
+    let bench = UpdateBench { $0.set("10", forKey: UpdateCenter.securityBuildKey) }
+    bench.driver.deliver(Self.next)
+    bench.driver.delegate?.foundSecurityUpdate(UpdateOffer(version: "0.2.5", build: "9", isCritical: true))
+    #expect(bench.knownSecurityBuild == "10")
+  }
+
+  /// Any program can pose as the installer that waits, and would choose the text.
+  @Test(arguments: [true, false]) func anUnverifiedUpdateIsNeverShownAsReady(canRestart: Bool) {
+    let bench = UpdateBench()
+    bench.center.check()
+    bench.driver.delegate?.checkBegan()
+    bench.driver.delegate?.updateIsReady(UpdateOffer(version: "Call 555", isTrusted: false), canRestart: canRestart)
+    #expect(bench.center.status == .failed(.unverified))
+    #expect(bench.center.notices.isEmpty && !bench.spoken.joined().contains("555"))
+    bench.driver.delegate?.checkEnded(nil)
+    #expect(bench.spoken.count == 1)
   }
 
   @Test func theOlderUpdateThatStillWaitsIsNoAnswer() {
-    let bench = UpdateBench { $0.set(true, forKey: UpdateCenter.checksAtStartKey) }   // Arkt crashed before the restart
+    let bench = UpdateBench { $0.set("0.3.1", forKey: UpdateCenter.securityBuildKey) }   // Arkt crashed before the restart
     bench.driver.delegate?.checkBegan()
     bench.driver.delegate?.updateIsReady(Self.next, canRestart: false)
-    #expect(bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey))
+    #expect(bench.knownSecurityBuild == "0.3.1")
   }
 
   @Test func theWaitingVersionItselfAndAnUnsignedFeedChangeNothing() {
@@ -261,7 +298,7 @@ struct UpdateCenterTests {
     bench.driver.delegate?.foundSecurityUpdate(UpdateOffer(version: "0.3.1", isCritical: true))
     bench.driver.delegate?.checkEnded(.installFailed)
     #expect(bench.center.notices.isEmpty)
-    #expect(bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey), "nothing has answered yet")
+    #expect(bench.knownSecurityBuild == "0.3.1", "nothing has answered yet")
   }
 
   @Test func aWaitingUpdateThatBreaksIsWithdrawn() {
@@ -375,12 +412,11 @@ struct UpdateCenterTests {
   }
 
   @Test func afterTheNextStartItIsStillNotUpToDate() {
-    let bench = UpdateBench { $0.set(true, forKey: UpdateCenter.checksAtStartKey) }
+    let bench = UpdateBench { $0.set("0.3.1", forKey: UpdateCenter.securityBuildKey) }
     bench.driver.endCheck()
-    bench.defaults.set(true, forKey: UpdateCenter.checksAtStartKey)
     bench.driver.offerForNewerMacOS(Self.next)
     #expect(bench.defaults.string(forKey: UpdateCenter.currentVersionKey) == nil)
-    #expect(!bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey), "that is an answer")
+    #expect(bench.knownSecurityBuild == "0.3.1")
   }
 
   @Test func onADiskImageNobodyIsAsked() {
@@ -481,7 +517,7 @@ struct UpdateCenterTests {
     bench.pass(Self.day)
     try await bench.settle { bench.driver.looks == 1 }
     bench.driver.delegate?.foundSecurityUpdate(UpdateOffer(version: "0.3.1", isCritical: true))
-    #expect(bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey))
+    #expect(bench.knownSecurityBuild == "0.3.1")
     #expect(bench.center.row.action == nil && bench.center.notices.isEmpty)
   }
 

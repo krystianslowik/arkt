@@ -4,6 +4,8 @@ import Foundation
 public struct UpdateOffer: Equatable, Sendable {
   /// As users read it: "0.3".
   public var version: String
+  /// What tells which of two versions is newer: "7".
+  public var build: String
   public var archiveBytes: Int64
   /// Fixes a serious security problem.
   public var isCritical: Bool
@@ -12,9 +14,11 @@ public struct UpdateOffer: Equatable, Sendable {
   /// The feed that names it is signed by us.
   public var isTrusted: Bool
 
-  public init(version: String, archiveBytes: Int64 = 0, isCritical: Bool = false, needsUser: Bool = false,
+  /// `build`: nil when the version itself says which is newer.
+  public init(version: String, build: String? = nil, archiveBytes: Int64 = 0, isCritical: Bool = false, needsUser: Bool = false,
               isTrusted: Bool = true) {
     self.version = version
+    self.build = build ?? version
     self.archiveBytes = archiveBytes
     self.isCritical = isCritical
     self.needsUser = needsUser

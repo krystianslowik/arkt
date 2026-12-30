@@ -90,7 +90,7 @@ final class UpdateBench {
                               while let self, freeBytes == nil { await Task.yield() }
                               return self?.freeBytes ?? []
                             }),
-      version: version, defaults: defaults,
+      version: version, build: version, defaults: defaults,
       dates: { [unowned self] in UpdateDates(now: now, locale: locale, timeZone: TimeZone(identifier: "Europe/London")!) },
       announce: { [unowned self] text, _ in spoken.append(text) },
       handover: QuitHandover(takeQuitRequests: { [unowned self] in quitRequests.append($0) },
@@ -108,6 +108,8 @@ final class UpdateBench {
     prepare(defaults)
     center.start()
   }
+
+  var knownSecurityBuild: String? { defaults.string(forKey: UpdateCenter.securityBuildKey) }
 
   func waits(_ length: Duration) -> Int { waits.count { $0.length == length } }
 

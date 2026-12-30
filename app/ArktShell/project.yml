@@ -221,6 +221,16 @@ targets:
             print -u2 "error: ARKT_UPDATE_PUBLIC_KEY is not an EdDSA public key: base64 of exactly 32 bytes (Distribution.xcconfig)"
             exit 1
           fi
+          # The curve's points of small order, without their sign bit: for these anyone can make a signature.
+          hex=$(print -rn -- "$ARKT_UPDATE_PUBLIC_KEY" | base64 -D | xxd -p -c 64)
+          zeros=${(l:60::0:)} ones=${(l:60::f:)}
+          case ${hex[1,62]}$(printf %02x $((0x${hex[63,64]} & 0x7f))) in
+            (00${zeros}00|01${zeros}00|ec${ones}7f|ed${ones}7f|ee${ones}7f|\
+            26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05|\
+            c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a)
+              print -u2 "error: ARKT_UPDATE_PUBLIC_KEY is a known weak key (Distribution.xcconfig)"
+              exit 1 ;;
+          esac
           plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
           plutil -replace SUFeedURL -string "$ARKT_UPDATE_FEED" "$plist" || exit 1
           plutil -replace SUPublicEDKey -string "$ARKT_UPDATE_PUBLIC_KEY" "$plist" || exit 1

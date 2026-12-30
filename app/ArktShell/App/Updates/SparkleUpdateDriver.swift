@@ -76,7 +76,9 @@ final class SparkleUpdateDriver: NSObject, UpdateDriver {
   private func found(_ item: SUAppcastItem, at stage: SPUUserUpdateStage,
                      _ reply: @escaping (SPUUserUpdateChoice) -> Void) {
     if stage == .installing {
-      delegate?.updateIsReady(UpdateOffer(item), canRestart: false)
+      let offer = UpdateOffer(item)
+      delegate?.updateIsReady(offer, canRestart: false)
+      if !offer.isTrusted { reply(.dismiss) }      // else no check could run any more
     } else {
       delegate?.updateNeedsUser(UpdateOffer(item))
       reply(.dismiss)
@@ -169,7 +171,8 @@ extension SPUUpdater {
 
 extension UpdateOffer {
   fileprivate init(_ item: SUAppcastItem) {
-    self.init(version: item.displayVersionString, archiveBytes: Int64(clamping: item.contentLength),
+    self.init(version: item.displayVersionString, build: item.versionString,
+              archiveBytes: Int64(clamping: item.contentLength),
               isCritical: item.isCriticalUpdate, needsUser: item.isInformationOnlyUpdate || item.isMajorUpgrade,
               isTrusted: item.signingValidationStatus == .succeeded)
   }

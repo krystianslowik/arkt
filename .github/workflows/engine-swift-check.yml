@@ -154,6 +154,11 @@ jobs:
             exit 1
           fi
           grep "error: ARKT_UPDATE_PUBLIC_KEY is not an EdDSA public key" $RUNNER_TEMP/bad-key.log
+          if build "$(head -c 32 /dev/zero | base64)" > $RUNNER_TEMP/weak-key.log 2>&1; then
+            print "::error::A build with a weak update key succeeded."
+            exit 1
+          fi
+          grep "error: ARKT_UPDATE_PUBLIC_KEY is a known weak key" $RUNNER_TEMP/weak-key.log
           build $key
           contents=$out/Arkt.app/Contents
           expect() {
