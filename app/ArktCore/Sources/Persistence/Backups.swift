@@ -47,18 +47,17 @@ public struct DatabaseLocation: Hashable, Sendable {
 /// Clear Archive takes the entries out of the backups in `Backups` and `BeforeUpdate` (`clearArchive`, #1084), and
 /// offers to delete the copies in `Kept` (`deleteKeptCopies`, #1087).
 enum Backups {
-  /// The backups that were there before some moment.
-  enum Older {
-    case named(Set<String>)
-    /// The folder could not be listed, so each one may be one of them.
-    case unknown
+  /// The backups that were there before the first one of this launch. Shared by all copies of the database value.
+  final class Older: Sendable {
+    private let names = Mutex<Set<String>?>(nil)
 
-    func contains(_ backup: URL) -> Bool {
-      switch self {
-      case .named(let names): names.contains(backup.lastPathComponent)
-      case .unknown: true
-      }
+    /// Takes the first list there is. The launch gives one; when the folder could not be listed then, the first backup
+    /// does, before it writes.
+    func note(_ backups: [URL]) {
+      names.withLock { if $0 == nil { $0 = Set(backups.map(\.lastPathComponent)) } }
     }
+
+    func contains(_ backup: URL) -> Bool { names.withLock { $0?.contains(backup.lastPathComponent) } ?? true }
   }
 
   static func stamp(_ date: Date) -> String { makeStampFormatter().string(from: date) }
@@ -138,7 +137,7 @@ enum Backups {
   }
 
   /// Serializes everything in the process that writes, moves or removes backup files: `write`, `writePreUpdate`,
-  /// `prunePreUpdate`, `removePreUpdate`, `removeExpired`, `clearArchive`, `setAside`, `keepIfSound`,
+  /// `prunePreUpdate`, `removeHalfConverted`, `removeExpired`, `clearArchive`, `setAside`, `keepIfSound`,
   /// `deleteKeptCopies` and `removeLeftovers`. So the free-name check and the temp files of one backup can never race
   /// another. NOT re-entrant (`Mutex` deadlocks or traps on a nested lock): none of these may be called while the lock
   /// is held, that is from `copyLocked`, `moveLocked`, `removeLeftoversLocked`, `removeEntriesLocked` or a closure
@@ -161,7 +160,9 @@ enum Backups {
     let content = try? Content(of: source)
     if content?.isEmpty == true { return nil }
     return try lock.withLock { _ in
-      let newest = try list(in: directory).first
+      let there = try list(in: directory)
+      older?.note(there)
+      let newest = there.first
       let stored = newest.flatMap(checkedContent)
       if let content, content == stored { return nil }
       try beforeCopy()
@@ -203,19 +204,24 @@ enum Backups {
     }
   }
 
-  /// Keeps the newest `DatabaseLocation.preUpdateBackupsKept` pre-update copies that are not expired. Best effort.
-  static func prunePreUpdate(in directory: URL, now: Date) {
+  /// Keeps the newest `DatabaseLocation.preUpdateBackupsKept` pre-update copies that are not expired, or with
+  /// `keepsExpired` also those that are. Best effort.
+  static func prunePreUpdate(in directory: URL, now: Date, keepsExpired: Bool = false) {
     lock.withLock { _ in
       for (index, copy) in ((try? list(in: directory)) ?? []).enumerated()
-      where index >= DatabaseLocation.preUpdateBackupsKept || isExpired(copy, now: now) {
+      where index >= DatabaseLocation.preUpdateBackupsKept || (!keepsExpired && isExpired(copy, now: now)) {
         try? FileManager.default.removeItem(at: copy)
       }
     }
   }
 
-  /// Removes one pre-update copy. Best effort.
-  static func removePreUpdate(_ copy: URL) {
-    lock.withLock { _ in try? FileManager.default.removeItem(at: copy) }
+  /// Removes the copies of half-converted data, once the update is through. Best effort.
+  static func removeHalfConverted(in directory: URL, _ migrator: DatabaseMigrator) {
+    lock.withLock { _ in
+      for copy in (try? list(in: directory)) ?? [] where UpdateMarker.isHalfConverted(copy, migrator) {
+        try? FileManager.default.removeItem(at: copy)
+      }
+    }
   }
 
   /// Removes the expired pre-update copies. Best effort.
@@ -417,8 +423,10 @@ extension ArktDatabase {
       sidebarNeedsRewrite.set(true)
       throw SidebarStoreError.checksumMismatch
     }
-    // Not when the backup failed, and not when the copy from before an update did.
-    if olderBackups == nil { Backups.removeExpired(in: location.preUpdateBackupsDirectory, now: now) }
+    // Not when the backup failed, when the copy from before an update did, or while that copy may still be needed.
+    if olderBackups == nil, !keepsExpiredCopies {
+      Backups.removeExpired(in: location.preUpdateBackupsDirectory, now: now)
+    }
     return made
   }
 }
