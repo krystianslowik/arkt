@@ -50,6 +50,13 @@ public struct UpdateRow: Equatable, Sendable {
       label = "A security update is available."
       caption = "Restart Arkt to get it. Arkt \(new) installs first."
       action = .restart
+    case .readyAtQuit(let new, let isCritical):
+      label = "\(isCritical ? "Security update" : "Arkt") \(new) is ready."
+      caption = "It installs when you quit Arkt."
+      action = nil
+    case .needsNewerMacOS(let new):
+      label = "\(new.map { "Arkt \($0)" } ?? "A newer Arkt") needs a newer macOS."
+      caption = "Update macOS to get it."
     case .failed(.offline):
       label = "Can\u{2019}t check for updates."
       caption = "Check your internet connection."

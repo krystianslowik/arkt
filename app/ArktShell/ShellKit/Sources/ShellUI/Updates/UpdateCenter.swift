@@ -25,10 +25,13 @@ public protocol UpdateDriverDelegate: AnyObject {
   func checkBegan()
   /// Before anything is downloaded; false: leave it.
   func shouldDownload(_ offer: UpdateOffer) -> Bool
-  func updateIsReady(_ offer: UpdateOffer)
+  /// `canRestart`: false when the installer would open a window of its own.
+  func updateIsReady(_ offer: UpdateOffer, canRestart: Bool)
   /// The installer will not go on without the user.
   func updateNeedsUser(_ offer: UpdateOffer)
   func foundNothingNewer()
+  /// There is a newer version, but not for this macOS. nil: the driver does not know which.
+  func foundOnlyForNewerMacOS(_ offer: UpdateOffer?)
   func foundSecurityUpdate(_ offer: UpdateOffer)
   /// The driver is done, with an update that waited too: that one does not install any more.
   func checkEnded(_ failure: UpdateFailure?)
@@ -86,16 +89,25 @@ public final class UpdateCenter {
 
   private enum Restart { case off, asked, quitting }
   private var restart: Restart = .off
+  private var powerOffObserver: (any NSObjectProtocol)?
+  private let powerOffCenter: NotificationCenter
+
+  /// Measured off the main actor and before the question, so nothing waits for the disk. What is not known yet does not
+  /// stop a download: a full disk then ends it.
+  private var appBytes: Int64 = 0
+  private(set) var freeBytes: [Int64] = []
+  private var measurement: Task<Void, Never>?
 
   public convenience init(driver: any UpdateDriver, site: UpdateSite, version: String, defaults: UserDefaults) {
     self.init(driver: driver, site: UpdateSiteRules(site), version: version, defaults: defaults,
               dates: { UpdateDates() }, announce: AXAnnouncement.post, handover: .app,
-              sleep: { try await Task.sleep(for: $0) })
+              powerOff: NSWorkspace.shared.notificationCenter, sleep: { try await Task.sleep(for: $0) })
   }
 
   init(driver: any UpdateDriver, site: UpdateSiteRules, version: String, defaults: UserDefaults,
        dates: @escaping @MainActor () -> UpdateDates, announce: @escaping AXAnnouncement.Poster,
-       handover: QuitHandover, sleep: @escaping @MainActor (Duration) async throws -> Void) {
+       handover: QuitHandover, powerOff: NotificationCenter,
+       sleep: @escaping @MainActor (Duration) async throws -> Void) {
     self.driver = driver
     self.site = site
     self.version = version
@@ -104,11 +116,25 @@ public final class UpdateCenter {
     self.announce = announce
     self.handover = handover
     self.sleep = sleep
+    powerOffCenter = powerOff
+    // The Mac logs out while a page holds the restart back: the update still installs, but nothing opens Arkt again.
+    powerOffObserver = powerOff.addObserver(forName: NSWorkspace.willPowerOffNotification, object: nil,
+                                            queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated { self?.restart = .off }
+    }
+  }
+
+  isolated deinit {
+    if let powerOffObserver { powerOffCenter.removeObserver(powerOffObserver) }
   }
 
   /// From here on the driver checks. A copy that cannot be replaced where it is asks nobody.
   public func start() {
     guard !site.isMisplaced else { return status = .misplaced }
+    Task { [weak self, site] in
+      let bytes = await site.appBytes()
+      self?.appBytes = bytes
+    }
     driver.start(reportingTo: self)
     if defaults.bool(forKey: Self.checksAtStartKey) { driver.check() }
   }
@@ -131,7 +157,7 @@ public final class UpdateCenter {
   /// Check for Updates, in the menu and in Settings.
   public func check() {
     switch status {
-    case .ready, .readyBeforeSecurityUpdate, .misplaced: announce(row.spokenText, .medium)      // nothing to ask: the row has the answer
+    case .ready, .readyBeforeSecurityUpdate, .readyAtQuit, .misplaced: announce(row.spokenText, .medium)      // nothing to ask: the row has the answer
     default:
       isAwaited = true
       guard !status.isBusy else { return }           // that check answers
@@ -150,7 +176,7 @@ public final class UpdateCenter {
   /// The user confirmed it. Arkt quits first, and only a quit that nothing can stop any more tells the installer: told
   /// earlier, it would open Arkt again after a later, ordinary quit when a page held this one back.
   private func beginRestart() {
-    guard status.isReady, restart == .off else { return }
+    guard status.canRestart, restart == .off else { return }
     restart = .asked
     quit { [weak self] outcome in
       guard let self else { return }
@@ -168,7 +194,7 @@ public final class UpdateCenter {
 
   /// Nothing can stop the quit now. Ends once the installer has the message, or after `QuitHandover.limit`.
   public func finishQuit() async {
-    guard restart == .quitting, status.isReady else { return }
+    guard restart == .quitting, status.canRestart else { return }
     restart = .off
     await handover.run { driver.installAndReopen() }
   }
@@ -202,6 +228,12 @@ extension UpdateCenter: UpdateDriverDelegate {
     guard !status.isReady, !status.isBusy else { return }
     earlier = status
     status = .checking
+    measurement?.cancel()
+    freeBytes = []                                   // the user may have made room since
+    measurement = Task { [weak self, site] in
+      let bytes = await site.freeBytes()
+      if !Task.isCancelled { self?.freeBytes = bytes }
+    }
   }
 
   public func shouldDownload(_ offer: UpdateOffer) -> Bool {
@@ -216,7 +248,7 @@ extension UpdateCenter: UpdateDriverDelegate {
       defaults.removeObject(forKey: Self.checksAtStartKey)
       return false
     }
-    let missing = site.missingSpace(offer.archiveBytes)
+    let missing = UpdateSite.missingSpace(archiveBytes: offer.archiveBytes, appBytes: appBytes, free: freeBytes)
     guard missing == 0 else {
       status = .needsSpace(version: offer.version, missing: missing)
       return false
@@ -225,10 +257,13 @@ extension UpdateCenter: UpdateDriverDelegate {
     return true
   }
 
-  public func updateIsReady(_ offer: UpdateOffer) {
-    // Not downloaded now: it waited already, and says nothing about a later one.
-    if case .downloading = status { defaults.removeObject(forKey: Self.checksAtStartKey) }
-    status = .ready(version: offer.version, isCritical: offer.isCritical)
+  public func updateIsReady(_ offer: UpdateOffer, canRestart: Bool) {
+    if canRestart {
+      defaults.removeObject(forKey: Self.checksAtStartKey)
+      status = .ready(version: offer.version, isCritical: offer.isCritical)
+    } else {                                         // it waited already, and says nothing about a later one
+      status = .readyAtQuit(version: offer.version, isCritical: offer.isCritical)
+    }
     answer()
     securityLook?.cancel()
     guard !offer.isCritical else { return }
@@ -240,8 +275,13 @@ extension UpdateCenter: UpdateDriverDelegate {
   }
 
   public func foundSecurityUpdate(_ offer: UpdateOffer) {
-    guard offer.isTrusted, case .ready(let version, isCritical: false) = status, offer.version != version else { return }
-    status = .readyBeforeSecurityUpdate(version: version)
+    guard offer.isTrusted else { return }
+    switch status {
+    case .ready(let version, isCritical: false) where version != offer.version:
+      status = .readyBeforeSecurityUpdate(version: version)
+    case .readyAtQuit(let version, isCritical: false) where version != offer.version: break
+    default: return
+    }
     securityLook?.cancel()
     defaults.set(true, forKey: Self.checksAtStartKey)
   }
@@ -256,6 +296,14 @@ extension UpdateCenter: UpdateDriverDelegate {
     remember(current: version)
     defaults.removeObject(forKey: Self.checksAtStartKey)
     status = .idle
+  }
+
+  public func foundOnlyForNewerMacOS(_ offer: UpdateOffer?) {
+    guard status.isBusy else { return }
+    guard offer?.isTrusted != false else { return failed(.unverified) }
+    remember(current: nil)
+    defaults.removeObject(forKey: Self.checksAtStartKey)
+    status = .needsNewerMacOS(version: offer?.version)
   }
 
   public func checkEnded(_ failure: UpdateFailure?) {
@@ -306,12 +354,13 @@ extension UpdateCenter: UpdateDriverDelegate {
 struct UpdateSiteRules {
   var isMisplaced = false
   var isReplaceable: @MainActor () -> Bool = { true }
-  var missingSpace: @MainActor (Int64) -> Int64 = { _ in 0 }
+  var appBytes: @MainActor () async -> Int64 = { 0 }
+  var freeBytes: @MainActor () async -> [Int64] = { [] }
 }
 
 extension UpdateSiteRules {
   init(_ site: UpdateSite) {
     self.init(isMisplaced: site.isMisplaced, isReplaceable: { site.isReplaceable },
-              missingSpace: { site.missingSpace(archiveBytes: $0) })
+              appBytes: { await site.appBytes() }, freeBytes: { await site.freeBytes() })
   }
 }

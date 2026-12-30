@@ -71,12 +71,12 @@ final class SparkleUpdateDriver: NSObject, UpdateDriver {
     install = nil
   }
 
-  /// Sparkle wants the user: an installer from an earlier run waits already, or it needs a password.
+  /// Sparkle wants the user: an installer from an earlier run waits already, or it needs a password. Without a reply the
+  /// waiting one still installs when Arkt ends. The reply would open Sparkle's progress window, so nobody can give it.
   private func found(_ item: SUAppcastItem, at stage: SPUUserUpdateStage,
                      _ reply: @escaping (SPUUserUpdateChoice) -> Void) {
     if stage == .installing {
-      install = { reply(.install) }                // unanswered, it still installs when Arkt ends
-      delegate?.updateIsReady(UpdateOffer(item))
+      delegate?.updateIsReady(UpdateOffer(item), canRestart: false)
     } else {
       delegate?.updateNeedsUser(UpdateOffer(item))
       reply(.dismiss)
@@ -99,11 +99,16 @@ extension SparkleUpdateDriver: SPUUpdaterDelegate {
   func updater(_ updater: SPUUpdater, willInstallUpdateOnQuit item: SUAppcastItem,
                immediateInstallationBlock: @escaping () -> Void) -> Bool {
     install = immediateInstallationBlock
-    delegate?.updateIsReady(UpdateOffer(item))
+    delegate?.updateIsReady(UpdateOffer(item), canRestart: true)
     return true                                      // false would end the session, and the block with it
   }
 
-  func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: any Error) { delegate?.foundNothingNewer() }
+  func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: any Error) {
+    let info = (error as NSError).userInfo
+    let reason = (info[SPUNoUpdateFoundReasonKey] as? NSNumber)?.int32Value
+    guard reason == SPUNoUpdateFoundReason.systemIsTooOld.rawValue else { return delegate?.foundNothingNewer() ?? () }
+    delegate?.foundOnlyForNewerMacOS((info[SPULatestAppcastItemFoundKey] as? SUAppcastItem).map { UpdateOffer($0) })
+  }
 
   func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
     install = nil

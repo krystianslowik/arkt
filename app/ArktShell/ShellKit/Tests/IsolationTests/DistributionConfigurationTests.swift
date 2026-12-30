@@ -151,6 +151,30 @@ struct DistributionConfigurationTests {
     #expect(try Self.text("App/Updates/AppUpdates.swift").contains("static let isOffered = false"))
   }
 
+  /// The code of a function, without its comments.
+  static func body(of function: String, in path: String) throws -> [String] {
+    let lines = try text(path).split(separator: "\n", omittingEmptySubsequences: false)
+    let start = try #require(lines.firstIndex { $0.contains("func \(function)(") }, "\(path): \(function)")
+    let end = try #require(lines[start...].firstIndex(of: "  }"), "\(path): \(function)")
+    return lines[start..<end].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.hasPrefix("//") }
+  }
+
+  /// The restart (#126) crosses the app's own files, which no test runs. Without the cancel, "Stay" on a page and then
+  /// an ordinary quit would open Arkt again.
+  @Test(arguments: [
+    ("App/AppComposition.swift", "start", "connectRestart(to: session)"),
+    ("App/AppComposition.swift", "connectRestart", "session.updates?.quit = { [weak self] done in self?.quitToRestart(done: done) }"),
+    ("App/AppComposition.swift", "prepareForTermination", "session?.updates?.quitBegan()"),
+    ("App/AppComposition.swift", "terminationCancelled", "session?.updates?.quitCancelled()"),
+    ("App/Engine/ChromiumShell.swift", "engineWillBeginTerminating", "composition.prepareForTermination()"),
+    ("App/Engine/ChromiumShell.swift", "engineDidCancelTerminating", "composition.terminationCancelled()"),
+    ("App/Engine/ChromiumShell.swift", "engineWillTerminate", "let restart = Task { await composition.session?.updates?.finishQuit() }"),
+    ("App/Engine/ChromiumShell.swift", "engineWillTerminate", "await restart.value"),
+  ])
+  func theQuitReachesTheUpdater(path: String, function: String, call: String) throws {
+    #expect(try Self.body(of: function, in: path).contains { $0.hasPrefix(call) }, "\(function) without \(call)")
+  }
+
   // MARK: - Overrides and test switches are compiled out
 
   /// Source lines of `App/` that read an `ARKT_*` override, parse a test switch or reach the contract runner, with the

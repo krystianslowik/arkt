@@ -1,3 +1,4 @@
+import AppKit
 import EngineAPI
 import Foundation
 import Testing
@@ -115,7 +116,7 @@ struct UpdateCenterTests {
 
   @Test func theEndOfAnEarlierCheckIsNotTheAnswerToALaterClick() {
     let bench = UpdateBench()
-    bench.missingSpace = 1
+    bench.isReplaceable = false
     bench.driver.delegate?.checkBegan()
     _ = bench.driver.delegate?.shouldDownload(Self.next)
     bench.driver.isBusy = true
@@ -158,7 +159,7 @@ struct UpdateCenterTests {
     #expect(bench.driver.delegate?.shouldDownload(Self.next) == true)
     #expect(row(bench) == ["Downloading Arkt 0.3...", "You can keep browsing.", "Check for Updates"])
     #expect(bench.center.notices.isEmpty)
-    bench.driver.delegate?.updateIsReady(Self.next)
+    bench.driver.delegate?.updateIsReady(Self.next, canRestart: true)
     #expect(row(bench) == ["Arkt 0.3 is ready.", "It installs when you restart or quit Arkt.", "Restart"])
     #expect(bench.center.notices == [.update(version: "0.3")])
     #expect(changes == 3)
@@ -239,7 +240,7 @@ struct UpdateCenterTests {
   @Test func theOlderUpdateThatStillWaitsIsNoAnswer() {
     let bench = UpdateBench { $0.set(true, forKey: UpdateCenter.checksAtStartKey) }   // Arkt crashed before the restart
     bench.driver.delegate?.checkBegan()
-    bench.driver.delegate?.updateIsReady(Self.next)
+    bench.driver.delegate?.updateIsReady(Self.next, canRestart: false)
     #expect(bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey))
   }
 
@@ -309,13 +310,77 @@ struct UpdateCenterTests {
     #expect(bench.center.status == .idle, "nobody asked this time")
   }
 
-  @Test func aFullDiskSaysHowMuchToFree() {
+  @Test func aFullDiskSaysHowMuchToFree() async throws {
     let bench = UpdateBench()
-    bench.missingSpace = 1_110_000_000
+    bench.freeBytes = [90_000_000]
     bench.driver.delegate?.checkBegan()
+    try await bench.settle { bench.center.freeBytes == [90_000_000] }
     #expect(bench.driver.delegate?.shouldDownload(Self.next) == false)
     bench.driver.delegate?.checkEnded(.checkFailed)
     #expect(row(bench) == ["Not enough space for Arkt 0.3.", "Free up 1.2 GB on this disk.", "Check for Updates"])
+  }
+
+  @Test func theAppCountsForTheSpaceToo() async throws {
+    let bench = UpdateBench { _ in }
+    bench.freeBytes = [2_000_000_000]
+    bench.driver.delegate?.checkBegan()
+    try await bench.settle { bench.center.freeBytes == [2_000_000_000] }
+    #expect(bench.driver.delegate?.shouldDownload(Self.next) == true)
+    let large = UpdateBench(appBytes: 1_000_000_000)
+    large.freeBytes = [2_000_000_000]
+    large.driver.delegate?.checkBegan()
+    try await large.settle { large.center.freeBytes == [2_000_000_000] }
+    #expect(large.driver.delegate?.shouldDownload(Self.next) == false)
+    #expect(large.center.status == .needsSpace(version: "0.3", missing: 700_000_000))
+  }
+
+  /// Neither the start nor the driver's question waits for the disk, and an old answer does not count for a new check.
+  @Test func aSlowDiskHoldsNothingUp() async throws {
+    let bench = UpdateBench()
+    bench.freeBytes = [0]
+    bench.driver.delegate?.checkBegan()
+    try await bench.settle { bench.center.freeBytes == [0] }
+    bench.driver.deliver(Self.next)
+    #expect(bench.center.status == .needsSpace(version: "0.3", missing: 1_200_000_000))
+    bench.driver.delegate?.checkEnded(nil)
+    bench.freeBytes = nil
+    bench.driver.delegate?.checkBegan()
+    try await bench.settle { bench.measurements == 2 }
+    #expect(bench.driver.delegate?.shouldDownload(Self.next) == true)
+    bench.freeBytes = []
+  }
+
+  // MARK: Only for a newer macOS
+
+  @Test func anUpdateForANewerMacOSIsNotUpToDate() {
+    let bench = UpdateBench()
+    bench.center.check()
+    bench.driver.offerForNewerMacOS(Self.next)
+    #expect(row(bench) == ["Arkt 0.3 needs a newer macOS.", "Update macOS to get it.", "Check for Updates"])
+    #expect(bench.spoken == ["Arkt 0.3 needs a newer macOS. Update macOS to get it."])
+    #expect(bench.center.notices.isEmpty)
+    bench.driver.endCheck(.offline)
+    #expect(bench.center.status == .needsNewerMacOS(version: "0.3"), "still true")
+    bench.driver.endCheck()
+    #expect(bench.center.row.label == "Arkt is up to date.", "the feed no longer has it")
+  }
+
+  @Test func aNewerMacOSWithoutAVersionAndFromAnUnsignedFeed() {
+    let bench = UpdateBench()
+    bench.driver.offerForNewerMacOS(nil)
+    #expect(bench.center.row.label == "A newer Arkt needs a newer macOS.")
+    bench.center.check()
+    bench.driver.offerForNewerMacOS(UpdateOffer(version: "9.9", isTrusted: false))
+    #expect(bench.center.status == .failed(.unverified))
+  }
+
+  @Test func afterTheNextStartItIsStillNotUpToDate() {
+    let bench = UpdateBench { $0.set(true, forKey: UpdateCenter.checksAtStartKey) }
+    bench.driver.endCheck()
+    bench.defaults.set(true, forKey: UpdateCenter.checksAtStartKey)
+    bench.driver.offerForNewerMacOS(Self.next)
+    #expect(bench.defaults.string(forKey: UpdateCenter.currentVersionKey) == nil)
+    #expect(!bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey), "that is an answer")
   }
 
   @Test func onADiskImageNobodyIsAsked() {
@@ -384,6 +449,54 @@ struct UpdateCenterTests {
     #expect(bench.driver.installs == 0)
     bench.center.perform(.update(version: "0.3"))
     #expect(quits().count == 2, "Restart works again")
+  }
+
+  /// The installer waited before this start: its Restart would show a window of its own, so Arkt offers none.
+  @Test func anUpdateFromAnEarlierRunOnlyInstallsAtQuit() async {
+    let bench = UpdateBench()
+    var quits = 0
+    bench.center.quit = { _ in quits += 1 }
+    bench.center.check()
+    bench.driver.delegate?.checkBegan()
+    bench.driver.delegate?.updateIsReady(Self.next, canRestart: false)
+    #expect(row(bench) == ["Arkt 0.3 is ready.", "It installs when you quit Arkt.", nil])
+    #expect(bench.spoken == ["Arkt 0.3 is ready. It installs when you quit Arkt."])
+    #expect(bench.center.notices.isEmpty, "the banner has nothing but Restart")
+    bench.center.perform(.update(version: "0.3"))
+    #expect(quits == 0)
+    bench.center.check()
+    #expect(bench.driver.checks == 1 && bench.spoken.count == 2)
+    bench.center.quitBegan()
+    await finish(bench)
+    #expect(bench.driver.installs == 0)
+    bench.driver.delegate?.updateIsReady(UpdateOffer(version: "0.3.1", isCritical: true), canRestart: false)
+    #expect(bench.center.row.label == "Security update 0.3.1 is ready.")
+  }
+
+  @Test func aSecurityUpdateBehindOneFromAnEarlierRunIsFetchedAtTheNextStart() async throws {
+    let bench = UpdateBench()
+    bench.driver.delegate?.checkBegan()
+    bench.driver.delegate?.updateIsReady(Self.next, canRestart: false)
+    try await bench.settle { bench.waits(Self.day) == 1 }
+    bench.pass(Self.day)
+    try await bench.settle { bench.driver.looks == 1 }
+    bench.driver.delegate?.foundSecurityUpdate(UpdateOffer(version: "0.3.1", isCritical: true))
+    #expect(bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey))
+    #expect(bench.center.row.action == nil && bench.center.notices.isEmpty)
+  }
+
+  /// The user confirmed Restart, a page asks "Leave this page?", and the Mac logs out: Arkt must not open again.
+  @Test(arguments: [true, false]) func aLogoutTakesTheRestartBack(quitHasBegun: Bool) async {
+    let (bench, quits) = readyBench()
+    bench.center.perform(.update(version: "0.3"))
+    if quitHasBegun { bench.center.quitBegan() }
+    bench.powerOff.post(name: NSWorkspace.willPowerOffNotification, object: nil)
+    bench.center.quitBegan()
+    await finish(bench)
+    #expect(bench.driver.installs == 0)
+    bench.center.quitCancelled()
+    bench.center.perform(.update(version: "0.3"))
+    #expect(quits().count == 2, "a logout that was cancelled leaves Restart as it was")
   }
 
   @Test func withoutAReceiptTheQuitGoesOnAfterTheLimit() async throws {
@@ -455,10 +568,12 @@ struct UpdateRulesTests {
     try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
     try Data(count: 3_000_000).write(to: app.appending(path: "file"))
-    let site = await UpdateSite.measure(folder.appending(path: "Arkt.app"))
+    let site = UpdateSite(folder.appending(path: "Arkt.app"))
     #expect(!site.isMisplaced)
     #expect(site.isReplaceable)
-    #expect(site.missingSpace(archiveBytes: .max / 2) > .max / 4)
+    #expect(await site.appBytes() >= 3_000_000)
+    let free = await site.freeBytes()
+    #expect(free.count == 2 && free.allSatisfy { $0 >= 0 })
     try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
     #expect(!site.isReplaceable)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)

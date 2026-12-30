@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 @testable import ShellUI
 
 /// The updater of the tests: what it is told is recorded, and what it finds is said by hand. No network, no disk.
@@ -25,7 +25,14 @@ final class FakeUpdateDriver: UpdateDriver {
   func deliver(_ offer: UpdateOffer) {
     delegate?.checkBegan()
     guard delegate?.shouldDownload(offer) == true else { return delegate?.checkEnded(nil) ?? () }
-    delegate?.updateIsReady(offer)
+    delegate?.updateIsReady(offer, canRestart: true)
+  }
+
+  /// A whole check that finds only a version this macOS is too old for.
+  func offerForNewerMacOS(_ offer: UpdateOffer?) {
+    delegate?.checkBegan()
+    delegate?.foundOnlyForNewerMacOS(offer)
+    delegate?.checkEnded(.checkFailed)
   }
 
   /// A whole check that finds nothing, or fails.
@@ -46,7 +53,11 @@ final class UpdateBench {
   var now = Date(timeIntervalSince1970: 1_798_623_660)
   var locale = Locale(identifier: "en_GB")
   var isReplaceable = true
-  var missingSpace: Int64 = 0
+  var appBytes: Int64 = 0
+  /// What the disk says; nil: it has not answered yet.
+  var freeBytes: [Int64]? = []
+  private(set) var measurements = 0
+  let powerOff = NotificationCenter()
   var spoken: [String] = []
   var quitRequests: [@MainActor () -> Void] = []
   /// Ends the wait for the installer's receipt.
@@ -55,18 +66,26 @@ final class UpdateBench {
   private var waits: [(length: Duration, end: AsyncStream<Void>.Continuation)] = []
   private(set) var center: UpdateCenter!
 
-  init(version: String = "0.2", isMisplaced: Bool = false, prepare: (UserDefaults) -> Void = { _ in }) {
+  init(version: String = "0.2", isMisplaced: Bool = false, appBytes: Int64 = 0,
+       prepare: (UserDefaults) -> Void = { _ in }) {
     suiteName = "\(Self.suite).\(UUID().uuidString)"
     defaults = UserDefaults(suiteName: suiteName)!
+    self.appBytes = appBytes
     center = UpdateCenter(
       driver: driver,
       site: UpdateSiteRules(isMisplaced: isMisplaced, isReplaceable: { [unowned self] in isReplaceable },
-                            missingSpace: { [unowned self] _ in missingSpace }),
+                            appBytes: { [weak self] in self?.appBytes ?? 0 },
+                            freeBytes: { [weak self] in
+                              self?.measurements += 1
+                              while let self, freeBytes == nil { await Task.yield() }
+                              return self?.freeBytes ?? []
+                            }),
       version: version, defaults: defaults,
       dates: { [unowned self] in UpdateDates(now: now, locale: locale, timeZone: TimeZone(identifier: "Europe/London")!) },
       announce: { [unowned self] text, _ in spoken.append(text) },
       handover: QuitHandover(takeQuitRequests: { [unowned self] in quitRequests.append($0) },
                              sleep: { [unowned self] _ in await withCheckedContinuation { self.endWait.append($0) } }),
+      powerOff: powerOff,
       sleep: { [weak self] length in
         let (stream, end) = AsyncStream.makeStream(of: Void.self)
         self?.waits.append((length, end))

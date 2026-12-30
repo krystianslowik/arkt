@@ -60,11 +60,17 @@ final class UpdatesPictureTests: XCTestCase {
       $0.driver.deliver(UpdateOffer(version: "0.3"))
       $0.driver.delegate?.foundSecurityUpdate(UpdateOffer(version: "0.3.1", isCritical: true))
     }),
+    ("06c-ready-at-quit", {
+      $0.driver.delegate?.checkBegan()
+      $0.driver.delegate?.updateIsReady(UpdateOffer(version: "0.3"), canRestart: false)
+    }),
     ("07-offline", { $0.fail(.offline) }),
     ("07b-server", { $0.fail(.checkFailed) }),
     ("08-disk", { bench in
-      bench.missingSpace = 1_150_000_000
-      bench.driver.deliver(UpdateOffer(version: "0.3"))
+      bench.freeBytes = [50_000_000]
+      bench.driver.delegate?.checkBegan()
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
+      bench.driver.deliver(UpdateOffer(version: "0.3", archiveBytes: 200_000_000))
     }),
     ("09-unverified", { $0.fail(.unverified) }),
     ("09b-not-installed", { $0.fail(.installFailed) }),
@@ -73,6 +79,7 @@ final class UpdatesPictureTests: XCTestCase {
       bench.driver.deliver(UpdateOffer(version: "0.3"))
     }),
     ("10b-major", { $0.driver.deliver(UpdateOffer(version: "1.0", needsUser: true)) }),
+    ("10c-newer-macos", { $0.driver.offerForNewerMacOS(UpdateOffer(version: "0.3")) }),
     ("11-move", { _ in }),
   ]
 

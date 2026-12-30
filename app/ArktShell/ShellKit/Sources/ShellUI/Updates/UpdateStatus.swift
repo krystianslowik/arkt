@@ -70,10 +70,14 @@ public enum UpdateStatus: Equatable, Sendable {
   case ready(version: String, isCritical: Bool)
   /// `version` waits as in `ready`, and a security update came out after it. That one can only follow a restart.
   case readyBeforeSecurityUpdate(version: String)
+  /// It waits since before this start. It installs when Arkt ends, but a Restart would show the installer's own window.
+  case readyAtQuit(version: String, isCritical: Bool)
   case failed(UpdateFailure)
   case needsSpace(version: String, missing: Int64)
   /// Only the user can install it, from the download page. `isLocked`: this account may not replace Arkt.
   case byHand(version: String, isLocked: Bool)
+  /// This macOS is too old for it. `version` is nil when the installer does not name it.
+  case needsNewerMacOS(version: String?)
   /// Arkt runs from a disk image or another place that cannot change.
   case misplaced
 
@@ -86,6 +90,10 @@ public enum UpdateStatus: Equatable, Sendable {
 
   /// An update waits for Arkt to end.
   var isReady: Bool {
+    if case .readyAtQuit = self { true } else { canRestart }
+  }
+
+  var canRestart: Bool {
     switch self {
     case .ready, .readyBeforeSecurityUpdate: true
     default: false
@@ -95,7 +103,7 @@ public enum UpdateStatus: Equatable, Sendable {
   /// Still true when a later check could not run.
   var outlivesAFailedCheck: Bool {
     switch self {
-    case .needsSpace, .byHand: true
+    case .needsSpace, .byHand, .needsNewerMacOS: true
     default: false
     }
   }

@@ -11,14 +11,14 @@ enum AppUpdates {
     (Bundle.main.object(forInfoDictionaryKey: $0) as? String)?.isEmpty == false
   }
 
-  static func make() async -> UpdateCenter? {
+  static func make() -> UpdateCenter? {
     guard isOffered else { return nil }
     let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-    return UpdateCenter(driver: SparkleUpdateDriver(), site: await .measure(Bundle.main.bundleURL), version: version,
+    return UpdateCenter(driver: SparkleUpdateDriver(), site: UpdateSite(Bundle.main.bundleURL), version: version,
                         defaults: AppEnvironment.userDefaults)
   }
   #else
   static let isOffered = false
-  static func make() async -> UpdateCenter? { nil }
+  static func make() -> UpdateCenter? { nil }
   #endif
 }

@@ -167,8 +167,8 @@ then shows its own confirmation, which Arkt does not draw. The row updates when 
 
 Updates (#126): Arkt > Check for Updates... opens General and checks; the group's second row has the answer, and
 VoiceOver hears it once. The row changes in place: up to date, checking, downloading, ready (Restart), a security update,
-too little disk space, an update only the user can install (Open Download Page), and Arkt in a place where it cannot be
-replaced. What went wrong in a check nobody asked for is not shown. All texts: `UpdateRow.swift`.
+an update that waits since before this start (no Restart: it installs at quit), one that needs a newer macOS, too little
+disk space, an update only the user can install (Open Download Page), and Arkt in a place where it cannot be replaced. What went wrong in a check nobody asked for is not shown. All texts: `UpdateRow.swift`.
 
 Reset all settings opens the shared dialog sheet of `docs/design/alerts-sheets-toasts.md` on the Settings window
 (destructive button: "Reset Settings"). Clear browsing data opens a sheet of its own

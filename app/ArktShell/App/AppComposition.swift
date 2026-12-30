@@ -149,7 +149,7 @@ final class AppComposition {
     Task.detached(priority: .utility) {
       ArcProfileSnapshot.sweepStale(scratchParent: AppEnvironment.scratchDirectory)
     }
-    async let updates = AppUpdates.make()             // #126
+    let updates = AppUpdates.make()                   // #126
     while true {
       do {
         let location = try await AppEnvironment.databaseLocation()
@@ -164,7 +164,7 @@ final class AppComposition {
         let session = AppSession(state: state, recoveryState: recoveryPages, location: location, engine: engine,
                                  tabHistory: tabHistory,
                                  faviconStore: favicons, shortcutEditor: shortcutEditor, boosts: boosts,
-                                 updates: await updates, hostLookup: hostLookup)
+                                 updates: updates, hostLookup: hostLookup)
         self.session = session
         connectRestart(to: session)
         if engine.developerCommands != nil, !hasDeveloperCommands {
