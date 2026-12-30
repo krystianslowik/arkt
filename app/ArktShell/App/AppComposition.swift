@@ -22,7 +22,8 @@ final class AppComposition {
   /// Shared by Settings and each installed menu; the catalog comes from an untouched menu with every command, as the
   /// engine that decides about some (`hasDeveloperCommands`) may start later.
   private lazy var shortcutEditor = ShortcutEditorModel(
-    catalog: ShortcutCatalog.definitions(from: MainMenu.make(commands: commands, hasDeveloperCommands: true, hasUpdates: true).menu),
+    catalog: ShortcutCatalog.definitions(from: MainMenu.make(commands: commands, hasDeveloperCommands: true,
+                                                                 hasUpdates: true).menu),
     defaults: AppEnvironment.userDefaults)
 
   private let launchLinks = LaunchLinks()
@@ -149,17 +150,17 @@ final class AppComposition {
       ArcProfileSnapshot.sweepStale(scratchParent: AppEnvironment.scratchDirectory)
     }
     async let updates = AppUpdates.make()             // #126
-    let copy = CopyBeforeUpdate()                     // one for all tries: only the first may know that it failed
     while true {
       do {
         let location = try await AppEnvironment.databaseLocation()
-        let state = try await ArktLaunch.openAndLoad(location, now: .now, copy: copy)
+        let state = try await ArktLaunch.openAndLoad(location, now: .now)
         let recoveryPages = try await SettingsStore(database: state.database).loadRecoveryPages(at: .now)
         let boosts = await BoostSaver.load(from: BoostStore(database: state.database))    // #645: before a page loads
         let favicons = await AppEnvironment.faviconStore(in: location)
         // #612. An engine that restores no lists must not leave older ones on disk, where no deletion reaches them.
         let tabHistory = engine.restoresTabHistory ? await TabHistoryStore.open(in: location) : nil
         if !engine.restoresTabHistory { await TabHistoryStore.remove(in: location) }
+        await state.database.finishUpdate()           // nothing below stops the start, so its notice will show
         let session = AppSession(state: state, recoveryState: recoveryPages, location: location, engine: engine,
                                  tabHistory: tabHistory,
                                  faviconStore: favicons, shortcutEditor: shortcutEditor, boosts: boosts,

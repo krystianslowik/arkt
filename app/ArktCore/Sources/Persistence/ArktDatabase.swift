@@ -15,9 +15,14 @@ public struct ArktDatabase: Sendable {
   /// Set when a backup finds that the stored sidebar fails its checksum; the next save then writes it again, also when
   /// it did not change (#1080). Shared by all copies of this value.
   let sidebarNeedsRewrite = Flag()
+  /// Set when `finishUpdate` could not remove the marker; the next save does it. Shared by all copies of this value.
+  let updateNeedsFinish = Flag()
   /// Set by a launch that converted the data without a copy from before (#126): the backups that were there. No
   /// backup made through this value removes one of them, or an expired pre-update copy.
   var olderBackups: Backups.Older?
+  /// Set by a launch that finished the update of an earlier one: no backup made through this value removes an expired
+  /// pre-update copy.
+  var keepsExpiredCopies = false
 
   final class Flag: Sendable {
     private let value = Atomic(false)
@@ -50,9 +55,6 @@ public struct ArktDatabase: Sendable {
   /// What this build would write in a newer format than the file holds.
   enum PendingUpdate { case schema, sidebarFormat }
 
-  /// A pending update, and the migrations the file had when it was found.
-  struct UpdateStart: Equatable { let update: PendingUpdate; let applied: Set<String> }
-
   /// Nil for a new file, and for one that is current. A new archive snapshot format alone is not an update here (see
   /// `ArchiveStore.snapshotFormatVersion`).
   static func pendingUpdate(_ database: some DatabaseReader, migrator: DatabaseMigrator) throws -> PendingUpdate? {
@@ -71,9 +73,10 @@ public struct ArktDatabase: Sendable {
   }
 
   /// `beforeUpdate` runs before any migration when the file has a pending update (#1073), so its caller can copy the
-  /// data that neither a bad migration nor the first save in the new format can then lose.
+  /// data that neither a bad migration nor the first save in the new format can then lose. Nothing is migrated when it
+  /// throws.
   static func open(
-    at url: URL, migrator: DatabaseMigrator, beforeUpdate: ((DatabaseQueue, UpdateStart) -> Void)? = nil,
+    at url: URL, migrator: DatabaseMigrator, beforeUpdate: ((DatabaseQueue, PendingUpdate) throws -> Void)? = nil,
     repair: (URL) throws -> Bool = { try Backups.repairWriteVersion(of: $0) }
   ) throws -> ArktDatabase {
     try createPrivateDirectory(at: url.deletingLastPathComponent())
@@ -94,8 +97,7 @@ public struct ArktDatabase: Sendable {
         }
       }
       if let beforeUpdate, let update = try pendingUpdate(queue, migrator: migrator) {
-        let applied = try queue.read { try migrator.appliedIdentifiers($0) }
-        beforeUpdate(queue, UpdateStart(update: update, applied: applied))
+        try beforeUpdate(queue, update)
       }
       try migrator.migrate(queue)
     } catch {
@@ -140,6 +142,7 @@ public struct ArktDatabase: Sendable {
     // the copy in `Backups/BeforeUpdate/Kept`. Test that with the migration, and name `docs/restore-after-update.md`
     // in the release notes. Before the first such migration ships, Clear Archive must name the kept copy, which still
     // holds the entries, and offer to remove it.
+    // Never set `user_version` in a migration: `UpdateMarker` keeps its note there.
     // A migration that adds a table also adds it to `Backups.Content`, or its changes alone lead to no backup.
     migrator.registerMigration("v1-sidebar") { db in
       try db.execute(sql: """

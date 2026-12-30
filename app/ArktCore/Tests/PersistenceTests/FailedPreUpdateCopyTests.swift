@@ -11,7 +11,7 @@ struct FailedPreUpdateCopyTests {
 
   /// Runs `body` while nothing can be written into `Backups`; what is in there can still be read, unless
   /// `permissions` say otherwise.
-  private static func withReadOnlyBackups<T>(
+  static func withReadOnlyBackups<T>(
     _ location: DatabaseLocation, permissions: Int = 0o500, _ body: () async throws -> T
   ) async throws -> T {
     let backups = location.backupsDirectory
@@ -21,13 +21,13 @@ struct FailedPreUpdateCopyTests {
     return try await body()
   }
 
-  private static func rolling(_ location: DatabaseLocation, at seconds: Double) throws -> URL {
+  static func rolling(_ location: DatabaseLocation, at seconds: Double) throws -> URL {
     try FileManager.default.createDirectory(at: location.backupsDirectory, withIntermediateDirectories: true)
     return location.backupsDirectory.appendingPathComponent(Backups.fileName(for: at(seconds)))
   }
 
   /// A rolling backup of this version at each of `seconds`, titled with its number.
-  private static func putBackups(_ location: DatabaseLocation, at seconds: ClosedRange<Int>) async throws -> [URL] {
+  static func putBackups(_ location: DatabaseLocation, at seconds: ClosedRange<Int>) async throws -> [URL] {
     for second in seconds {
       let database = try ArktDatabase.open(at: try rolling(location, at: Double(second)))
       _ = try await SidebarStore(database: database).save(TestSidebars.make("\(second)"), at: at(Double(second)))
@@ -61,9 +61,10 @@ struct FailedPreUpdateCopyTests {
       #expect(state.outcome == .opened)
       #expect(state.sidebar?.nodes.isEmpty == false)
       #expect(state.copyBeforeUpdateFailed)
+      // Once: the start is through, and the next one has nothing to copy, or can copy it.
+      await state.database.finishUpdate()
       try state.database.close()
 
-      // Once: the next start has nothing to copy, or can copy it.
       let next = try await ArktLaunch.openAndLoad(location, now: Self.at(2), migrator: migrator)
       defer { try? next.database.close() }
       #expect(!next.copyBeforeUpdateFailed)
@@ -176,13 +177,12 @@ struct FailedPreUpdateCopyTests {
     try await withTemporaryDirectory { directory in
       let location = DatabaseLocation(directory: directory)
       try await KeptCopyTests.seed(TestSidebars.make("before"), location)
-      let copy = CopyBeforeUpdate()
       try await Self.withReadOnlyBackups(location) {
-        try await ArktLaunch.openAndLoad(location, now: Self.at(1), migrator: KeptCopyTests.corrected, copy: copy)
+        try await ArktLaunch.openAndLoad(location, now: Self.at(1), migrator: KeptCopyTests.corrected)
           .database.close()
       }
       let state = try await ArktLaunch.openAndLoad(
-        location, now: Self.at(2), migrator: KeptCopyTests.corrected, copy: copy)
+        location, now: Self.at(2), migrator: KeptCopyTests.corrected)
       defer { try? state.database.close() }
       #expect(state.copyBeforeUpdateFailed)
     }
@@ -195,14 +195,13 @@ struct FailedPreUpdateCopyTests {
       try await KeptCopyTests.seed(TestSidebars.make("before"), location)
       var stopped = ArktDatabase.migrator
       stopped.registerMigration("v5-test") { _ in throw DatabaseError(resultCode: .SQLITE_FULL) }
-      let copy = CopyBeforeUpdate()
       await #expect(throws: DatabaseError.self) {
         try await Self.withReadOnlyBackups(location) {
-          _ = try await ArktLaunch.openAndLoad(location, now: Self.at(1), migrator: stopped, copy: copy)
+          _ = try await ArktLaunch.openAndLoad(location, now: Self.at(1), migrator: stopped)
         }
       }
       let state = try await ArktLaunch.openAndLoad(
-        location, now: Self.at(2), migrator: KeptCopyTests.corrected, copy: copy)
+        location, now: Self.at(2), migrator: KeptCopyTests.corrected)
       defer { try? state.database.close() }
       #expect(try PreUpdateBackupTests.preUpdate(location).count == 1)
       #expect(!state.copyBeforeUpdateFailed)
@@ -280,7 +279,8 @@ struct FailedPreUpdateCopyTests {
     }
   }
 
-  /// `Backups` could not even be listed at the start: then nothing at all is removed.
+  /// `Backups` could not even be listed at the start: the first backup that can list it takes that list, so the new
+  /// ones still take turns.
   @Test func nothingIsRemovedWhenTheOlderBackupsAreUnknown() async throws {
     try await withTemporaryDirectory { directory in
       let location = DatabaseLocation(directory: directory)
@@ -295,14 +295,14 @@ struct FailedPreUpdateCopyTests {
       for second in 7...14 {
         made.insert(try await ArktLaunchTests.backup(state.database, location, at: Double(second)), at: 0)
       }
-      #expect(try Backups.list(in: location.backupsDirectory) == made + older)
+      #expect(try Backups.list(in: location.backupsDirectory) == made.prefix(DatabaseLocation.backupsKept) + older)
     }
   }
 
   // MARK: - An update that stops halfway
 
   /// This version and `count` more migrations. The one after `done` stops on a full disk; nil: none does.
-  private static func steps(_ count: Int, done: Int? = nil) -> DatabaseMigrator {
+  static func steps(_ count: Int, done: Int? = nil) -> DatabaseMigrator {
     var migrator = ArktDatabase.migrator
     for step in 0..<count {
       migrator.registerMigration("test-\(step)") { db in
@@ -314,7 +314,7 @@ struct FailedPreUpdateCopyTests {
   }
 
   /// Three copies from earlier updates, one more than a launch keeps.
-  private static func putCopies(_ location: DatabaseLocation) throws -> [URL] {
+  static func putCopies(_ location: DatabaseLocation) throws -> [URL] {
     let folder = location.preUpdateBackupsDirectory
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     for second in 0..<3 {
@@ -332,17 +332,16 @@ struct FailedPreUpdateCopyTests {
       try await KeptCopyTests.seed(TestSidebars.make("before"), location)
       let older = try Self.putCopies(location)
       let backups = try await Self.putBackups(location, at: 1...5)
-      let copy = CopyBeforeUpdate()
       let folder = location.preUpdateBackupsDirectory.path
       try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: folder)
       defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: folder) }
       await #expect(throws: DatabaseError.self) {
         _ = try await ArktLaunch.openAndLoad(
-          location, now: Self.at(6), migrator: Self.steps(2, done: 1), copy: copy)
+          location, now: Self.at(6), migrator: Self.steps(2, done: 1))
       }
       try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: folder)
 
-      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(7), migrator: Self.steps(2), copy: copy)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(7), migrator: Self.steps(2))
       defer { try? state.database.close() }
       #expect(state.outcome == .opened)
       #expect(state.copyBeforeUpdateFailed)
@@ -357,14 +356,13 @@ struct FailedPreUpdateCopyTests {
     try await withTemporaryDirectory { directory in
       let location = DatabaseLocation(directory: directory)
       try await KeptCopyTests.seed(TestSidebars.make("before"), location)
-      let copy = CopyBeforeUpdate()
       for done in 1...3 {
         await #expect(throws: DatabaseError.self) {
           _ = try await ArktLaunch.openAndLoad(
-            location, now: Self.at(Double(done)), migrator: Self.steps(4, done: done), copy: copy)
+            location, now: Self.at(Double(done)), migrator: Self.steps(4, done: done))
         }
       }
-      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(4), migrator: Self.steps(4), copy: copy)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(4), migrator: Self.steps(4))
       defer { try? state.database.close() }
       #expect(!state.copyBeforeUpdateFailed)
       #expect(
@@ -377,16 +375,15 @@ struct FailedPreUpdateCopyTests {
     try await withTemporaryDirectory { directory in
       let location = DatabaseLocation(directory: directory)
       try await KeptCopyTests.seed(TestSidebars.make("before"), location)
-      let copy = CopyBeforeUpdate()
-      try await Self.withReadOnlyBackups(location) {
+      _ = try await Self.withReadOnlyBackups(location) {
         await #expect(throws: DatabaseError.self) {
           _ = try await ArktLaunch.openAndLoad(
-            location, now: Self.at(1), migrator: Self.steps(2, done: 1), copy: copy)
+            location, now: Self.at(1), migrator: Self.steps(2, done: 1))
         }
       }
       var spoiling = Self.steps(1)
       spoiling.registerMigration("test-1") { try $0.execute(sql: "UPDATE sidebar_snapshot SET body = x'00'") }
-      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(2), migrator: spoiling, copy: copy)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(2), migrator: spoiling)
       defer { try? state.database.close() }
       guard case .recreatedEmpty = state.outcome else {
         Issue.record("unexpected outcome \(state.outcome)")
@@ -403,10 +400,9 @@ struct FailedPreUpdateCopyTests {
     try await withTemporaryDirectory { directory in
       let location = DatabaseLocation(directory: directory)
       try PreUpdateBackupTests.seedV5(location.databaseURL)
-      let copy = CopyBeforeUpdate()
       func start(_ second: Double) async throws -> LaunchState {
         try await ArktLaunch.openAndLoad(
-          location, now: Self.at(second), migrator: KeptCopyTests.corrected, copy: copy)
+          location, now: Self.at(second), migrator: KeptCopyTests.corrected)
       }
       for second in 1...2 {
         try await Self.withReadOnlyBackups(location) { try await start(Double(second)).database.close() }
@@ -414,6 +410,7 @@ struct FailedPreUpdateCopyTests {
       let state = try await start(3)
       defer { try? state.database.close() }
       #expect(state.copyBeforeUpdateFailed)
+      #expect(try PreUpdateBackupTests.preUpdate(location).isEmpty)
     }
   }
 
@@ -455,6 +452,197 @@ struct FailedPreUpdateCopyTests {
       defer { try? state.database.close() }
       #expect(state.outcome == .restoredFromBackup(fileName: backup.lastPathComponent, quarantinedAs: nil))
       #expect(state.copyBeforeUpdateFailed)
+    }
+  }
+
+  // MARK: - Quit in between
+
+  /// Stops at step `done` of four, as on a full disk. The next start is a new one: nothing is kept in memory.
+  static func stop(_ location: DatabaseLocation, at second: Double, done: Int) async {
+    await #expect(throws: DatabaseError.self) {
+      _ = try await ArktLaunch.openAndLoad(location, now: at(second), migrator: steps(4, done: done))
+    }
+  }
+
+  static func marker(_ database: ArktDatabase) async throws -> UpdateMarker? {
+    try await database.writer.read(UpdateMarker.read)
+  }
+
+  /// The copy worked, and older ones are there. However often the update stops, they all stay until the data loads;
+  /// then the newest two good ones do.
+  @Test func anUnfinishedUpdateKeepsItsFirstCopy() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try await KeptCopyTests.seed(TestSidebars.make("before"), location)
+      let older = try Self.putCopies(location)
+      for done in 1...3 {
+        await Self.stop(location, at: Double(5 + done), done: done)
+        #expect(try Set(PreUpdateBackupTests.preUpdate(location)).isSuperset(of: older))
+      }
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(9), migrator: Self.steps(4))
+      defer { try? state.database.close() }
+      #expect(!state.copyBeforeUpdateFailed)
+      #expect(try await Self.marker(state.database) == nil)
+      #expect(
+        try PreUpdateBackupTests.preUpdate(location).map(\.lastPathComponent)
+          == [Backups.fileName(for: Self.at(6)), older[0].lastPathComponent])
+    }
+  }
+
+  /// The copy failed, and the app was quit. The start where the data loads says so, and protects what is there.
+  @Test func aFailedCopyIsSaidAfterQuit() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try await KeptCopyTests.seed(TestSidebars.make("before"), location)
+      let older = try Self.putCopies(location)
+      let backups = try await Self.putBackups(location, at: 1...5)
+      let folder = location.preUpdateBackupsDirectory.path
+      try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: folder)
+      defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: folder) }
+      await Self.stop(location, at: 6, done: 1)
+      try FileManager.default.setAttributes([.immutable: false], ofItemAtPath: folder)
+      for _ in 1...2 { await Self.stop(location, at: 7, done: 1) }  // the disk stays full
+
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(8), migrator: Self.steps(4))
+      #expect(state.copyBeforeUpdateFailed)
+      #expect(try PreUpdateBackupTests.preUpdate(location) == older)
+      await state.database.finishUpdate()
+      let made = try await ArktLaunchTests.backup(state.database, location, at: 9)
+      #expect(try Backups.list(in: location.backupsDirectory) == [made] + backups)
+      try state.database.close()
+
+      let next = try await ArktLaunch.openAndLoad(location, now: Self.at(10), migrator: Self.steps(4))
+      defer { try? next.database.close() }
+      #expect(!next.copyBeforeUpdateFailed)
+    }
+  }
+
+  /// The converted data did not load, a backup was restored, and then the start stopped: the file that knew is set
+  /// aside, so the restored one must know. The same for a new empty one.
+  @Test(arguments: [true, false])
+  func aFailedCopyOfDataSetAsideIsSaidAfterQuit(hasBackup: Bool) async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      if hasBackup { _ = try await Self.putBackups(location, at: 0...0) }
+      try await KeptCopyTests.seed(TestSidebars.make("spoiled"), location)
+      let migrator = KeptCopyTests.spoiling("spoiled")
+      try await Self.withReadOnlyBackups(location) {
+        try await ArktLaunch.openAndLoad(location, now: Self.at(1), migrator: migrator).database.close()
+      }
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(2), migrator: migrator)
+      defer { try? state.database.close() }
+      #expect(state.outcome == .opened)
+      #expect(state.copyBeforeUpdateFailed)
+    }
+  }
+
+  /// Stopped before the first migration was done: the file is still the old version. The user went back to it and
+  /// changed something, so the update starts anew, with a new copy.
+  @Test func goingBackToTheOldVersionStartsAnew() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try await KeptCopyTests.seed(TestSidebars.make("before"), location)
+      try await Self.withReadOnlyBackups(location) { await Self.stop(location, at: 1, done: 0) }
+      let old = try await ArktLaunch.openAndLoad(location, now: Self.at(2))
+      #expect(!old.copyBeforeUpdateFailed)
+      let changed = TestSidebars.make("changed")
+      _ = try await SidebarStore(database: old.database).save(changed, at: Self.at(3))
+      try old.database.close()
+
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(4), migrator: Self.steps(4))
+      defer { try? state.database.close() }
+      #expect(!state.copyBeforeUpdateFailed)
+      let copy = try #require(try PreUpdateBackupTests.preUpdate(location).first)
+      #expect(copy.lastPathComponent == Backups.fileName(for: Self.at(4)))
+      #expect(try PreUpdateBackupTests.stored(copy).body == SidebarStorageFormat.encode(changed))
+    }
+  }
+
+  /// A marker nobody removed, and a still newer version: its update makes its own copy, which stays, and an unsaid
+  /// failure is said.
+  @Test(arguments: [true, false])
+  func aStaleMarkerDoesNotSpoilTheNextUpdate(hasCopy: Bool) async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try await KeptCopyTests.seed(TestSidebars.make("before"), location)
+      let first = try await ArktLaunch.openAndLoad(location, now: Self.at(1), migrator: Self.steps(1))
+      let count = Self.steps(1).migrations.count
+      try await first.database.writer.write {
+        try UpdateMarker.write(UpdateMarker(from: count - 1, to: count, hasCopy: hasCopy), $0)
+      }
+      try first.database.close()
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(2), migrator: Self.steps(2))
+      defer { try? state.database.close() }
+      #expect(state.copyBeforeUpdateFailed == !hasCopy)
+      let newest = try PreUpdateBackupTests.preUpdate(location).first
+      #expect(newest?.lastPathComponent == Backups.fileName(for: Self.at(2)))
+    }
+  }
+
+  /// What a full disk does to the marker: when it cannot be written, nothing is converted.
+  @Test func nothingIsConvertedWithoutTheMarker() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      try await KeptCopyTests.seed(TestSidebars.make("before"), location)
+      let bytes = try Data(contentsOf: location.databaseURL)
+      #expect(throws: DatabaseError.self) {
+        _ = try ArktDatabase.open(at: location.databaseURL, migrator: Self.steps(1), beforeUpdate: { _, _ in
+          throw DatabaseError(resultCode: .SQLITE_FULL)
+        })
+      }
+      #expect(try Data(contentsOf: location.databaseURL) == bytes)
+    }
+  }
+
+  @Test func theMarkerIsReadBack() async throws {
+    let database = try ArktDatabase.inMemory()
+    for marker in [
+      UpdateMarker(from: 0, to: 4095, hasCopy: true), UpdateMarker(from: 6, to: 7, hasCopy: false),
+    ] {
+      try await database.writer.write { try UpdateMarker.write(marker, $0) }
+      #expect(try await Self.marker(database) == marker)
+    }
+    await database.finishUpdate()
+    #expect(try await Self.marker(database) == nil)
+    // More migrations than fit: no trap, and nothing false is read back.
+    try await database.writer.write { try UpdateMarker.write(UpdateMarker(from: 5000, to: 5001, hasCopy: true), $0) }
+    #expect(try await Self.marker(database) == nil)
+  }
+
+  /// Another Arkt converted something after this one made its copy: this one stops and leaves the other's marker.
+  @Test func aSecondArktDoesNotOverwriteTheMarker() async throws {
+    let database = try ArktDatabase.inMemory()
+    let migrator = ArktDatabase.migrator
+    let count = migrator.migrations.count
+    let first = UpdateMarker(from: count - 1, to: count, hasCopy: true)
+    try await database.writer.write { try UpdateMarker.write(first, $0) }
+    let second = UpdateMarker(from: count - 1, to: count, hasCopy: false)
+    await #expect(throws: DatabaseError.self) {
+      try await database.writer.write { try second.begin($0, migrator, applied: count - 1) }
+    }
+    #expect(try await Self.marker(database) == first)
+  }
+
+  /// The data was missing, so a backup from before the update was restored and copied: nothing is left to say, now or
+  /// later, and older copies are removed as always.
+  @Test func aRestoredBackupWithACopyLeavesNoMarker() async throws {
+    try await withTemporaryDirectory { directory in
+      let location = DatabaseLocation(directory: directory)
+      let older = try Self.putCopies(location)
+      _ = try await Self.putBackups(location, at: 5...5)
+      let state = try await ArktLaunch.openAndLoad(location, now: Self.at(6), migrator: Self.steps(2))
+      guard case .restoredFromBackup = state.outcome else {
+        Issue.record("unexpected outcome \(state.outcome)")
+        return
+      }
+      #expect(!state.copyBeforeUpdateFailed)
+      let copies = try PreUpdateBackupTests.preUpdate(location)
+      #expect(copies.count == 2 && copies[1] == older[0])
+      #expect(try await Self.marker(state.database) == nil)
+      try state.database.close()
+      let next = try await ArktLaunch.openAndLoad(location, now: Self.at(7), migrator: Self.steps(2))
+      defer { try? next.database.close() }
+      #expect(!next.copyBeforeUpdateFailed)
     }
   }
 }

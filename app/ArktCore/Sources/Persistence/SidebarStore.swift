@@ -52,6 +52,7 @@ public struct SidebarStore: Sendable {
     }
     // Only after the commit: a failed write must be tried again.
     if outcome == .written { database.sidebarNeedsRewrite.set(false) }
+    if database.updateNeedsFinish.isSet { await database.finishUpdate() }
     return outcome
   }
 

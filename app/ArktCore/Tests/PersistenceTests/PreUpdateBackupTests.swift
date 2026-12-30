@@ -404,9 +404,12 @@ struct PreUpdateBackupTests {
         return
       }
       #expect(name == Backups.fileName(for: Self.at(1)))
-      // One fresh copy of what was restored; the one of what could not be read is kept apart (#1087).
+      // One fresh copy of what was restored; the one of what could not be read is kept apart (#1087). After damage the
+      // start itself removes none (#126), so the expired ones go with the first backup.
       let copies = try Self.preUpdate(location)
-      #expect(copies.map(\.lastPathComponent) == [Backups.fileName(for: Self.at(now + 0.001))])
+      #expect(copies.map(\.lastPathComponent) == [now + 0.001, 1, 0].map { Backups.fileName(for: Self.at($0)) })
+      _ = try await state.database.makeBackup(in: location, now: Self.at(now + 1))
+      #expect(try Self.preUpdate(location) == [copies[0]])
       #expect(try Backups.list(in: location.keptBackupsDirectory).map(\.lastPathComponent)
         == [Backups.fileName(for: Self.at(now))])
       #expect(try Self.stored(try #require(copies.first)).body == Self.frozenV5())
