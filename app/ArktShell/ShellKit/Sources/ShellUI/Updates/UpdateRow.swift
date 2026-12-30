@@ -51,27 +51,27 @@ public struct UpdateRow: Equatable, Sendable {
       caption = "Restart Arkt to get it. Arkt \(new) installs first."
       action = .restart
     case .failed(.offline):
-      label = "Can't check for updates."
+      label = "Can\u{2019}t check for updates."
       caption = "Check your internet connection."
     case .failed(.checkFailed):
-      label = "Can't check for updates."
+      label = "Can\u{2019}t check for updates."
       caption = "Try again later."
     case .failed(.unverified):
-      label = "The update wasn't installed."
-      caption = "Arkt couldn't verify where it came from."
+      label = "The update wasn\u{2019}t installed."
+      caption = "Arkt couldn\u{2019}t verify where it came from."
     case .failed(.installFailed), .failed(.needsAdministrator):
-      label = "The update wasn't installed."
+      label = "The update wasn\u{2019}t installed."
       caption = "Try again later."
     case .needsSpace(let new, let missing):
       label = "Not enough space for Arkt \(new)."
       caption = "Free up \(dates.gigabytes(missing)) on this disk."
     case .byHand(let new, let isLocked):
       label = "Arkt \(new) is available."
-      caption = (isLocked ? "This account can't replace Arkt. " : "") + "Install it from the download page."
+      caption = (isLocked ? "This account can\u{2019}t replace Arkt. " : "") + "Install it from the download page."
       action = .openDownloadPage
     case .misplaced:
       label = "Move Arkt to Applications to get updates."
-      caption = "Arkt can't update itself where it is now."
+      caption = "Arkt can\u{2019}t update itself where it is now."
       action = nil
     }
   }

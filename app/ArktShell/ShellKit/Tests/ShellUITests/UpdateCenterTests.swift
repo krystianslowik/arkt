@@ -55,10 +55,10 @@ struct UpdateCenterTests {
 
   @Test func onlyTheUsersCheckReportsWhatWentWrong() {
     for (failure, texts) in [
-      (UpdateFailure.offline, ["Can't check for updates.", "Check your internet connection."]),
-      (.checkFailed, ["Can't check for updates.", "Try again later."]),
-      (.unverified, ["The update wasn't installed.", "Arkt couldn't verify where it came from."]),
-      (.installFailed, ["The update wasn't installed.", "Try again later."]),
+      (UpdateFailure.offline, ["Can\u{2019}t check for updates.", "Check your internet connection."]),
+      (.checkFailed, ["Can\u{2019}t check for updates.", "Try again later."]),
+      (.unverified, ["The update wasn\u{2019}t installed.", "Arkt couldn\u{2019}t verify where it came from."]),
+      (.installFailed, ["The update wasn\u{2019}t installed.", "Try again later."]),
     ] {
       let bench = UpdateBench()
       bench.driver.endCheck(failure)
@@ -182,7 +182,7 @@ struct UpdateCenterTests {
     bench.driver.delegate?.checkBegan()
     #expect(bench.driver.delegate?.shouldDownload(Self.next) == false)
     bench.driver.delegate?.checkEnded(.checkFailed)
-    let texts = ["Arkt 0.3 is available.", "This account can't replace Arkt. Install it from the download page.",
+    let texts = ["Arkt 0.3 is available.", "This account can\u{2019}t replace Arkt. Install it from the download page.",
                  "Open Download Page"]
     #expect(row(bench) == texts)
     bench.driver.endCheck(.offline)
@@ -228,7 +228,7 @@ struct UpdateCenterTests {
     #expect(bench.driver.delegate == nil)
     bench.center.check()
     #expect(bench.driver.checks == 0)
-    #expect(row(bench) == ["Move Arkt to Applications to get updates.", "Arkt can't update itself where it is now.",
+    #expect(row(bench) == ["Move Arkt to Applications to get updates.", "Arkt can\u{2019}t update itself where it is now.",
                            nil])
   }
 

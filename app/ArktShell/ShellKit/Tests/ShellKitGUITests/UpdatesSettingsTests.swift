@@ -118,7 +118,7 @@ final class UpdatesSettingsTests: XCTestCase {
     let bench = UpdateBench(isMisplaced: true)
     let controller = try make(bench.center)
     XCTAssertEqual(texts(controller), ["Move Arkt to Applications to get updates.",
-                                       "Arkt can't update itself where it is now.", nil])
+                                       "Arkt can\u{2019}t update itself where it is now.", nil])
     XCTAssertNil(controller.updatesButton?.superview)
     bench.center.check()
     XCTAssertEqual(bench.driver.checks, 0)
