@@ -1,5 +1,6 @@
 import AppKit
 import EngineAPITestSupport
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -7,22 +8,16 @@ import XCTest
 /// at open, and a new window keeps the defaults.
 @MainActor
 final class SidebarStatePersistenceTests: XCTestCase {
-  private var suiteName = ""
+  /// One per test: a second store over it is a relaunch.
+  private let defaults = MemoryDefaults()
 
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    suiteName = "SidebarStatePersistenceTests.\(UUID().uuidString)"
   }
-
-  override func tearDown() async throws {
-    UserDefaults().removePersistentDomain(forName: suiteName)
-  }
-
-  private func defaults() throws -> UserDefaults { try XCTUnwrap(UserDefaults(suiteName: suiteName)) }
 
   private func store() throws -> SidebarWindowStateStore {
-    SidebarWindowStateStore(defaults: try defaults())
+    SidebarWindowStateStore(defaults: defaults)
   }
 
   private func makeController(_ store: SidebarWindowStateStore) -> ShellWindowController {

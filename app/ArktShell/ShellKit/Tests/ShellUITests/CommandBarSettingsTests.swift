@@ -1,12 +1,11 @@
 import Foundation
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
 @MainActor
 struct CommandBarSettingsTests {
-  private func suite() throws -> UserDefaults {
-    try #require(UserDefaults(suiteName: "CommandBarSettingsTests.\(UUID().uuidString)"))
-  }
+  private func suite() throws -> UserDefaults { MemoryDefaults() }
 
   @Test func defaultsToSuggestionsOn() throws {
     #expect(CommandBarSettings(defaults: try suite()).searchSuggestionsEnabled)

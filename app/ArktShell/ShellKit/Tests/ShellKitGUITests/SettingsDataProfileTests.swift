@@ -2,6 +2,7 @@ import AppKit
 import CoreBridge
 import EngineAPI
 @testable import EngineAPITestSupport
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -10,8 +11,7 @@ import XCTest
 @MainActor
 final class SettingsDataProfileTests: XCTestCase {
   private var controllers: [SettingsWindowController] = []
-  private var suiteName = ""
-  private var defaults = UserDefaults.standard
+  private let defaults = MemoryDefaults()
   private let engine = InMemoryEngine()
   private let work = EngineProfileID("work"), old = EngineProfileID("old")
   private var all: [HistoryProfile] = []
@@ -24,8 +24,6 @@ final class SettingsDataProfileTests: XCTestCase {
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    suiteName = "dev.arkt.tests.settingsProfiles.\(UUID().uuidString)"
-    defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
     all = [HistoryProfile(id: .default, name: "Default"), HistoryProfile(id: work, name: "Work"),
            HistoryProfile(id: old, name: "Old")]
     engine.offersProfiles = true
@@ -40,7 +38,6 @@ final class SettingsDataProfileTests: XCTestCase {
       controller.window?.close()
     }
     controllers = []
-    UserDefaults().removePersistentDomain(forName: suiteName)
   }
 
   private func fill(_ profile: EngineProfileID, extension name: String, site: String, key: ExtensionShortcut.Letter) {

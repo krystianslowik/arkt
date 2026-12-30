@@ -1,6 +1,7 @@
 import AppKit
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import XCTest
 import CoreBridge
 import SidebarModel
@@ -12,7 +13,8 @@ final class ShortcutPriorityWindowTests: XCTestCase {
   private let reload = ShortcutActionID("page.reload"), newTab = ShortcutActionID("newTab")
   private let sidebar = ShortcutActionID("toggleSidebarVisibility")
   private let titles = ["Arkt first", "Website first", "Press twice for Arkt"]
-  private var suite = ""
+  /// One per test: its settings and shortcuts share it.
+  private let defaults = MemoryDefaults()
   private var savedMenu: NSMenu?
   private var close: [() -> Void] = []
 
@@ -29,7 +31,6 @@ final class ShortcutPriorityWindowTests: XCTestCase {
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    suite = "dev.arkt.tests.priorityWindow.\(UUID().uuidString)"
     savedMenu = NSApp.mainMenu
   }
 
@@ -37,12 +38,11 @@ final class ShortcutPriorityWindowTests: XCTestCase {
     close.forEach { $0() }
     close = []
     NSApp.mainMenu = savedMenu
-    UserDefaults().removePersistentDomain(forName: suite)
   }
 
   private func model(of menu: NSMenu) throws -> ShortcutEditorModel {
     let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu),
-                                    defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+                                    defaults: defaults)
     ShortcutCatalog.bind(model: model, to: menu)
     close.append { ShortcutCatalog.unbind(from: menu) }
     return model
@@ -56,7 +56,7 @@ final class ShortcutPriorityWindowTests: XCTestCase {
     services.shortcutsMenu = { menu }
     services.shortcutEditor = model
     let controller = SettingsWindowController(
-      settings: AppSettings(defaults: try XCTUnwrap(UserDefaults(suiteName: suite))), services: services)
+      settings: AppSettings(defaults: defaults), services: services)
     close.append { controller.window?.close() }
     controller.window?.appearance = appearance.flatMap(NSAppearance.init(named:))
     controller.show(pane: .shortcuts)
@@ -179,7 +179,7 @@ final class ShortcutPriorityWindowTests: XCTestCase {
     let model = ShortcutEditorModel(
       catalog: [ShortcutDefinition(id: reload, title: "Reload",
                                    defaultBinding: ShortcutBinding(key: "j", modifiers: flags))],
-      defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+      defaults: defaults)
     model.pagesReturnAllKeys = true
     ShortcutCatalog.bind(model: model, to: menu)
     close.append { [runs] in
@@ -366,7 +366,7 @@ final class ShortcutPriorityWindowTests: XCTestCase {
     }
     top.submenu = sub
     menu.addItem(top)
-    let model = ShortcutEditorModel(catalog: catalog, defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+    let model = ShortcutEditorModel(catalog: catalog, defaults: defaults)
     model.pagesReturnAllKeys = true
     ShortcutCatalog.bind(model: model, to: menu)
     close.append { ShortcutCatalog.unbind(from: menu); runs.count = 0 }

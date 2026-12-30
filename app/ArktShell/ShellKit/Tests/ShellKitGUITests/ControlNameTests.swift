@@ -1,6 +1,7 @@
 import AppKit
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -12,18 +13,11 @@ import XCTest
 /// lists, Restore Pages, folder previews, the emoji prompt, permission panels, and dialogs other than a prompt.
 @MainActor
 final class ControlNameTests: XCTestCase {
-  private var suiteName = ""
-  private var defaults = UserDefaults.standard
+  private let defaults = MemoryDefaults()
 
   override func setUp() async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-    suiteName = "dev.arkt.tests.controlNames.\(UUID().uuidString)"
-    defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-  }
-
-  override func tearDown() async throws {
-    UserDefaults().removePersistentDomain(forName: suiteName)
   }
 
   // MARK: The rules

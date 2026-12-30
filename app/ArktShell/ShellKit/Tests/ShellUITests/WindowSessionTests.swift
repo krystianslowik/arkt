@@ -1,6 +1,7 @@
 import CoreGraphics
 import EngineAPI
 import Foundation
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
@@ -9,9 +10,7 @@ import Testing
 @MainActor
 struct WindowSessionTests {
   private func withSuite(_ body: (UserDefaults) throws -> Void) rethrows {
-    let name = "WindowSessionTests.\(UUID().uuidString)"
-    let defaults = UserDefaults(suiteName: name)!
-    defer { UserDefaults().removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
     try body(defaults)
   }
 

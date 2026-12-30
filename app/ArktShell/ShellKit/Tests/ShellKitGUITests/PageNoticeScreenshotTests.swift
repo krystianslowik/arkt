@@ -1,6 +1,7 @@
 import AppKit
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import XCTest
 @_spi(Smoke) @testable import ShellUI
 
@@ -11,7 +12,6 @@ import XCTest
 final class PageNoticeScreenshotTests: XCTestCase {
   private var folder: URL?
   private var windows: [NSWindowController] = []
-  private var suite = ""
 
   override func setUp() async throws {
     guard let path = ProcessInfo.processInfo.environment["ARKT_PAGE_NOTICE_SHOTS_DIR"], !path.isEmpty else {
@@ -20,7 +20,6 @@ final class PageNoticeScreenshotTests: XCTestCase {
     let url = URL(fileURLWithPath: path, isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     folder = url
-    suite = "PageNoticeScreenshotTests.\(UUID().uuidString)"
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
   }
@@ -28,7 +27,6 @@ final class PageNoticeScreenshotTests: XCTestCase {
   override func tearDown() async throws {
     for controller in windows { controller.close() }
     windows = []
-    if !suite.isEmpty { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
   }
 
   private static func theme(dark: Bool) -> SpaceThemeInfo {
@@ -110,7 +108,7 @@ final class PageNoticeScreenshotTests: XCTestCase {
 
   func testSettings() throws {
     for dark in [false, true] {
-      let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+      let defaults = MemoryDefaults()
       let controller = SettingsWindowController(settings: AppSettings(defaults: defaults), services: SettingsServices())
       windows.append(controller)
       try dress(controller, dark: dark)

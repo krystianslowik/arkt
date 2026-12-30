@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
@@ -391,9 +392,7 @@ struct SidebarContextMenuTests {
   private func withShortcuts(saved: [ShortcutActionID: ShortcutBinding] = [:],
                              _ body: (NSMenu, ShortcutEditorModel) throws -> Void) throws {
     _ = NSApplication.shared                    // the app's menu sets its Services and Window menus on it
-    let suite = "dev.arkt.tests.contextMenuKeys.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = MemoryDefaults()
     let menu = MainMenu.make(commands: AppCommands()).menu
     let catalog = ShortcutCatalog.definitions(from: menu)
     let writer = ShortcutEditorModel(catalog: catalog, defaults: defaults)

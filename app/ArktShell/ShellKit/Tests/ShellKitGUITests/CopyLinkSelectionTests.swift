@@ -2,6 +2,7 @@ import AppKit
 import CoreBridge
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import SidebarModel
 import XCTest
 @testable import ShellUI
@@ -124,9 +125,7 @@ final class CopyLinkSelectionTests: XCTestCase {
 
   /// #1021: the tip waits while Copy URL has no key, then names the one it gets.
   func testTheTipWaitsForAKeyAndNamesIt() throws {
-    let suite = "dev.arkt.tests.copyTip.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-    defer { UserDefaults().removePersistentDomain(forName: suite) }
+    let defaults = MemoryDefaults()
     let menu = try XCTUnwrap(NSApp.mainMenu)
     let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
     ShortcutCatalog.bind(model: model, to: menu)

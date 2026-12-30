@@ -1,4 +1,5 @@
 import AppKit
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
@@ -25,9 +26,7 @@ struct ShortcutMenuBindingTests {
     let window = NSMenuItem(title: "New Window", action: NSSelectorFromString("newWindow:"), keyEquivalent: "n")
     [tab, sidebar, window].forEach { menu.addItem($0) }
     let definitions = ShortcutCatalog.definitions(from: menu)
-    let suite = "dev.arkt.tests.savedProtected.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = MemoryDefaults()
     let id = ShortcutActionID("newTab"), other = ShortcutActionID("toggleSidebarVisibility")
     let conflict = ShortcutBinding(key: "n", modifiers: .command)
     let valid = ShortcutBinding(key: "k", modifiers: [.control, .option])
@@ -55,9 +54,7 @@ struct ShortcutMenuBindingTests {
     let hidden = NSMenuItem(title: "Hidden Alias", action: NSSelectorFromString("dynamic:"), keyEquivalent: "y")
     hidden.isHidden = true
     [tab, copy, hidden].forEach { menu.addItem($0) }
-    let suite = "dev.arkt.tests.protected.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = MemoryDefaults()
     let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
     ShortcutCatalog.bind(model: model, to: menu)
     let id = ShortcutActionID("newTab")
@@ -86,9 +83,7 @@ struct ShortcutMenuBindingTests {
     let definitions = ShortcutCatalog.definitions(from: menu)
     let id = ShortcutActionID("newTab")
     #expect(definitions.count == 1)
-    let suite = "dev.arkt.tests.shortcutBinding.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = MemoryDefaults()
     let first = ShortcutEditorModel(catalog: definitions, defaults: defaults)
     let second = ShortcutEditorModel(catalog: definitions, defaults: defaults)
     ShortcutCatalog.bind(model: first, to: menu)
@@ -124,9 +119,7 @@ struct ShortcutMenuBindingTests {
     let bound = menu() // This menu has not had definitions read before its first binding.
     let item = try #require(bound.items.first)
     let id = ShortcutActionID("newTab")
-    let suite = "dev.arkt.tests.shortcutDefaults.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = MemoryDefaults()
     let first = ShortcutEditorModel(catalog: original, defaults: defaults)
     ShortcutCatalog.bind(model: first, to: bound)
     first.setBinding(cleared ? nil : ShortcutBinding(key: "k", modifiers: .command), for: id)
@@ -185,9 +178,7 @@ struct CopyLinkCatalogTests {
     #expect(Set(definitions.map(\.id)).count == 4)
     #expect(definitions.map(\.defaultBinding) == selectors.indices.map { ShortcutBinding(key: keys[$0], modifiers: flags[$0]) })
     guard definitions.count == 4 else { return }
-    let suite = "dev.arkt.tests.copyLinkCatalog.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
+    let defaults = MemoryDefaults()
     let model = ShortcutEditorModel(catalog: definitions, defaults: defaults)
     ShortcutCatalog.bind(model: model, to: menu)
     model.setBinding(ShortcutBinding(key: "e", modifiers: .command), for: ids[0])
@@ -213,23 +204,22 @@ struct CopyLinkCatalogTests {
 /// #828 review: protected owners that are not menu items, and how edited bindings are reserved before the page.
 @MainActor
 struct ShortcutOwnersAndReservedKeysTests {
-  /// A menu holding New Tab only, bound to a model on a throwaway defaults suite.
-  private func boundNewTab() throws -> (ShortcutEditorModel, NSMenu, UserDefaults, String) {
+  /// A menu holding New Tab only, bound to a model on throwaway defaults.
+  private func boundNewTab() throws -> (ShortcutEditorModel, NSMenu, UserDefaults) {
     let menu = NSMenu()
     menu.addItem(NSMenuItem(title: "New Tab", action: NSSelectorFromString("newTab:"), keyEquivalent: "t"))
-    let suite = "dev.arkt.tests.nonMenu.\(UUID().uuidString)"
-    let defaults = try #require(UserDefaults(suiteName: suite))
+    let defaults = MemoryDefaults()
     let model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
     ShortcutCatalog.bind(model: model, to: menu)
-    return (model, menu, defaults, suite)
+    return (model, menu, defaults)
   }
 
   /// #828 review: keys owned outside the menu are protected too (Peek's and Little Arkt's Cmd-O, Little Arkt's
   /// Opt-Cmd-O, the tab switcher's Ctrl-` and Ctrl-W, the command bar's Opt-Cmd-Delete), and so are Ctrl-1 ... 9
   /// whatever the Spaces menu lists at that moment: while Settings is the main window it lists none.
   @Test func keysOwnedOutsideTheMenuAndSpaceKeysAreProtected() throws {
-    let (model, menu, defaults, suite) = try boundNewTab()
-    defer { ShortcutCatalog.unbind(from: menu); defaults.removePersistentDomain(forName: suite) }
+    let (model, menu, _) = try boundNewTab()
+    defer { ShortcutCatalog.unbind(from: menu) }
     let id = ShortcutActionID("newTab")
     let owned: [(String, NSEvent.ModifierFlags, String)] = [
       ("o", .command, "Open in Space (Peek, Little Arkt)"), ("o", [.command, .option], "Open In (Little Arkt)"),
@@ -248,8 +238,8 @@ struct ShortcutOwnersAndReservedKeysTests {
 
   /// A Space item in the menu names the Space; the fixed owner is not listed twice.
   @Test func aListedSpaceItemNamesTheSpaceOnce() throws {
-    let (model, menu, defaults, suite) = try boundNewTab()
-    defer { ShortcutCatalog.unbind(from: menu); defaults.removePersistentDomain(forName: suite) }
+    let (model, menu, _) = try boundNewTab()
+    defer { ShortcutCatalog.unbind(from: menu) }
     let space = NSMenuItem(title: "Work", action: NSSelectorFromString("selectSpace:"), keyEquivalent: "1")
     space.keyEquivalentModifierMask = .control
     space.tag = 1
@@ -261,8 +251,8 @@ struct ShortcutOwnersAndReservedKeysTests {
   /// without modifiers, or by its US key code when that is not ASCII, as `ReservedKeys` matches, and Caps Lock
   /// changes nothing.
   @Test func editedBindingsAreReservedOnNonLatinLayoutsAndWithCapsLock() throws {
-    let (model, menu, defaults, suite) = try boundNewTab()
-    defer { ShortcutCatalog.unbind(from: menu); defaults.removePersistentDomain(forName: suite) }
+    let (model, menu, _) = try boundNewTab()
+    defer { ShortcutCatalog.unbind(from: menu) }
     model.setBinding(ShortcutBinding(key: "k", modifiers: [.command, .option]), for: ShortcutActionID("newTab"))
     func key(_ characters: String, _ flags: NSEvent.ModifierFlags, code: UInt16 = 40) throws -> NSEvent {
       try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,

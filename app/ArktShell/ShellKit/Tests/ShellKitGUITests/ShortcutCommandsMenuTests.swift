@@ -1,28 +1,25 @@
 import AppKit
 import Carbon.HIToolbox
 import EngineAPI
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
 /// #946: every static command of the real `App/MainMenu.swift` is rebindable; the rest is read-only for a reason.
 @MainActor
 final class ShortcutCommandsMenuTests: XCTestCase {
-  private var suite = ""
-  private var defaults = UserDefaults.standard
+  private let defaults = MemoryDefaults()
   private var bound: [NSMenu] = []
 
   override func setUp() async throws {
     _ = NSApplication.shared
     NSMenuItem.usesUserKeyEquivalents = false       // the Mac's own App Shortcuts must not change the defaults
-    suite = "dev.arkt.tests.shortcutCommands.\(UUID().uuidString)"
-    defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
   }
 
   override func tearDown() async throws {
     bound.forEach { ShortcutCatalog.unbind(from: $0) }
     bound = []
     NSMenuItem.usesUserKeyEquivalents = true
-    defaults.removePersistentDomain(forName: suite)
   }
 
   private func items(_ menu: NSMenu) -> [NSMenuItem] {

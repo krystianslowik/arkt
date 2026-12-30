@@ -2,6 +2,7 @@ import AppKit
 @testable import CoreBridge
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 @preconcurrency import SidebarModel
 import XCTest
 @testable import ShellUI
@@ -12,7 +13,6 @@ import XCTest
 @MainActor
 final class ControlsScreenshotTests: XCTestCase {
   private var folder: URL?
-  private var suiteName = ""
 
   override func setUp() async throws {
     guard let path = ProcessInfo.processInfo.environment["ARKT_CONTROLS_SHOTS_DIR"], !path.isEmpty else {
@@ -20,13 +20,8 @@ final class ControlsScreenshotTests: XCTestCase {
     }
     folder = URL(fileURLWithPath: path, isDirectory: true)
     try FileManager.default.createDirectory(at: URL(fileURLWithPath: path), withIntermediateDirectories: true)
-    suiteName = "dev.arkt.tests.controlsShots.\(UUID().uuidString)"
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-  }
-
-  override func tearDown() async throws {
-    if !suiteName.isEmpty { UserDefaults().removePersistentDomain(forName: suiteName) }
   }
 
   private static func appearance(_ dark: Bool) -> NSAppearance? { NSAppearance(named: dark ? .darkAqua : .aqua) }
@@ -54,7 +49,7 @@ final class ControlsScreenshotTests: XCTestCase {
   }
 
   func testSettingsShots() throws {
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    let defaults = MemoryDefaults()
     for dark in [false, true] {
       for pane in SettingsPane.offered(sites: false) {
         let menu = MainMenu.make(commands: AppCommands()).menu
@@ -76,7 +71,7 @@ final class ControlsScreenshotTests: XCTestCase {
   }
 
   func testArchiveAndLibraryShots() async throws {
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    let defaults = MemoryDefaults()
     for dark in [false, true] {
       let archive = openArchive(ArchiveRowsStub(count: 6))
       let archiveWindow = try XCTUnwrap(archive.window)

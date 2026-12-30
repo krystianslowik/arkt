@@ -1,6 +1,7 @@
 import AppKit
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import XCTest
 @_spi(Smoke) @testable import ShellUI
 
@@ -8,11 +9,10 @@ import XCTest
 /// Shortcuts panes, the command bar with results and a preview, and the Archive window with filter chips and its
 /// banner. Rendered at both sides of a type change and compared pixel by pixel to show the change moved nothing.
 /// Skipped unless `ARKT_TYPE_SHOTS_DIR` names a folder; writes `type-<surface>-<light|dark>.png` there. Stub settings
-/// in a private defaults suite, an in-memory engine and stub Archive rows; no page loads, no clipboard.
+/// in defaults in memory, an in-memory engine and stub Archive rows; no page loads, no clipboard.
 @MainActor
 final class TypeRolesScreenshotTests: XCTestCase {
   private var folder: URL?
-  private var suiteName = ""
 
   override func setUp() async throws {
     guard let path = ProcessInfo.processInfo.environment["ARKT_TYPE_SHOTS_DIR"], !path.isEmpty else {
@@ -21,13 +21,8 @@ final class TypeRolesScreenshotTests: XCTestCase {
     let url = URL(fileURLWithPath: path, isDirectory: true)
     try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
     folder = url
-    suiteName = "dev.arkt.tests.typeShots.\(UUID().uuidString)"
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-  }
-
-  override func tearDown() async throws {
-    if !suiteName.isEmpty { UserDefaults().removePersistentDomain(forName: suiteName) }
   }
 
   func testSettingsShots() throws {
@@ -47,7 +42,7 @@ final class TypeRolesScreenshotTests: XCTestCase {
   // MARK: - Surfaces
 
   private func settingsShot(_ pane: SettingsPane, _ flavor: ThemeFlavor) throws {
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    let defaults = MemoryDefaults()
     var services = SettingsServices()
     let shortcuts = MainMenu.make(commands: AppCommands()).menu
     services.shortcutsMenu = { shortcuts }

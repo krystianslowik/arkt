@@ -1,6 +1,7 @@
 import EngineAPI
 import EngineAPITestSupport
 import Foundation
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
@@ -315,8 +316,7 @@ struct ClearBrowsingDataStateTests {
   /// The note of a clearing outlives the app, in the user defaults, and goes with its end.
   @Test func theNoteIsReadAgainFromTheDefaults() throws {
     let name = "arkt-clear-note-\(UUID().uuidString)", work = EngineProfileID("work")
-    let defaults = try #require(UserDefaults(suiteName: name))
-    defer { defaults.removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
     let note = RunningClearingNote(defaults: defaults), hour = Self.now.addingTimeInterval(-3_600)
     note[.default] = .init(kinds: ["cache"])
     note[work] = .init(kinds: ["history"], since: hour)

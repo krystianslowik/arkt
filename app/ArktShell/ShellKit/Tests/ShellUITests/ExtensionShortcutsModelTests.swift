@@ -2,6 +2,7 @@ import AppKit
 import EngineAPI
 import EngineAPITestSupport
 import Foundation
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
@@ -11,10 +12,7 @@ import Testing
 @MainActor
 struct ExtensionShortcutsModelTests {
   private final class Suite {
-    let name = "dev.arkt.tests.extensionShortcuts.\(UUID().uuidString)"
-    let defaults: UserDefaults
-    init() throws { defaults = try #require(UserDefaults(suiteName: name)) }
-    deinit { UserDefaults().removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
   }
 
   private let newTab = ShortcutActionID("newTab")
@@ -220,7 +218,7 @@ struct ExtensionShortcutsModelTests {
   // MARK: - Conflicts
 
   @Test func anEditableAppShortcutConflictsAndUseMovesIt() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let editor = editor(suite)
     let engine = engine()
     let model = model(engine, editor: editor)
@@ -280,7 +278,7 @@ struct ExtensionShortcutsModelTests {
   /// The app recorder stores what the key types with Shift ("@" for Shift-2 on a US layout) and a menu item may hold
   /// either form; an extension holds the unshifted key. Both forms conflict, in both directions.
   @Test func shiftedDigitsAndPunctuationConflictInBothForms() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let editor = ShortcutEditorModel(catalog: [
       ShortcutDefinition(id: newTab, title: "New Tab", defaultBinding: ShortcutBinding(key: "@", modifiers: [.command, .shift])),
     ], defaults: suite.defaults)
@@ -307,7 +305,7 @@ struct ExtensionShortcutsModelTests {
   /// The shifted character comes from the keyboard layout: on a German layout Shift-7 types "/", so the app recorder
   /// stores Cmd-Shift-/ for the key an extension stores as Cmd-Shift-7.
   @Test func theShiftedFormFollowsTheKeyboardLayout() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let editor = ShortcutEditorModel(catalog: [
       ShortcutDefinition(id: newTab, title: "New Tab", defaultBinding: ShortcutBinding(key: "/", modifiers: [.command, .shift])),
     ], defaults: suite.defaults)
@@ -341,7 +339,7 @@ struct ExtensionShortcutsModelTests {
   /// The app editor's Use takes the shortcut from the extension command only when the engine clears it; otherwise
   /// nothing changes.
   @Test func appUseKeepsEverythingWhenTheEngineDoesNotClearTheExtension() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let editor = editor(suite)
     let engine = RefusingEngine(commands: engine().extensionCommands)
     let model = model(engine, editor: editor)
@@ -358,7 +356,7 @@ struct ExtensionShortcutsModelTests {
   /// Use clears the app binding before the engine sets the shortcut (the engine refuses All Apps on a key the main
   /// menu holds); when the engine still refuses, the app binding comes back and nothing is lost.
   @Test func aRefusedUseRestoresTheAppShortcut() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let editor = editor(suite)
     let engine = engine()
     engine.heldGlobalShortcuts = [shortcut(.letter(.t), .command)]
@@ -472,7 +470,7 @@ struct ExtensionShortcutsModelTests {
   // MARK: - App shortcut editor, the reverse direction
 
   @Test func anExtensionCommandIsAConflictOwnerForAppShortcuts() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let editor = editor(suite)
     let engine = engine()
     let model = model(engine, editor: editor)
@@ -494,7 +492,7 @@ struct ExtensionShortcutsModelTests {
   }
 
   @Test func resettingToADefaultAnExtensionHoldsAsks() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let editor = editor(suite)
     let engine = engine()
     let model = model(engine, editor: editor)

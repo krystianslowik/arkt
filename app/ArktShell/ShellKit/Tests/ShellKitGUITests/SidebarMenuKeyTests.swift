@@ -1,6 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 import EngineAPITestSupport
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -9,7 +10,6 @@ import XCTest
 @MainActor
 final class SidebarMenuKeyTests: XCTestCase {
   private var savedMenu: NSMenu?
-  private var suite = ""
   private var model: ShortcutEditorModel!
 
   override func setUp() async throws {
@@ -18,8 +18,7 @@ final class SidebarMenuKeyTests: XCTestCase {
     savedMenu = NSApp.mainMenu
     let menu = MainMenu.make(commands: AppCommands()).menu
     NSApp.mainMenu = menu
-    suite = "dev.arkt.tests.sidebarMenuKeys.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let defaults = MemoryDefaults()
     model = ShortcutEditorModel(catalog: ShortcutCatalog.definitions(from: menu), defaults: defaults)
     ShortcutCatalog.bind(model: model, to: menu)
   }
@@ -29,7 +28,6 @@ final class SidebarMenuKeyTests: XCTestCase {
     NSApp.mainMenu = savedMenu
     savedMenu = nil
     model = nil
-    UserDefaults().removePersistentDomain(forName: suite)
   }
 
   // MARK: Open menus

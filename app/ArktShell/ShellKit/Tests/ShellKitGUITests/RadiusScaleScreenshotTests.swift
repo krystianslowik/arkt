@@ -1,16 +1,16 @@
 import AppKit
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
 /// Light and dark screenshots of the surfaces with the most corner radii (#620): three Settings panes (General,
 /// Appearance, Shortcuts) and the Archive window. Rendered at both sides of a radius change and compared pixel by
 /// pixel to show the change moved nothing. Skipped unless `ARKT_RADIUS_SHOTS_DIR` names a folder; writes
-/// `radius-<surface>-<light|dark>.png` there. Stub settings in a private defaults suite and stub Archive rows; no
+/// `radius-<surface>-<light|dark>.png` there. Stub settings in defaults in memory and stub Archive rows; no
 /// engine, no clipboard.
 @MainActor
 final class RadiusScaleScreenshotTests: XCTestCase {
   private var folder: URL?
-  private var suiteName = ""
 
   override func setUp() async throws {
     guard let path = ProcessInfo.processInfo.environment["ARKT_RADIUS_SHOTS_DIR"], !path.isEmpty else {
@@ -18,13 +18,8 @@ final class RadiusScaleScreenshotTests: XCTestCase {
     }
     folder = URL(fileURLWithPath: path, isDirectory: true)
     try FileManager.default.createDirectory(at: URL(fileURLWithPath: path), withIntermediateDirectories: true)
-    suiteName = "dev.arkt.tests.radiusShots.\(UUID().uuidString)"
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
-  }
-
-  override func tearDown() async throws {
-    if !suiteName.isEmpty { UserDefaults().removePersistentDomain(forName: suiteName) }
   }
 
   func testSettingsShots() throws {
@@ -38,7 +33,7 @@ final class RadiusScaleScreenshotTests: XCTestCase {
   }
 
   private func settingsShot(_ pane: SettingsPane, _ flavor: ThemeFlavor) throws {
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+    let defaults = MemoryDefaults()
     var services = SettingsServices()
     let shortcuts = MainMenu.make(commands: AppCommands()).menu
     services.shortcutsMenu = { shortcuts }

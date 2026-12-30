@@ -1,4 +1,5 @@
 import AppKit
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -63,9 +64,7 @@ final class LittleArktLookupScreenshotTests: XCTestCase {
 
   /// The Settings > Links row, off, with the conflict line another app's combination produces.
   func testSettingsLinksShots() throws {
-    let name = "dev.arkt.tests.lookupShots.\(UUID().uuidString)"
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-    defer { UserDefaults().removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
     let settings = AppSettings(defaults: defaults)
     for flavor in ["light", "dark"] {
       let controller = SettingsWindowController(settings: settings, services: SettingsServices())

@@ -1,18 +1,16 @@
 import EngineAPI
 import Foundation
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
-/// The app-level settings store behind the Settings window (#307): defaults, persistence through a defaults suite
+/// The app-level settings store behind the Settings window (#307): defaults, persistence through the object it is given
 /// (the app passes the `ARKT_DEFAULTS_SUITE` one), observers, and the keys existing users already have.
 @MainActor
 struct AppSettingsTests {
-  /// A fresh suite per test, removed afterwards; never the real defaults.
+  /// Fresh defaults per test, in memory; never the real ones.
   private final class Suite {
-    let name = "dev.arkt.tests.settings.\(UUID().uuidString)"
-    let defaults: UserDefaults
-    init() throws { defaults = try #require(UserDefaults(suiteName: name)) }
-    deinit { UserDefaults().removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
   }
 
   private final class Recorder: AppSettingsObserver {
@@ -21,7 +19,7 @@ struct AppSettingsTests {
   }
 
   @Test func defaultsWhenNothingIsStored() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     #expect(settings.tabNavigation == TabNavigationSettings())
     #expect(settings.tabNavigation.countsFavorites)
@@ -37,7 +35,7 @@ struct AppSettingsTests {
 
   /// Websites use (#628): kept by name, told once, and a value this version does not know reads as Automatic.
   @Test func websiteColorSchemePersistsAndNotifiesOnce() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     let recorder = Recorder()
     settings.addObserver(recorder)
@@ -53,7 +51,7 @@ struct AppSettingsTests {
 
   /// Arc's key names: Count Favorites is stored inverted (`excludeFavoritesInSwitchToNthTab`).
   @Test func persistsUnderArcsKeysAndReadsBack() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     settings.tabNavigation.countsFavorites = false
     settings.tabNavigation.ninthOpensNinth = true
@@ -78,7 +76,7 @@ struct AppSettingsTests {
 
   /// Site previews are on for a new user and for one who never touched the switches; a saved "off" stays off (#650).
   @Test func sitePreviewsAreOnUntilSomeoneTurnsThemOff() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     #expect(settings.showsSitePreviews(.mail) && settings.showsSitePreviews(.calendar))
     #expect(suite.defaults.object(forKey: "gmailPreviewEnabled") == nil, "reading writes nothing")
@@ -92,7 +90,7 @@ struct AppSettingsTests {
 
   /// The Toolbar keys are unchanged, so existing users keep their values.
   @Test func toolbarKeysAreUnchanged() throws {
-    let suite = try Suite()
+    let suite = Suite()
     suite.defaults.set(true, forKey: "topBarURLEnabled")
     suite.defaults.set(false, forKey: "toolbarShowFullURLsEnabledPreference")
     let settings = AppSettings(defaults: suite.defaults)
@@ -104,7 +102,7 @@ struct AppSettingsTests {
 
   /// A shared `ToolbarSetting` passed in is the one every window observes.
   @Test func adoptsTheSharedToolbarSetting() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let toolbar = ToolbarSetting(defaults: suite.defaults)
     let settings = AppSettings(defaults: suite.defaults, toolbar: toolbar)
     #expect(settings.toolbar === toolbar)
@@ -112,7 +110,7 @@ struct AppSettingsTests {
 
   /// The window position lives in the suite too, not in AppKit's frame autosave (the standard defaults).
   @Test func windowPositionRoundTrips() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     #expect(settings.windowTopLeft == nil)
     settings.windowTopLeft = CGPoint(x: 120, y: 840)
@@ -122,13 +120,13 @@ struct AppSettingsTests {
   }
 
   @Test func unknownStoredPaneFallsBackToGeneral() throws {
-    let suite = try Suite()
+    let suite = Suite()
     suite.defaults.set("account", forKey: "settingsLastPane")
     #expect(AppSettings(defaults: suite.defaults).lastPane == .general)
   }
 
   @Test func observersHearEachChangeOnce() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     let recorder = Recorder()
     settings.addObserver(recorder)
@@ -145,7 +143,7 @@ struct AppSettingsTests {
   }
 
   @Test func observersAreHeldWeakly() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     var recorder: Recorder? = Recorder()
     weak var weakRecorder = recorder
@@ -192,7 +190,7 @@ struct AppSettingsTests {
   }
 
   @Test func resetReturnsEveryPreferenceToItsDefault() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     changeEveryPreference(settings)
 
@@ -223,17 +221,17 @@ struct AppSettingsTests {
 
   /// The list names exactly the preference keys the store writes, the Toolbar's and the Peek switches' included.
   @Test func thePreferenceListIsEveryPreferenceKey() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     changeEveryPreference(settings)
-    let written = Set(suite.defaults.persistentDomain(forName: suite.name)?.keys.map { $0 } ?? [])
+    let written = Set(suite.defaults.stored.keys)
     #expect(written == Set(AppSettings.Key.preferences))
   }
 
   /// Reset touches only the preferences: window state, the one-time crash ask and every other key in the suite (the
   /// window sessions that hold the tabs, the command bar's notice) stay.
   @Test func resetKeepsEverythingThatIsNotAPreference() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     changeEveryPreference(settings)
     settings.lastPane = .advanced
@@ -255,7 +253,7 @@ struct AppSettingsTests {
 
   /// One notification for the whole reset, and the Toolbar's own observers hear its change.
   @Test func resetNotifiesOnceAndTellsTheToolbarObservers() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     changeEveryPreference(settings)
     let recorder = Recorder()
@@ -287,14 +285,14 @@ struct AppSettingsTests {
   // MARK: Crash reports (#129)
 
   @Test func crashReportsAreOffAndUnansweredByDefault() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     #expect(!settings.sendsCrashReports)
     #expect(!settings.crashReportAskAnswered)
   }
 
   @Test func crashReportValuesPersistUnderTheirKeysAndNotifyOnce() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     let recorder = Recorder()
     settings.addObserver(recorder)
@@ -308,7 +306,7 @@ struct AppSettingsTests {
   }
 
   @Test func warnBeforeQuittingIsOffUntilSet() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     let recorder = Recorder()
     settings.addObserver(recorder)
@@ -350,10 +348,7 @@ struct SettingsPaneTests {
 @MainActor
 struct DownloadSettingsTests {
   private final class Suite {
-    let name = "dev.arkt.tests.settings.\(UUID().uuidString)"
-    let defaults: UserDefaults
-    init() throws { defaults = try #require(UserDefaults(suiteName: name)) }
-    deinit { UserDefaults().removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
   }
 
   private final class Recorder: AppSettingsObserver {
@@ -362,7 +357,7 @@ struct DownloadSettingsTests {
   }
 
   @Test func `the location defaults to saving in the default folder`() throws {
-    let settings = AppSettings(defaults: try Suite().defaults)
+    let settings = AppSettings(defaults: Suite().defaults)
     #expect(settings.downloadLocation == DownloadLocationSetting())
     let downloads = URL(filePath: "/Users/test/Downloads", directoryHint: .isDirectory)
     #expect(settings.downloadLocation.preference(defaultFolder: downloads) == .folder(downloads))
@@ -370,7 +365,7 @@ struct DownloadSettingsTests {
   }
 
   @Test func `the location persists, tells observers and maps to a preference`() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     let recorder = Recorder()
     settings.addObserver(recorder)
@@ -388,7 +383,7 @@ struct DownloadSettingsTests {
   }
 
   @Test func `the last Library section persists without telling observers`() throws {
-    let suite = try Suite()
+    let suite = Suite()
     let settings = AppSettings(defaults: suite.defaults)
     let recorder = Recorder()
     settings.addObserver(recorder)

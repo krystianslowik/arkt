@@ -1,4 +1,5 @@
 import AppKit
+import MemoryDefaults
 import Testing
 @testable import ShellUI
 
@@ -11,7 +12,6 @@ struct ShortcutKeyTextTests {
   private final class Fixture {
     let menu = NSMenu()
     let model: ShortcutEditorModel
-    private let suite = "dev.arkt.tests.keyText.\(UUID().uuidString)"
 
     init(bound: Bool = true, saved: [ShortcutActionID: ShortcutBinding] = [:]) throws {
       for (title, selector, key) in [("New Tab", "newTab:", "t"), ("Open Command Bar", "openLocation:", "l"),
@@ -19,15 +19,13 @@ struct ShortcutKeyTextTests {
                                      ("Copy", "copy:", "c")] {
         menu.addItem(NSMenuItem(title: title, action: NSSelectorFromString(selector), keyEquivalent: key))
       }
-      let defaults = try #require(UserDefaults(suiteName: suite))
+      let defaults = MemoryDefaults()
       let definitions = ShortcutCatalog.definitions(from: menu)
       let writer = ShortcutEditorModel(catalog: definitions, defaults: defaults)
       for (id, binding) in saved { writer.setBinding(binding, for: id) }
       model = ShortcutEditorModel(catalog: definitions, defaults: defaults)
       if bound { ShortcutCatalog.bind(model: model, to: menu) }
     }
-
-    deinit { UserDefaults().removePersistentDomain(forName: suite) }
   }
 
   private static let newTab = ShortcutCommands.newTab

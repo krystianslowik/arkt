@@ -1,22 +1,16 @@
 import Foundation
+import MemoryDefaults
 import Testing
 
 // `LegacyDefaultsMigration` is the app target's file (`App/LegacyDefaultsMigration.swift`), compiled here through the
 // symlink next to this file: the app has no test target, and the copy is pure over the two suites it is given.
 
 @Suite struct LegacyDefaultsMigrationTests {
-  private let oldName = "dev.arkt.test.legacy.\(UUID().uuidString)"
-  private let newName = "dev.arkt.test.current.\(UUID().uuidString)"
+  private let oldName = "dev.arkt.test.legacy"
+  private let newName = "dev.arkt.test.current"
 
   private func suites() throws -> (old: UserDefaults, new: UserDefaults) {
-    let old = try #require(UserDefaults(suiteName: oldName))
-    let new = try #require(UserDefaults(suiteName: newName))
-    return (old, new)
-  }
-
-  private func clean() {
-    UserDefaults().removePersistentDomain(forName: oldName)
-    UserDefaults().removePersistentDomain(forName: newName)
+    (MemoryDefaults(domain: oldName), MemoryDefaults(domain: newName))
   }
 
   private func migration(_ old: UserDefaults, _ new: UserDefaults) -> LegacyDefaultsMigration {
@@ -24,7 +18,6 @@ import Testing
   }
 
   @Test func copiesEveryKeyWhenTheOldDomainHasValues() throws {
-    defer { clean() }
     let (old, new) = try suites()
     old.set(true, forKey: "topBarURLEnabled")
     old.set("peek", forKey: "routing")
@@ -39,7 +32,6 @@ import Testing
   }
 
   @Test func leavesTheOldDomainIntact() throws {
-    defer { clean() }
     let (old, new) = try suites()
     old.set("kept", forKey: "key")
 
@@ -50,7 +42,6 @@ import Testing
   }
 
   @Test func doesNotOverwriteKeysThatAlreadyExist() throws {
-    defer { clean() }
     let (old, new) = try suites()
     old.set("old", forKey: "shared")
     old.set("only-old", forKey: "legacyOnly")
@@ -63,7 +54,6 @@ import Testing
   }
 
   @Test func runsOnce() throws {
-    defer { clean() }
     let (old, new) = try suites()
     old.set("first", forKey: "key")
     let migration = migration(old, new)
@@ -78,7 +68,6 @@ import Testing
   }
 
   @Test func doesNothingWhenTheOldDomainIsEmpty() throws {
-    defer { clean() }
     let (old, new) = try suites()
 
     #expect(!migration(old, new).runIfNeeded())

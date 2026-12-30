@@ -2,6 +2,7 @@ import AppKit
 @testable import CoreBridge
 import EngineAPI
 import EngineAPITestSupport
+import MemoryDefaults
 import SidebarModel
 import XCTest
 @testable import ShellUI
@@ -12,7 +13,6 @@ import XCTest
 @MainActor
 final class PrivateWindowTargetTests: XCTestCase {
   private var sets: [ShellWindowSet] = []
-  private var suites: [String] = []
   private let page = URL(string: "https://example.com/story")!
   private let privatePage = URL(string: "https://example.org/secret")!
 
@@ -29,8 +29,6 @@ final class PrivateWindowTargetTests: XCTestCase {
       set.closeAllForTesting()
     }
     sets = []
-    for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) }
-    suites = []
   }
 
   private struct Rig {
@@ -56,9 +54,7 @@ final class PrivateWindowTargetTests: XCTestCase {
       _ = try sidebar.addTab(url: EngineWorld.url(name), title: name, in: .today(space))
     }
     let source = ModelSidebarSource(sidebar: sidebar, now: { EngineWorld.now })
-    let suite = "PrivateWindowTargetTests.\(UUID().uuidString)"
-    suites.append(suite)
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+    let defaults = MemoryDefaults()
     let set = ShellWindowSet(engine: engine, sidebar: source, sessionStore: WindowSessionStore(defaults: defaults),
                              hostLookup: { [engine] in engine.host(of: $0) })
     set.littleArktReduceMotion = { false }

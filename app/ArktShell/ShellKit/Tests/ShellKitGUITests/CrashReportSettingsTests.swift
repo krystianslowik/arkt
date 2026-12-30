@@ -1,4 +1,5 @@
 import AppKit
+import MemoryDefaults
 import XCTest
 @testable import ShellUI
 
@@ -7,20 +8,15 @@ import XCTest
 @MainActor
 final class CrashReportSettingsTests: XCTestCase {
   private var controllers: [SettingsWindowController] = []
-  private var suites: [String] = []
 
   override func tearDown() {
     for controller in controllers { controller.window?.close() }
     controllers = []
-    for name in suites { UserDefaults().removePersistentDomain(forName: name) }
-    suites = []
     super.tearDown()
   }
 
   private func makeSettings() throws -> AppSettings {
-    let name = "dev.arkt.tests.crashsettings.\(UUID().uuidString)"
-    suites.append(name)
-    return AppSettings(defaults: try XCTUnwrap(UserDefaults(suiteName: name)))
+    AppSettings(defaults: MemoryDefaults())
   }
 
   private final class Services {

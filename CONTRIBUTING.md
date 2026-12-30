@@ -403,6 +403,12 @@ One-time setup on a developer Mac (admin password once each):
 4. Signing stays ad hoc (`CODE_SIGN_IDENTITY: "-"` in `project.yml`); no Apple Development identity is needed. Do
    not pass `CODE_SIGNING_ALLOWED=NO` to the UI test run: the test runner needs the ad-hoc signature.
 
+### Settings in tests
+
+A test that needs user defaults takes `MemoryDefaults()` (`ShellKit/Tests/MemoryDefaults`), never
+`UserDefaults(suiteName:)`: a suite leaves a file in `~/Library/Preferences` that `removePersistentDomain` does not
+delete. For a relaunch, hand the same object to the second store. `TestDefaultsLintTests` is the gate.
+
 ### Privacy
 
 Test fixtures are synthetic. Never commit real browsing data, Arc data, titles, URLs, credentials or signing

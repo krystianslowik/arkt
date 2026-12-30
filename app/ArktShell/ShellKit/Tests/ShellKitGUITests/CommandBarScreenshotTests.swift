@@ -1,5 +1,6 @@
 import AppKit
 import EngineAPITestSupport
+import MemoryDefaults
 import XCTest
 @_spi(Smoke) @testable import ShellUI
 
@@ -166,8 +167,7 @@ final class CommandBarScreenshotTests: XCTestCase {
   func testRenderTheHoldSwitchesInSettings() async throws {
     let commands = AppCommands()
     let menu = MainMenu.make(commands: commands).menu
-    let defaults = try XCTUnwrap(UserDefaults(suiteName: "arkt.tests.hold-shots"))
-    defer { defaults.removePersistentDomain(forName: "arkt.tests.hold-shots") }
+    let defaults = MemoryDefaults()
     for (name, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
       var services = SettingsServices()
       services.shortcutsMenu = { menu }
