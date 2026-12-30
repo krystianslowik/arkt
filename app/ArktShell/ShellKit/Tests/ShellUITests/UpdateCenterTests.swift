@@ -228,6 +228,26 @@ struct UpdateCenterTests {
     #expect(bench.waits(.seconds(60 * 60)) == 1)
   }
 
+  @Test(arguments: [true, false]) func theHourlyRetryFollowsTheSwitch(isOn: Bool) async throws {
+    let bench = benchAfterTheRestart()
+    bench.driver.endCheck(.offline)
+    try await bench.settle { bench.waits(.seconds(60 * 60)) == 1 }
+    bench.center.checksAutomatically = isOn
+    bench.pass(.seconds(60 * 60))
+    for _ in 0..<100 { await Task.yield() }
+    #expect(bench.driver.checks == (isOn ? 2 : 1))
+  }
+
+  @Test(arguments: [true, false]) func anUpdateThatIsReadyEndsTheHourlyRetry(isCritical: Bool) async throws {
+    let bench = benchAfterTheRestart()
+    bench.driver.endCheck(.offline)
+    try await bench.settle { bench.waits(.seconds(60 * 60)) == 1 }
+    bench.driver.deliver(UpdateOffer(version: "0.3.1", isCritical: isCritical))
+    bench.pass(.seconds(60 * 60))
+    for _ in 0..<100 { await Task.yield() }
+    #expect(bench.driver.checks == 1)
+  }
+
   @Test func aDownloadThatFailedIsTriedAgainAtTheNextStartAndNotEveryHour() async {
     let bench = benchAfterTheRestart()
     bench.driver.delegate?.checkBegan()
@@ -397,6 +417,23 @@ struct UpdateCenterTests {
     try await bench.settle { bench.measurements == 2 }
     #expect(bench.driver.delegate?.shouldDownload(Self.next) == true)
     bench.freeBytes = []
+  }
+
+  @Test func aLateAnswerOfTheDiskIsNotTakenForTheNextCheck() async throws {
+    let bench = UpdateBench()
+    var late: CheckedContinuation<[Int64], Never>?
+    bench.disk = { number in
+      number == 1 ? await withCheckedContinuation { late = $0 } : [3_000_000_000]
+    }
+    bench.driver.delegate?.checkBegan()
+    try await bench.settle { late != nil }
+    bench.driver.delegate?.checkEnded(.offline)
+    bench.driver.delegate?.checkBegan()
+    try await bench.settle { bench.center.freeBytes == [3_000_000_000] }
+    late?.resume(returning: [0])
+    for _ in 0..<100 { await Task.yield() }
+    #expect(bench.center.freeBytes == [3_000_000_000])
+    #expect(bench.driver.delegate?.shouldDownload(Self.next) == true)
   }
 
   // MARK: Only for a newer macOS

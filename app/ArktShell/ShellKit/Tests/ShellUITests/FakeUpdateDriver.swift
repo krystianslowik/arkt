@@ -55,6 +55,8 @@ final class UpdateBench {
   var appBytes: Int64 = 0
   /// What the disk says; nil: it has not answered yet.
   var freeBytes: [Int64]? = []
+  /// Answers in place of `freeBytes`, with the number of the measurement.
+  var disk: (@MainActor (Int) async -> [Int64])?
   private(set) var measurements = 0
   let powerOff = NotificationCenter()
   var spoken: [String] = []
@@ -75,6 +77,7 @@ final class UpdateBench {
                             appBytes: { [weak self] in self?.appBytes ?? 0 },
                             freeBytes: { [weak self] in
                               self?.measurements += 1
+                              if let self, let disk { return await disk(measurements) }
                               while let self, freeBytes == nil { await Task.yield() }
                               return self?.freeBytes ?? []
                             }),

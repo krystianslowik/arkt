@@ -338,7 +338,7 @@ extension UpdateCenter: UpdateDriverDelegate {
     securityLook?.cancel()
     securityLook = Task { [weak self, sleep] in
       guard (try? await sleep(.seconds(60 * 60))) != nil, !Task.isCancelled, let self,
-            knownSecurityBuild != nil, checksAutomatically, !status.isReady else { return }
+            knownSecurityBuild != nil, checksAutomatically else { return }
       driver.check()
     }
   }
