@@ -6,6 +6,9 @@ import AppKit
 public protocol UpdateDriver: AnyObject {
   /// Once a day by itself. Off: only `check()`. The driver stores it.
   var checksAutomatically: Bool { get set }
+  /// `check()` would do nothing now: a check runs, or the driver looks whether an installer waits, which it reports to
+  /// nobody. `driverIsFree()` follows.
+  var isBusy: Bool { get }
   func start(reportingTo delegate: any UpdateDriverDelegate)
   /// Checks now and downloads what it finds. Does nothing while a check runs; that one reports.
   func check()
@@ -18,6 +21,7 @@ public protocol UpdateDriver: AnyObject {
 
 @MainActor
 public protocol UpdateDriverDelegate: AnyObject {
+  func driverIsFree()
   func checkBegan()
   /// Before anything is downloaded; false: leave it.
   func shouldDownload(_ offer: UpdateOffer) -> Bool
@@ -38,8 +42,12 @@ public final class UpdateCenter {
   public static let downloadPage = URL(string: "https://github.com/krystianslowik/arkt/releases")!
   static let lastCheckedKey = "updatesLastChecked"
   static let currentVersionKey = "updatesCurrentVersion"
-  /// A security update waits for the start after the restart.
+  /// A security update came out after the one that waited. Arkt checks at its next start, and at each one until a check
+  /// has an answer.
   static let checksAtStartKey = "updatesCheckAtStart"
+  /// How long a click may wait for its check to begin. Sparkle's look for an installer takes 7 s at most, and two can
+  /// come first.
+  static let beginLimit = Duration.seconds(20)
   /// "Up to date" says so only while the answer is this fresh.
   static let freshness: TimeInterval = 2 * 24 * 60 * 60
 
@@ -66,8 +74,11 @@ public final class UpdateCenter {
   private let announce: AXAnnouncement.Poster
   private let handover: QuitHandover
   private let sleep: @MainActor (Duration) async throws -> Void
-  /// Once a day while an update waits.
+  /// The next look for a security update: once a day while an update waits, and hourly while one is known and the feed
+  /// cannot be reached.
   private var securityLook: Task<Void, Never>?
+  /// The user's click, until its check begins.
+  private var click: Task<Void, Never>?
   /// The user asked for the check that runs: they hear how it ends.
   private var isAwaited = false
   /// What was true before the check that runs.
@@ -99,10 +110,7 @@ public final class UpdateCenter {
   public func start() {
     guard !site.isMisplaced else { return status = .misplaced }
     driver.start(reportingTo: self)
-    if defaults.bool(forKey: Self.checksAtStartKey) {
-      defaults.removeObject(forKey: Self.checksAtStartKey)
-      driver.check()
-    }
+    if defaults.bool(forKey: Self.checksAtStartKey) { driver.check() }
   }
 
   // MARK: Settings
@@ -126,7 +134,14 @@ public final class UpdateCenter {
     case .ready, .readyBeforeSecurityUpdate, .misplaced: announce(row.spokenText, .medium)      // nothing to ask: the row has the answer
     default:
       isAwaited = true
-      driver.check()
+      guard !status.isBusy else { return }           // that check answers
+      showChecking()
+      click = Task { [weak self, sleep] in
+        guard (try? await sleep(Self.beginLimit)) != nil, !Task.isCancelled, let self else { return }
+        click = nil
+        checkEnded(.checkFailed)
+      }
+      if !driver.isBusy { driver.check() }
     }
   }
 
@@ -173,7 +188,17 @@ extension UpdateCenter: SidebarNoticeSource {
 }
 
 extension UpdateCenter: UpdateDriverDelegate {
+  public func driverIsFree() {
+    if click != nil { driver.check() }
+  }
+
   public func checkBegan() {
+    click?.cancel()
+    click = nil
+    showChecking()
+  }
+
+  private func showChecking() {
     guard !status.isReady, !status.isBusy else { return }
     earlier = status
     status = .checking
@@ -188,6 +213,7 @@ extension UpdateCenter: UpdateDriverDelegate {
     let isLocked = !site.isReplaceable()
     guard !offer.needsUser, !isLocked else {
       status = .byHand(version: offer.version, isLocked: isLocked)
+      defaults.removeObject(forKey: Self.checksAtStartKey)
       return false
     }
     let missing = site.missingSpace(offer.archiveBytes)
@@ -200,6 +226,8 @@ extension UpdateCenter: UpdateDriverDelegate {
   }
 
   public func updateIsReady(_ offer: UpdateOffer) {
+    // Not downloaded now: it waited already, and says nothing about a later one.
+    if case .downloading = status { defaults.removeObject(forKey: Self.checksAtStartKey) }
     status = .ready(version: offer.version, isCritical: offer.isCritical)
     answer()
     securityLook?.cancel()
@@ -226,13 +254,15 @@ extension UpdateCenter: UpdateDriverDelegate {
   public func foundNothingNewer() {
     guard status.isBusy else { return }
     remember(current: version)
+    defaults.removeObject(forKey: Self.checksAtStartKey)
     status = .idle
   }
 
   public func checkEnded(_ failure: UpdateFailure?) {
+    guard click == nil else { return }               // an earlier check's end; the click's has not begun
+    if status == .checking, defaults.bool(forKey: Self.checksAtStartKey) { checkAgainInAnHour() }
     if status.isReady {
       securityLook?.cancel()
-      defaults.removeObject(forKey: Self.checksAtStartKey)
       restart = .off
       status = .idle
     } else if status.isBusy {
@@ -240,6 +270,15 @@ extension UpdateCenter: UpdateDriverDelegate {
     }
     // Else refused before the download, handed to the user or up to date: that is the answer, whatever ends the check.
     answer()
+  }
+
+  private func checkAgainInAnHour() {
+    securityLook?.cancel()
+    securityLook = Task { [weak self, sleep] in
+      guard (try? await sleep(.seconds(60 * 60))) != nil, !Task.isCancelled, let self,
+            defaults.bool(forKey: Self.checksAtStartKey), checksAutomatically, !status.isReady else { return }
+      driver.check()
+    }
   }
 
   /// Only the user's own check says what went wrong. After any other the next one tries again.

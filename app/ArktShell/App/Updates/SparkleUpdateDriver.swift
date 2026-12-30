@@ -22,6 +22,7 @@ final class SparkleUpdateDriver: NSObject, UpdateDriver {
   /// Lets the waiting installer go on. Called at most once.
   private var install: (() -> Void)?
   private var hasStarted = false
+  private var session: NSKeyValueObservation?
   private lazy var feedReader = FeedReader { [weak self] in self?.delegate?.foundSecurityUpdate(UpdateOffer($0)) }
 
   var checksAutomatically: Bool {
@@ -41,10 +42,18 @@ final class SparkleUpdateDriver: NSObject, UpdateDriver {
     do {
       try updater.start()
       hasStarted = true
+      // A turn later: Sparkle may start its next session right after it ends one.
+      session = updater.observe(\.sessionInProgress) { [weak self] _, _ in
+        Task { @MainActor in
+          if let self, !self.isBusy { self.delegate?.driverIsFree() }
+        }
+      }
     } catch {
       Self.log.error("updater did not start: \((error as NSError).code, privacy: .public)")
     }
   }
+
+  var isBusy: Bool { hasStarted && updater.sessionInProgress }
 
   func check() {
     guard hasStarted else {
@@ -52,8 +61,7 @@ final class SparkleUpdateDriver: NSObject, UpdateDriver {
       delegate?.checkEnded(.checkFailed)
       return
     }
-    // Else a check runs already, and reports.
-    if !updater.sessionInProgress { updater.checkForUpdatesInBackground() }
+    if !isBusy { updater.checkForUpdatesInBackground() }
   }
 
   func lookForSecurityUpdate() { feedReader?.read() }

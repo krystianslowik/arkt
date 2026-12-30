@@ -7,6 +7,7 @@ import Testing
 @MainActor
 struct UpdateCenterTests {
   private static let next = UpdateOffer(version: "0.3", archiveBytes: 200_000_000)
+  private static let day = Duration.seconds(24 * 60 * 60)
 
   private func row(_ bench: UpdateBench) -> [String?] {
     let row = bench.center.row
@@ -42,7 +43,7 @@ struct UpdateCenterTests {
     let bench = UpdateBench()
     bench.center.check()
     #expect(bench.driver.checks == 1)
-    #expect(bench.center.status == .idle, "only the driver says that a check runs, so the row can never stay stuck")
+    #expect(bench.center.status == .checking, "at once: Sparkle first looks for a waiting installer")
     bench.driver.delegate?.checkBegan()
     #expect(row(bench) == ["Checking for updates...", "Version 0.2", "Check for Updates"])
     #expect(!bench.center.row.isEnabled)
@@ -79,6 +80,64 @@ struct UpdateCenterTests {
     bench.center.check()
     bench.driver.delegate?.checkEnded(.offline)
     #expect(bench.center.status == .failed(.offline))
+  }
+
+  // MARK: A click while Sparkle is busy with itself
+
+  @Test func aClickWaitsUntilTheDriverIsFree() {
+    let bench = UpdateBench()
+    bench.driver.isBusy = true
+    bench.center.check()
+    #expect(row(bench) == ["Checking for updates...", "Version 0.2", "Check for Updates"])
+    #expect(!bench.center.row.isEnabled)
+    #expect(bench.driver.checks == 0)
+    bench.driver.isBusy = false
+    bench.driver.delegate?.driverIsFree()
+    #expect(bench.driver.checks == 1)
+    bench.driver.endCheck(.offline)
+    #expect(bench.center.status == .failed(.offline))
+    bench.driver.delegate?.driverIsFree()
+    #expect(bench.driver.checks == 1)
+    bench.driver.endCheck(.offline)
+    #expect(bench.center.status == .idle && bench.spoken.count == 1, "the next daily failure is silent again")
+  }
+
+  @Test func theDailyCheckThatStartsFirstAnswersTheClick() {
+    let bench = UpdateBench()
+    bench.driver.isBusy = true
+    bench.center.check()
+    bench.driver.endCheck()
+    bench.driver.isBusy = false
+    bench.driver.delegate?.driverIsFree()
+    #expect(bench.driver.checks == 0)
+    #expect(bench.spoken == ["Arkt is up to date. Version 0.2. Last checked today at 09:41."])
+  }
+
+  @Test func theEndOfAnEarlierCheckIsNotTheAnswerToALaterClick() {
+    let bench = UpdateBench()
+    bench.missingSpace = 1
+    bench.driver.delegate?.checkBegan()
+    _ = bench.driver.delegate?.shouldDownload(Self.next)
+    bench.driver.isBusy = true
+    bench.center.check()
+    bench.driver.delegate?.checkEnded(.checkFailed)
+    #expect(bench.center.status == .checking && bench.spoken.isEmpty)
+    bench.driver.isBusy = false
+    bench.driver.delegate?.driverIsFree()
+    #expect(bench.driver.checks == 1)
+  }
+
+  @Test(arguments: [true, false]) func aClickNeverHangs(isBusy: Bool) async throws {
+    let bench = UpdateBench()
+    bench.driver.isBusy = isBusy
+    bench.center.check()
+    try await bench.settle { bench.waits(UpdateCenter.beginLimit) == 1 }
+    bench.pass(UpdateCenter.beginLimit)
+    try await bench.settle { bench.center.status == .failed(.checkFailed) }
+    #expect(bench.spoken.count == 1)
+    let checks = bench.driver.checks
+    bench.driver.delegate?.driverIsFree()
+    #expect(bench.driver.checks == checks)
   }
 
   @Test func aCheckThatEndsWithoutAnAnswerIsNotUpToDate() {
@@ -120,16 +179,16 @@ struct UpdateCenterTests {
 
   @Test func aWaitingUpdateLooksForASecurityUpdateOnceADay() async throws {
     let bench = UpdateBench()
-    #expect(bench.waits == 0)
+    #expect(bench.waits(Self.day) == 0)
     bench.driver.deliver(Self.next)
-    try await bench.settle { bench.waits == 1 }
+    try await bench.settle { bench.waits(Self.day) == 1 }
     #expect(bench.driver.looks == 0)
-    bench.days.continuation.yield()
-    try await bench.settle { bench.waits == 2 }
+    bench.pass(Self.day)
+    try await bench.settle { bench.waits(Self.day) == 2 }
     #expect(bench.driver.looks == 1)
     bench.center.checksAutomatically = false
-    bench.days.continuation.yield()
-    try await bench.settle { bench.waits == 3 }
+    bench.pass(Self.day)
+    try await bench.settle { bench.waits(Self.day) == 3 }
     #expect(bench.driver.looks == 1, "switched off, Arkt asks for nothing by itself")
     #expect(bench.driver.checks == 0)
   }
@@ -144,8 +203,44 @@ struct UpdateCenterTests {
 
     let next = UpdateBench(version: "0.3") { $0.set(true, forKey: UpdateCenter.checksAtStartKey) }
     #expect(next.driver.checks == 1)
-    #expect(!next.defaults.bool(forKey: UpdateCenter.checksAtStartKey), "once")
+    #expect(next.defaults.bool(forKey: UpdateCenter.checksAtStartKey), "until that check has an answer")
+    next.driver.endCheck()
+    #expect(!next.defaults.bool(forKey: UpdateCenter.checksAtStartKey))
     #expect(UpdateBench(version: "0.3").driver.checks == 0)
+  }
+
+  private func benchAfterTheRestart() -> UpdateBench {
+    UpdateBench(version: "0.3") { $0.set(true, forKey: UpdateCenter.checksAtStartKey) }
+  }
+
+  @Test func offlineAfterTheRestartArktTriesAgainEveryHour() async throws {
+    let bench = benchAfterTheRestart()
+    bench.driver.endCheck(.offline)
+    #expect(bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey), "the next start tries again too")
+    #expect(bench.center.status == .idle && bench.spoken.isEmpty, "nobody asked")
+    try await bench.settle { bench.waits(.seconds(60 * 60)) == 1 }
+    bench.pass(.seconds(60 * 60))
+    try await bench.settle { bench.driver.checks == 2 }
+    bench.driver.deliver(UpdateOffer(version: "0.3.1", isCritical: true))
+    #expect(!bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey))
+    #expect(bench.waits(.seconds(60 * 60)) == 1)
+  }
+
+  @Test func aDownloadThatFailedIsTriedAgainAtTheNextStartAndNotEveryHour() async {
+    let bench = benchAfterTheRestart()
+    bench.driver.delegate?.checkBegan()
+    _ = bench.driver.delegate?.shouldDownload(UpdateOffer(version: "0.3.1", archiveBytes: 200_000_000, isCritical: true))
+    bench.driver.delegate?.checkEnded(.offline)
+    for _ in 0..<100 { await Task.yield() }
+    #expect(bench.waits(.seconds(60 * 60)) == 0)
+    #expect(bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey))
+  }
+
+  @Test func theOlderUpdateThatStillWaitsIsNoAnswer() {
+    let bench = UpdateBench { $0.set(true, forKey: UpdateCenter.checksAtStartKey) }   // Arkt crashed before the restart
+    bench.driver.delegate?.checkBegan()
+    bench.driver.delegate?.updateIsReady(Self.next)
+    #expect(bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey))
   }
 
   @Test func theWaitingVersionItselfAndAnUnsignedFeedChangeNothing() {
@@ -159,13 +254,13 @@ struct UpdateCenterTests {
     #expect(bench.center.status == .ready(version: "0.3", isCritical: false))
   }
 
-  @Test func aSecurityUpdateBehindABrokenOneIsForgottenWithIt() {
+  @Test func aSecurityUpdateBehindABrokenOneIsFetchedAtTheNextStart() {
     let bench = UpdateBench()
     bench.driver.deliver(Self.next)
     bench.driver.delegate?.foundSecurityUpdate(UpdateOffer(version: "0.3.1", isCritical: true))
     bench.driver.delegate?.checkEnded(.installFailed)
     #expect(bench.center.notices.isEmpty)
-    #expect(!bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey), "the next daily check finds it")
+    #expect(bench.defaults.bool(forKey: UpdateCenter.checksAtStartKey), "nothing has answered yet")
   }
 
   @Test func aWaitingUpdateThatBreaksIsWithdrawn() {

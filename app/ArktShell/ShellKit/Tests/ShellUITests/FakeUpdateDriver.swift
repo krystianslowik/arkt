@@ -5,6 +5,8 @@ import Foundation
 @MainActor
 final class FakeUpdateDriver: UpdateDriver {
   var checksAutomatically = true
+  /// Sparkle looks for a waiting installer, or checks.
+  var isBusy = false
   private(set) weak var delegate: (any UpdateDriverDelegate)?
   private(set) var checks = 0
   private(set) var looks = 0
@@ -49,9 +51,8 @@ final class UpdateBench {
   var quitRequests: [@MainActor () -> Void] = []
   /// Ends the wait for the installer's receipt.
   var endWait: [CheckedContinuation<Void, Never>] = []
-  /// The waits for the next day, each ended by the test.
-  let days = AsyncStream.makeStream(of: Void.self)
-  private(set) var waits = 0
+  /// The center's waits, each ended by the test.
+  private var waits: [(length: Duration, end: AsyncStream<Void>.Continuation)] = []
   private(set) var center: UpdateCenter!
 
   init(version: String = "0.2", isMisplaced: Bool = false, prepare: (UserDefaults) -> Void = { _ in }) {
@@ -66,14 +67,20 @@ final class UpdateBench {
       announce: { [unowned self] text, _ in spoken.append(text) },
       handover: QuitHandover(takeQuitRequests: { [unowned self] in quitRequests.append($0) },
                              sleep: { [unowned self] _ in await withCheckedContinuation { self.endWait.append($0) } }),
-      sleep: { [weak self, stream = days.stream] _ in
-        self?.waits += 1
+      sleep: { [weak self] length in
+        let (stream, end) = AsyncStream.makeStream(of: Void.self)
+        self?.waits.append((length, end))
         for await _ in stream { return }
         throw CancellationError()
       })
     prepare(defaults)
     center.start()
   }
+
+  func waits(_ length: Duration) -> Int { waits.count { $0.length == length } }
+
+  /// The last wait of that length is over.
+  func pass(_ length: Duration) { waits.last { $0.length == length }?.end.yield() }
 
   struct NotSettled: Error {}
 
