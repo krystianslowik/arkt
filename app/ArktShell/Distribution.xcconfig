@@ -7,6 +7,9 @@
 
 ARKT_ENGINE_APP =
 
+// Sparkle 2.11.1's Sparkle-for-Swift-Package-Manager.zip from its GitHub release (#126). project.yml pins its checksum.
+ARKT_SPARKLE_ARCHIVE =
+
 #include? "Local.xcconfig"
 
 // CrProductDirName: the product's engine user-data-dir, inside the product data folder "Arkt" (engine/README.md,

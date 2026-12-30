@@ -84,6 +84,14 @@ jobs:
           plutil -create xml1 "$plist"
           plutil -insert CFBundleExecutable -string "Arkt Framework" "$plist"
           print "STUB_ENGINE_APP=$stub" >> $GITHUB_ENV
+      # Distribution links Sparkle (#126). Its build phase checks the archive too, against the checksum in project.yml.
+      - name: Download Sparkle 2.11.1
+        run: |
+          archive=$RUNNER_TEMP/Sparkle-for-Swift-Package-Manager.zip
+          curl -fsSL -o $archive \
+            "https://github.com/sparkle-project/Sparkle/releases/download/2.11.1/Sparkle-for-Swift-Package-Manager.zip"
+          print "a2117a9371eae8058cee212525e16c0613b553ab068e66e70642e3b0a3ef9628  $archive" | shasum -a 256 -c -
+          print "SPARKLE_ARCHIVE=$archive" >> $GITHUB_ENV
       - name: xcodegen generate
         id: generate
         working-directory: app/ArktShell
@@ -111,8 +119,11 @@ jobs:
           out=$RUNNER_TEMP/distribution
           xcodebuild -project ArktShell.xcodeproj -scheme ArktShell -configuration Distribution \
             -derivedDataPath build -clonedSourcePackagesDirPath build/SourcePackages \
-            ARKT_ENGINE_APP=$STUB_ENGINE_APP CONFIGURATION_BUILD_DIR=$out ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+            ARKT_ENGINE_APP=$STUB_ENGINE_APP ARKT_SPARKLE_ARCHIVE=$SPARKLE_ARCHIVE \
+            CONFIGURATION_BUILD_DIR=$out ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
           test -x $out/Arkt.app/Contents/MacOS/Arkt
+          test -x $out/Arkt.app/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle
+          otool -L $out/Arkt.app/Contents/MacOS/Arkt | grep -q Sparkle.framework
           plist=$out/Arkt.app/Contents/Info.plist
           test "$(plutil -extract ArktEngineFrameworkName raw $plist)" = "Arkt Framework"
           test "$(plutil -extract ArktEngineFrameworkVersion raw $plist)" = 0.0.0.0

@@ -104,7 +104,9 @@ targets:
         Distribution:
           PRODUCT_NAME: Arkt
           # The kit only: EngineAPITestSupport (and with it the contract runner) is not linked.
-          OTHER_LDFLAGS: "$(inherited) $(BUILT_PRODUCTS_DIR)/ChromiumEngineKit.o"
+          # Sparkle (#126): Distribution alone links it, from the archive the build phases below check and embed.
+          FRAMEWORK_SEARCH_PATHS: "$(inherited) $(DERIVED_FILE_DIR)/Sparkle"
+          OTHER_LDFLAGS: "$(inherited) $(BUILT_PRODUCTS_DIR)/ChromiumEngineKit.o -framework Sparkle"
           OTHER_SWIFT_FLAGS: "$(inherited) -Xcc -fmodule-map-file=$(SRCROOT)/ShellKit/Sources/ArktEngineABI/include/module.modulemap"
         Engine:
           # The engine-only products (`link: false` below): Xcode builds them for every configuration, but only the
@@ -123,6 +125,29 @@ targets:
     # clone when on the same volume) and writes ArktEngineFrameworkName and ArktEngineFrameworkVersion from the
     # framework's own Info.plist and Versions/Current, plus CrProductDirName from ARKT_PRODUCT_DIR_NAME (Engine.xcconfig,
     # Decision 8, #128). The framework is in no embed phase, so Xcode never re-signs it.
+    # Distribution only (exits at once in every other configuration): Sparkle 2.11.1's release archive, supplied like
+    # the engine app (ARKT_SPARKLE_ARCHIVE, Distribution.xcconfig). No Swift package, so no other build downloads it.
+    preBuildScripts:
+      - name: Check and unpack Sparkle (Distribution)
+        basedOnDependencyAnalysis: false
+        shell: /bin/zsh
+        script: |
+          [[ $CONFIGURATION == Distribution ]] || exit 0
+          sum=a2117a9371eae8058cee212525e16c0613b553ab068e66e70642e3b0a3ef9628
+          if [[ ! -f $ARKT_SPARKLE_ARCHIVE ]]; then
+            print -u2 "error: set ARKT_SPARKLE_ARCHIVE in app/ArktShell/Local.xcconfig (or on the command line) to Sparkle-for-Swift-Package-Manager.zip of Sparkle 2.11.1"
+            exit 1
+          fi
+          if ! print -r -- "$sum  $ARKT_SPARKLE_ARCHIVE" | shasum -a 256 -c - >/dev/null 2>&1; then
+            print -u2 "error: $ARKT_SPARKLE_ARCHIVE is not the pinned Sparkle 2.11.1 archive"
+            exit 1
+          fi
+          dest="$DERIVED_FILE_DIR/Sparkle"
+          rm -rf "$dest" "$dest.unpacked"
+          mkdir -p "$dest"
+          ditto -x -k "$ARKT_SPARKLE_ARCHIVE" "$dest.unpacked" || exit 1
+          mv "$dest.unpacked"/Sparkle.xcframework/macos-*/Sparkle.framework "$dest/" || exit 1
+          rm -rf "$dest.unpacked"
     postBuildScripts:
       - name: Embed the engine framework (Engine and Distribution)
         basedOnDependencyAnalysis: false
@@ -165,6 +190,21 @@ targets:
           plutil -replace ArktEngineFrameworkName -string "$name" "$plist" || exit 1
           plutil -replace ArktEngineFrameworkVersion -string "$version" "$plist" || exit 1
           plutil -replace CrProductDirName -string "$ARKT_PRODUCT_DIR_NAME" "$plist" || exit 1
+      - name: Embed Sparkle (Distribution)
+        basedOnDependencyAnalysis: false
+        shell: /bin/zsh
+        script: |
+          [[ $CONFIGURATION == Distribution ]] || exit 0
+          src="$DERIVED_FILE_DIR/Sparkle/Sparkle.framework"
+          dest="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/Sparkle.framework"
+          rm -rf "$dest"
+          mkdir -p "${dest:h}"
+          cp -Rp "$src" "$dest" || exit 1
+          # The XPC services are for sandboxed apps only; headers and modules are for building.
+          rm -rf "$dest"/{XPCServices,Headers,PrivateHeaders,Modules}(N) \
+            "$dest"/Versions/B/{XPCServices,Headers,PrivateHeaders,Modules}(N)
+          # Removing files breaks the framework's seal; its two helper programs keep theirs.
+          codesign --force --sign - "$dest" || exit 1
     dependencies:
       - package: ShellKit
         product: ShellUI
