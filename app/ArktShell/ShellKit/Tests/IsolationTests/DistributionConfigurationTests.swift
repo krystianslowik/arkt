@@ -115,6 +115,39 @@ struct DistributionConfigurationTests {
     #expect(!spec.contains("[[ $CONFIGURATION == Engine ]]"))
   }
 
+  // MARK: - Sparkle (#126)
+
+  @Test func onlyDistributionLinksSparkleAndOneFileImportsIt() throws {
+    let spec = try Self.projectSpec()
+    for setting in ["OTHER_LDFLAGS", "FRAMEWORK_SEARCH_PATHS"] {
+      let users = ChromiumEngineKitIsolationTests.settingLines(setting, in: spec)
+        .filter { $0.value.contains("Sparkle") }.map(\.configuration)
+      #expect(users == ["Distribution"], "\(setting)")
+    }
+    let files = try #require(FileManager.default.enumerator(at: Self.appRoot, includingPropertiesForKeys: nil))
+    var importers: [String] = []
+    for case let url as URL in files where url.pathExtension == "swift" && !url.path.contains("/.build/") {
+      if try String(contentsOf: url, encoding: .utf8).split(separator: "\n").contains("import Sparkle") {
+        importers.append(url.lastPathComponent)
+      }
+    }
+    #expect(importers == ["SparkleUpdateDriver.swift"])
+    let driver = try Self.text("App/Updates/SparkleUpdateDriver.swift")
+    #expect(driver.hasPrefix("#if ARKT_CHROMIUM_ENGINE && !ARKT_TEST_SWITCHES\n"))
+    #expect(!driver.contains(".checkForUpdates()"), "that check ends in Sparkle's own window")
+  }
+
+  /// The repository holds no key and no address, so nothing built from it alone looks for updates.
+  @Test func theRepositoryHasNoUpdateKeyAndNoFeed() throws {
+    let xcconfig = try Self.text("Distribution.xcconfig")
+    for name in ["ARKT_UPDATE_FEED", "ARKT_UPDATE_PUBLIC_KEY"] {
+      #expect(xcconfig.split(separator: "\n").contains("\(name) ="), "\(name)")
+    }
+    let spec = try Self.projectSpec()
+    #expect(!spec.contains("SUFeedURL:") && !spec.contains("SUPublicEDKey:"))
+    #expect(try Self.text("App/Updates/AppUpdates.swift").contains("static let isOffered = false"))
+  }
+
   // MARK: - Overrides and test switches are compiled out
 
   /// Source lines of `App/` that read an `ARKT_*` override, parse a test switch or reach the contract runner, with the

@@ -22,7 +22,7 @@ final class AppComposition {
   /// Shared by Settings and each installed menu; the catalog comes from an untouched menu with every command, as the
   /// engine that decides about some (`hasDeveloperCommands`) may start later.
   private lazy var shortcutEditor = ShortcutEditorModel(
-    catalog: ShortcutCatalog.definitions(from: MainMenu.make(commands: commands, hasDeveloperCommands: true).menu),
+    catalog: ShortcutCatalog.definitions(from: MainMenu.make(commands: commands, hasDeveloperCommands: true, hasUpdates: true).menu),
     defaults: AppEnvironment.userDefaults)
 
   private let launchLinks = LaunchLinks()
@@ -38,7 +38,8 @@ final class AppComposition {
 
   func installMenu() {
     isMenuInstalled = true
-    MainMenu.install(commands: commands, shortcutEditor: shortcutEditor, hasDeveloperCommands: hasDeveloperCommands)
+    MainMenu.install(commands: commands, shortcutEditor: shortcutEditor, hasDeveloperCommands: hasDeveloperCommands,
+                     hasUpdates: AppUpdates.isOffered)
   }
   /// How the app quits once everything is asked: `NSApp.terminate` in both builds, in the Engine build through
   /// `QuitRunner` (`ChromiumShell`). There `terminate:` is Chromium's `BrowserCrApplication`, which takes Chromium's
@@ -104,6 +105,7 @@ final class AppComposition {
     banner.hasUnsavedChanges = { [weak session] in session?.hasUnsavedChanges ?? false }
     banner.saveBeforeRestart = { [weak self] done in self?.saveBeforeQuit(then: done) }
     banner.onRestartDeclined = { [weak session] in session?.quitDeclined() }
+    session.updates?.quit = { [weak self] done in self?.quitToRestart(done: done) }                   // #126
   }
 
   /// The quit of a restart the user confirmed, for the updater (#126): the restart question was the one question. When
@@ -146,6 +148,7 @@ final class AppComposition {
     Task.detached(priority: .utility) {
       ArcProfileSnapshot.sweepStale(scratchParent: AppEnvironment.scratchDirectory)
     }
+    async let updates = AppUpdates.make()             // #126
     let copy = CopyBeforeUpdate()                     // one for all tries: only the first may know that it failed
     while true {
       do {
@@ -160,7 +163,7 @@ final class AppComposition {
         let session = AppSession(state: state, recoveryState: recoveryPages, location: location, engine: engine,
                                  tabHistory: tabHistory,
                                  faviconStore: favicons, shortcutEditor: shortcutEditor, boosts: boosts,
-                                 hostLookup: hostLookup)
+                                 updates: await updates, hostLookup: hostLookup)
         self.session = session
         connectRestart(to: session)
         if engine.developerCommands != nil, !hasDeveloperCommands {
@@ -221,7 +224,10 @@ final class AppComposition {
   var needsFlush: Bool { session?.needsFlush ?? false }
 
   /// Quit started: stop auto-archive and stamp the visible tabs (decision 10), while the windows still exist.
-  func prepareForTermination() { session?.prepareForTermination() }
+  func prepareForTermination() {
+    session?.updates?.quitBegan()                     // #126
+    session?.prepareForTermination()
+  }
 
   /// Finalize recovery only once quit can no longer be cancelled.
   func finishSessionRecovery(cleanQuit: Bool) { session?.finishSessionRecovery(cleanQuit: cleanQuit) }
@@ -230,7 +236,10 @@ final class AppComposition {
   func quitDeclined() { session?.quitDeclined() }
 
   /// The quit was cancelled: auto-archive runs again.
-  func terminationCancelled() { session?.terminationCancelled() }
+  func terminationCancelled() {
+    session?.updates?.quitCancelled()                 // #126
+    session?.terminationCancelled()
+  }
 
   /// Writes what is pending, bounded by the flush timeouts; true when everything was written.
   func flush() async -> Bool { await session?.flush() ?? true }

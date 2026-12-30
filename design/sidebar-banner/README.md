@@ -16,6 +16,9 @@ Not picked: A (a card) and C (the bottom bar carries the notice).
 - **Shape**: 34 pt tall, radius 9, `fill` background, the width of a tab row, 6 pt above the bottom bar. Padding 9 pt
   leading, 5 pt trailing; gap 8.
 - **Update**: 16 pt update glyph, "Update" (13 semibold), and a small **Restart** pill (24 pt, 12 pt text, on an opaque plate).
+- **Security update** (#126): the same row with a shield and "Security update" (12 semibold, on two lines beside Restart).
+  It has no close button and stays until Arkt restarts; nothing restarts by itself. A dismissed ordinary update does not
+  hide it.
 - **Announcement**: 16 pt spark glyph, the title on one line (truncates), a trailing chevron. Clicking the row opens a
   280 pt popover beside it: the full title (14 semibold), the body (12.5 pt secondary), one neutral action and a quiet
   Dismiss.

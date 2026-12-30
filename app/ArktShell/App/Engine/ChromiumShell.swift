@@ -114,7 +114,10 @@ final class ChromiumShell: ChromiumEmbedderDelegate {
   func engineWillTerminate() async {
     shellLog("engineWillTerminate")
     composition.finishSessionRecovery(cleanQuit: true)
+    // The installer waits for the process to end, so it may hear of a restart (#126) before the last write is done.
+    let restart = Task { await composition.session?.updates?.finishQuit() }
     let flushed = await composition.flush()
+    await restart.value
     shellLog("termination flush succeeded \(flushed)")
   }
 }

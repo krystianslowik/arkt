@@ -54,7 +54,7 @@ engine bridge), **out** (deliberately not offered; see section 9).
 | General | Open Little Arkt when clicking on links with ⌥⌘ held (also a sidebar tab) | toggle | `optionCommandClickLittleArcEntryPointEnabled` | on | **exists** (#356) | BH-132, GS-028 |
 | General | Previews: Mail (note "Pinned and Favorite mail sites") | toggle | `gmailPreviewEnabled` | on | **exists** (#650) | BH-030, GS-020 |
 | General | Previews: Calendar (note "Pinned and Favorite calendar sites") | toggle | `calendarPreviewEnabled` | on | **exists** (#650) | BH-030, GS-020 |
-| General | Update Arkt automatically | toggle, disabled until the release work (decision 6) | `shouldAutomaticallyUpdate` | off | planned (#128 release) | BH-213 |
+| General | Update Arkt automatically | toggle, and a row that says what the updater does with one button (section 3) | the updater's own | on | **exists** (#126), in a build with an updater | BH-213 |
 | Spaces | Profile per Space | popup per Space row, with two profiles or more | model (Space -> profile) | Default | **exists** (#611; hidden while the engine offers one profile; design in `design/profiles`) | BH-034 |
 | Spaces | Space name, icon, theme | not here: edited in the sidebar header | model | n/a | exists (#287) | BH-038 |
 | Spaces | Archive Today tabs after | popup: 1 hour, 6 hours, 12 hours, 24 hours, 7 days, 30 days, Never | `autoArchiveTimeThresholdsPerProfile` | 12 hours | **exists** (#448; edits the Default profile. With two profiles or more it moves into each profile, `design/profiles`) | BH-080, BH-081, BH-083 |
@@ -164,6 +164,11 @@ States designed (each is a prototype hash and a screenshot pair):
 Default browser: "Make Default" calls `NSWorkspace.setDefaultApplication(at:toOpenURLsWithScheme:)` for `http`; macOS
 then shows its own confirmation, which Arkt does not draw. The row updates when the app becomes active again
 (`NSApplication.didBecomeActiveNotification`), not on a timer.
+
+Updates (#126): Arkt > Check for Updates... opens General and checks; the group's second row has the answer, and
+VoiceOver hears it once. The row changes in place: up to date, checking, downloading, ready (Restart), a security update,
+too little disk space, an update only the user can install (Open Download Page), and Arkt in a place where it cannot be
+replaced. What went wrong in a check nobody asked for is not shown. All texts: `UpdateRow.swift`.
 
 Reset all settings opens the shared dialog sheet of `docs/design/alerts-sheets-toasts.md` on the Settings window
 (destructive button: "Reset Settings"). Clear browsing data opens a sheet of its own
@@ -344,7 +349,7 @@ shadow becomes that edge in dark.
    enabled, the caption ends with "Not available yet." (prototype flag `&today`, screenshots `general-today`,
    `appearance-today`).
 5. Window width: **680 pt**.
-6. "Update Arkt automatically": **not before the release work** (#128); shown disabled per decision 4, off.
+6. "Update Arkt automatically": **on from the start** (#126, 2026-12-30), and shown only in a build with an updater.
 
 ## 11. Screenshots
 

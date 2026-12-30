@@ -192,6 +192,8 @@ targets:
           plutil -replace CrProductDirName -string "$ARKT_PRODUCT_DIR_NAME" "$plist" || exit 1
       - name: Embed Sparkle (Distribution)
         basedOnDependencyAnalysis: false
+        inputFiles:                                # after the Info.plist, as above
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
         shell: /bin/zsh
         script: |
           [[ $CONFIGURATION == Distribution ]] || exit 0
@@ -205,6 +207,21 @@ targets:
             "$dest"/Versions/B/{XPCServices,Headers,PrivateHeaders,Modules}(N)
           # Removing files breaks the framework's seal; its two helper programs keep theirs.
           codesign --force --sign - "$dest" || exit 1
+          # Without a key and an address the app offers no updates (App/Updates).
+          [[ -z $ARKT_UPDATE_FEED && -z $ARKT_UPDATE_PUBLIC_KEY ]] && exit 0
+          if [[ $ARKT_UPDATE_FEED != https://?* || -z $ARKT_UPDATE_PUBLIC_KEY ]]; then
+            print -u2 "error: set ARKT_UPDATE_FEED (https) and ARKT_UPDATE_PUBLIC_KEY together, or neither (Distribution.xcconfig)"
+            exit 1
+          fi
+          plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+          plutil -replace SUFeedURL -string "$ARKT_UPDATE_FEED" "$plist" || exit 1
+          plutil -replace SUPublicEDKey -string "$ARKT_UPDATE_PUBLIC_KEY" "$plist" || exit 1
+          # Settings changes only the first. The next two keep every check on Sparkle's silent path; the last three
+          # refuse a feed or an archive that is not signed, or that names another app.
+          for name in SUEnableAutomaticChecks SUAllowsAutomaticUpdates SUAutomaticallyUpdate \
+            SURequireSignedFeed SUVerifyUpdateBeforeExtraction SURequireFeedBundleIdentifier; do
+            plutil -replace $name -bool YES "$plist" || exit 1
+          done
     dependencies:
       - package: ShellKit
         product: ShellUI

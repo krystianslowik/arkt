@@ -1,10 +1,24 @@
-# Restart while downloads run
+# Restart to update: the one question
 
 The question the update banner asks before Restart while downloads are running (#722). The picked direction is A: the
 question with the number of downloads. Return and Escape both cancel.
 
 The text stays as it was when the question opened, also when downloads finish meanwhile; Restart then just restarts.
 It goes without an answer when the update notice or its window goes.
+
+## More than downloads (#126)
+
+Restart, in the banner and in Settings > General > Updates, also asks when private windows with a page would close or a
+site uses the camera, the microphone or a shared screen. It is still one question:
+
+| What would be lost | Title | Text |
+|---|---|---|
+| Private windows only | Close 2 Incognito windows and restart? | Arkt restarts to install the update. Their tabs don't come back. |
+| One site only | Stop the camera and restart? | Arkt restarts to install the update. meet.example.com is using your camera and microphone. |
+| Several things | Restart Arkt now? | Arkt restarts to install the update. This will stop: (a list, one line each) |
+| Several, and changes cannot be saved | Your latest changes aren't saved. Restart anyway? | This will stop too: (the same list) |
+
+## Not picked
 
 Not picked: B (the files listed) and C (an answer that waits).
 

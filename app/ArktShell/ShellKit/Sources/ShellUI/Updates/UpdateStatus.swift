@@ -32,8 +32,21 @@ public enum UpdateFailure: Equatable, Sendable {
   /// macOS would ask for an administrator's password.
   case needsAdministrator
 
-  /// Sparkle's error (`SUErrors.h`), as its bare code; `isConnection`: a `URLError` caused it.
-  public init(installerCode code: Int, isConnection: Bool) {
+  /// The error a check ended with; its cause can lie deeper.
+  public init(_ error: NSError) {
+    let causes = sequence(first: error) { $0.userInfo[NSUnderlyingErrorKey] as? NSError }
+    let isConnection = causes.prefix(8).contains { $0.domain == NSURLErrorDomain && Self.connection.contains($0.code) }
+    self.init(installerCode: error.domain == "SUSparkleErrorDomain" ? error.code : 0, isConnection: isConnection)
+  }
+
+  private static let connection: Set<Int> = [
+    NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut, NSURLErrorCannotFindHost, NSURLErrorCannotConnectToHost,
+    NSURLErrorNetworkConnectionLost, NSURLErrorDNSLookupFailed, NSURLErrorInternationalRoamingOff,
+    NSURLErrorDataNotAllowed,
+  ]
+
+  /// Sparkle's error (`SUErrors.h`), as its bare code; `isConnection`: a lost connection caused it.
+  init(installerCode code: Int, isConnection: Bool) {
     self = switch code {
     case 3001, 3002, 4006, 4009: .unverified
     case 4001, 4008, 4012: .needsAdministrator

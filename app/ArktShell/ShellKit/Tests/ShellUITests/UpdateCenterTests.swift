@@ -267,6 +267,18 @@ struct UpdateRulesTests {
     }
   }
 
+  @Test func anErrorIsReadThroughItsCauses() {
+    func sparkle(_ code: Int, _ cause: NSError? = nil) -> NSError {
+      NSError(domain: "SUSparkleErrorDomain", code: code, userInfo: cause.map { [NSUnderlyingErrorKey: $0] } ?? [:])
+    }
+    func url(_ code: Int) -> NSError { NSError(domain: NSURLErrorDomain, code: code) }
+    #expect(UpdateFailure(sparkle(2001, url(NSURLErrorNotConnectedToInternet))) == .offline)
+    #expect(UpdateFailure(sparkle(2001, sparkle(2001, url(NSURLErrorTimedOut)))) == .offline)
+    #expect(UpdateFailure(sparkle(2001, url(NSURLErrorFileDoesNotExist))) == .checkFailed)
+    #expect(UpdateFailure(sparkle(3001)) == .unverified)
+    #expect(UpdateFailure(NSError(domain: "Other", code: 3001)) == .checkFailed)
+  }
+
   @Test func theDiskNeedsTheArchiveTheAppAndRoomToSpare() {
     let gb: Int64 = 1_000_000_000
     #expect(UpdateSite.missingSpace(archiveBytes: gb / 5, appBytes: gb, free: [3 * gb]) == 0)
