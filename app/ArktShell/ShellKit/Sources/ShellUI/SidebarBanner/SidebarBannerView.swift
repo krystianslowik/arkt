@@ -12,8 +12,9 @@ import Motion
 /// button shows while it has keyboard focus.
 @MainActor
 public final class SidebarBannerView: NSView {
-  /// The glyphs (SF Symbols): an update's arrow, an announcement's spark, a failed save's warning, the chevron.
+  /// The glyphs (SF Symbols): an update's arrow, a security update's shield, an announcement's spark, a failed save's warning, the chevron.
   nonisolated static let updateSymbol = "arrow.down.circle"
+  static let securityUpdateSymbol = "exclamationmark.shield"
   static let announcementSymbol = "sparkle"
   static let saveFailureSymbol = "exclamationmark.triangle"
   static let chevronSymbol = "chevron.right"
@@ -146,6 +147,7 @@ public final class SidebarBannerView: NSView {
   private func glyphImage(_ flavor: ThemeFlavor) -> NSImage {
     let name = switch notice?.kind {
     case .update, nil: Self.updateSymbol
+    case .securityUpdate: Self.securityUpdateSymbol
     case .announcement: Self.announcementSymbol
     case .saveFailure: Self.saveFailureSymbol
     }
@@ -180,7 +182,8 @@ public final class SidebarBannerView: NSView {
                        height: SidebarBannerMetrics.rowHeight)
     let isUpdate = notice?.isUpdate ?? true
     let wraps = notice?.wrapsTitle ?? false
-    let labelWidth = label.attributedStringValue.size().width
+    // An update that wraps needs room for its longest word only.
+    let labelWidth = isUpdate && wraps ? widestWord() : label.attributedStringValue.size().width
     let layout = SidebarBannerLayout(rowWidth: row.bounds.width, isUpdate: isUpdate, labelWidth: labelWidth,
                                      pillWidth: restartButton.intrinsicContentSize.width,
                                      minLabelWidth: wraps ? SidebarBannerMetrics.wrappedLabelMinWidth : 0)
@@ -196,6 +199,12 @@ public final class SidebarBannerView: NSView {
     chevron.frame = layout.chevron ?? .zero
     let size = SidebarBannerMetrics.closeSize
     closeButton.frame = NSRect(x: 0, y: 0, width: size, height: size)
+  }
+
+  private func widestWord() -> CGFloat {
+    let words = label.stringValue.split(separator: " ")
+    let widest = words.map { (String($0) as NSString).size(withAttributes: [.font: label.font as Any]).width }.max() ?? 0
+    return ceil(widest) + 4                                   // the text field's own margins
   }
 
   /// The height of the wrapped title at `width`, for as many lines as it needs.

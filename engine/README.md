@@ -405,6 +405,14 @@ request that merges before step 1: 0.1.0-alpha.1 was build 1, so 0.1.0-alpha.2 i
 stays `0.1.0` for the 0.1.0 alphas, so the build number is all that tells two of them apart in About Arkt and in crash
 reports.
 
+### Before the first build with updates: back up the key
+
+Only for a release with an update key (#126); without `ARKT_UPDATE_FEED` and `ARKT_UPDATE_PUBLIC_KEY` skip this. Arkt
+accepts an update only with a signature of this one EdDSA key. An Apple signature does not replace it, and a lost key
+cannot be changed by an update: everyone would have to install Arkt again by hand. So before the first release that has
+the key, keep a copy of the private half offline, and check that the copy signs a test file that the public half
+verifies. Never put the private half in the repo, in CI or on the feed's host.
+
 ### 1. Freeze the overlay and build the engine
 
 Check out the commit to release in `$REPO`, record it, and check that it is on `main`. Step 5 puts the tag on it, also
@@ -457,6 +465,20 @@ built from the recorded commit:
 
     /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' $OUT/build/Arkt.app/Contents/Info.plist
     [[ $(git -C $REPO rev-parse HEAD) == $(cat $OUT/commit) ]] && echo "same commit"
+
+Compare the update key and the feed address in both property lists of the finished app with the ones you expect. A
+leftover value in `Local.xcconfig` wins without a word, and each shipped version keeps its own (#126). Type the expected
+values from the key's backup note, do not copy them from the build settings:
+
+    EXPECTED_FEED=none EXPECTED_KEY=none           # both none: a release without updates
+    C=$OUT/build/Arkt.app/Contents
+    for p in $C/Info.plist $C/Resources/UpdateFeed.bundle/Contents/Info.plist; do
+      feed=$(plutil -extract SUFeedURL raw $p 2>/dev/null) || feed=none
+      key=$(plutil -extract SUPublicEDKey raw $p 2>/dev/null) || key=none
+      [[ $feed == "$EXPECTED_FEED" && $key == "$EXPECTED_KEY" ]] && echo "ok: $p" || echo "WRONG: $p: $feed $key"
+    done
+
+Two `ok` lines, or do not release.
 
 **Compare the async frame sizes (#1121).** This must pass before the release is published. Swift can link the code of an
 async function with a frame size from another copy that is too small; the function then writes over the memory next to

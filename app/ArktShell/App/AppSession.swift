@@ -102,11 +102,12 @@ final class AppSession {
   init(state: LaunchState, recoveryState: RecoveryPageState, location: DatabaseLocation, engine: any EngineClient,
        tabHistory: (store: TabHistoryStore, lists: [NodeID: SavedTabHistory])?,
        faviconStore: FaviconStore?, shortcutEditor: ShortcutEditorModel, boosts: [SiteBoost]?,
-       hostLookup: ShellWindowSet.HostLookup? = nil) {
+       updates: UpdateCenter? = nil, hostLookup: ShellWindowSet.HostLookup? = nil) {
     self.shortcutEditor = shortcutEditor
     shortcutEditor.pagesReturnAllKeys = engine.reportsPageKeys                                 // #441
     self.location = location
     self.database = state.database
+    self.updates = updates
     copyBeforeUpdateFailed = state.copyBeforeUpdateFailed
     self.engine = engine
     let source = ModelSidebarSource(sidebar: state.sidebar ?? SidebarModel.Sidebar())
@@ -193,9 +194,9 @@ final class AppSession {
       self?.makeBoostsSection()
     })
     windows.downloads?.onChangeLocation = { [weak self] in self?.showSettings(pane: .general) }
-    // #648: the sidebar banner. The updater (#126) will be its notice source; until then a Debug build shows the
-    // sample notice `ARKT_SIDEBAR_NOTICE` names, and an action withdraws it.
-    let banner = SidebarBannerModel(source: AppEnvironment.sidebarNoticeSource(),
+    // #648: the sidebar banner. The updater (#126) is its notice source; without one a Debug build shows the sample
+    // notice `ARKT_SIDEBAR_NOTICE` names, and an action withdraws it.
+    let banner = SidebarBannerModel(source: updates ?? AppEnvironment.sidebarNoticeSource(),
                                     dismissals: SidebarNoticeDismissals(defaults: AppEnvironment.userDefaults))
     windows.sidebarBanner = SidebarBannerCenter(model: banner)
     // #1069: the sidebar, the archive's entries, its thresholds or the Boosts keep failing to save.
@@ -248,6 +249,8 @@ final class AppSession {
   /// The recovery notice of this launch; shown in the launch window.
   private var launchNotice: RecoveryNotice?
   private let copyBeforeUpdateFailed: Bool
+  /// Nil in a build without an updater (#126).
+  let updates: UpdateCenter?
 
   /// Opens the launch window (with the launch's recovery notice), then starts auto-archive, so its first pass sees
   /// the shown tab. The Chromium engine passes false when the windows it queued before ready (a startup URL, an
@@ -266,6 +269,7 @@ final class AppSession {
     windows.startWebNotifications()                  // #627: a click that started the app waited for this
     startAutoArchive()
     windows.openProfilesOfSpaces()                   // #610: in the background
+    updates?.start()                                 // #126
   }
 
   /// The launch's one-time crash report ask (#129), on the primary window unless a first run covers it.
@@ -618,6 +622,12 @@ final class AppSession {
     }
   }
 
+  /// Arkt > Check for Updates... (#126)
+  func checkForUpdates() {
+    showSettings(pane: .general)
+    updates?.check()
+  }
+
   private func editShortcut(_ id: ShortcutActionID) { settingsController().show(shortcut: id) }
 
   private func settingsController() -> SettingsWindowController {
@@ -643,6 +653,8 @@ final class AppSession {
     services.makeDefaultBrowser = { await DefaultBrowser.makeDefault() }
     services.canImportBrowserData = { [weak self] in self?.canImportFromArc ?? false }
     services.importBrowserData = { [weak self] in self?.importFromArc() }
+    services.updates = updates                                                         // #126
+    services.restartToUpdate = { [weak windows] in windows?.sidebarBanner?.restartToUpdate(from: $0) }
     services.showDataFolder = { [location] in NSWorkspace.shared.activateFileViewerSelecting([location.directory]) }
     services.crashReportCount = { [weak self] in self?.crashCapture.storedCount ?? 0 }     // #129
     services.sendCrashReport = { [weak self] in self?.crashCapture.sendNewest() }

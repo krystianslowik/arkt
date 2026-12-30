@@ -120,8 +120,8 @@ enum AppEnvironment {
     #endif
   }
 
-  /// The sidebar banner's notice source (#648). The updater (#126) replaces it; until then it is empty, except in a
-  /// Debug build asked for a sample notice. Choosing a notice's action withdraws it.
+  /// The sidebar banner's notice source (#648) in a build without an updater (#126): empty, except in a Debug build
+  /// asked for a sample notice. Choosing a notice's action withdraws it.
   @MainActor
   static func sidebarNoticeSource() -> any SidebarNoticeSource {
     let source = ManualSidebarNoticeSource()

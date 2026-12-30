@@ -42,6 +42,9 @@ final class AppCommands: NSObject {
     canOpenWebsite: { [weak self] in self?.session != nil },
     openWebsite: { [weak self] url in self?.session?.openInBrowserTab(url) })
 
+  /// Arkt > Check for Updates... (#126), only in a build with an updater: Settings > General says what it finds.
+  @objc func checkForUpdates(_ sender: Any?) { session?.checkForUpdates() }
+
   /// Arkt > Settings... (Cmd-, KB-066): opens the Settings window, or brings it forward (#307).
   @objc func showSettings(_ sender: Any?) { session?.showSettings() }
 

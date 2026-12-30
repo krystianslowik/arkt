@@ -7,6 +7,15 @@
 
 ARKT_ENGINE_APP =
 
+// Sparkle 2.11.1's Sparkle-for-Swift-Package-Manager.zip from its GitHub release (#126). project.yml pins its checksum.
+ARKT_SPARKLE_ARCHIVE =
+
+// Where Arkt looks for updates and the public half of the key that signs them (#126). Both or neither; without them the
+// app has no updater. "//" starts a comment here, so write the address as https:/$()/host/path,
+// and "//" inside the key as /$()/ too.
+ARKT_UPDATE_FEED =
+ARKT_UPDATE_PUBLIC_KEY =
+
 #include? "Local.xcconfig"
 
 // CrProductDirName: the product's engine user-data-dir, inside the product data folder "Arkt" (engine/README.md,

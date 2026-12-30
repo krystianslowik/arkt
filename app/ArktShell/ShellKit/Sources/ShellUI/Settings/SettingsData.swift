@@ -13,6 +13,10 @@ public struct SettingsServices {
   public var canImportBrowserData: @MainActor () -> Bool = { false }
   /// The same action as File > Import Browser Data....
   public var importBrowserData: @MainActor () -> Void = {}
+  /// Settings > General > Updates (#126); no such group while nil: this build has no updater.
+  public var updates: UpdateCenter?
+  /// Restart of the update that is ready, with the banner's question on the given window.
+  public var restartToUpdate: @MainActor (NSWindow) -> Void = { _ in }
   /// Reveals Arkt's data folder in the Finder (the recovery toast's Show Files); the row is disabled while nil.
   public var showDataFolder: (@MainActor () -> Void)?
   /// Crash reports kept on this Mac (#129). Cached by the app; the pane never waits on disk.

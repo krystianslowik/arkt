@@ -99,7 +99,7 @@ enum ShortcutCommands {
   private static let commands: [String: Command] = {
     let rebindable = [
       // Arkt
-      "orderFrontStandardAboutPanel:", "showSettings:", "hide:", "hideOtherApplications:", "unhideAllApplications:",
+      "orderFrontStandardAboutPanel:", "checkForUpdates:", "showSettings:", "hide:", "hideOtherApplications:", "unhideAllApplications:",
       "quit:",
       // File
       "newTab:", "newWindow:", "newIncognitoWindow:", "newBlankWindow:", "newLittleArktWindow:", "openLocation:",

@@ -101,7 +101,7 @@ final class ZzComeForwardTests: XCTestCase {
     model.reduceMotion = { true }
     let center = SidebarBannerCenter(model: model, powerOff: NotificationCenter())
     set.sidebarBanner = center
-    center.runningDownloadCount = { 1 }
+    center.restartLoss = { RestartLoss(downloads: 1) }
     let window = try XCTUnwrap(set.openWindow().window)
     defer { center.withdraw() }
     makeAnotherAppActive()

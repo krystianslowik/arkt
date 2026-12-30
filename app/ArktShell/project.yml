@@ -104,7 +104,9 @@ targets:
         Distribution:
           PRODUCT_NAME: Arkt
           # The kit only: EngineAPITestSupport (and with it the contract runner) is not linked.
-          OTHER_LDFLAGS: "$(inherited) $(BUILT_PRODUCTS_DIR)/ChromiumEngineKit.o"
+          # Sparkle (#126): Distribution alone links it, from the archive the build phases below check and embed.
+          FRAMEWORK_SEARCH_PATHS: "$(inherited) $(DERIVED_FILE_DIR)/Sparkle"
+          OTHER_LDFLAGS: "$(inherited) $(BUILT_PRODUCTS_DIR)/ChromiumEngineKit.o -framework Sparkle"
           OTHER_SWIFT_FLAGS: "$(inherited) -Xcc -fmodule-map-file=$(SRCROOT)/ShellKit/Sources/ArktEngineABI/include/module.modulemap"
         Engine:
           # The engine-only products (`link: false` below): Xcode builds them for every configuration, but only the
@@ -123,6 +125,29 @@ targets:
     # clone when on the same volume) and writes ArktEngineFrameworkName and ArktEngineFrameworkVersion from the
     # framework's own Info.plist and Versions/Current, plus CrProductDirName from ARKT_PRODUCT_DIR_NAME (Engine.xcconfig,
     # Decision 8, #128). The framework is in no embed phase, so Xcode never re-signs it.
+    # Distribution only (exits at once in every other configuration): Sparkle 2.11.1's release archive, supplied like
+    # the engine app (ARKT_SPARKLE_ARCHIVE, Distribution.xcconfig). No Swift package, so no other build downloads it.
+    preBuildScripts:
+      - name: Check and unpack Sparkle (Distribution)
+        basedOnDependencyAnalysis: false
+        shell: /bin/zsh
+        script: |
+          [[ $CONFIGURATION == Distribution ]] || exit 0
+          sum=a2117a9371eae8058cee212525e16c0613b553ab068e66e70642e3b0a3ef9628
+          if [[ ! -f $ARKT_SPARKLE_ARCHIVE ]]; then
+            print -u2 "error: set ARKT_SPARKLE_ARCHIVE in app/ArktShell/Local.xcconfig (or on the command line) to Sparkle-for-Swift-Package-Manager.zip of Sparkle 2.11.1"
+            exit 1
+          fi
+          if ! print -r -- "$sum  $ARKT_SPARKLE_ARCHIVE" | shasum -a 256 -c - >/dev/null 2>&1; then
+            print -u2 "error: $ARKT_SPARKLE_ARCHIVE is not the pinned Sparkle 2.11.1 archive"
+            exit 1
+          fi
+          dest="$DERIVED_FILE_DIR/Sparkle"
+          rm -rf "$dest" "$dest.unpacked"
+          mkdir -p "$dest"
+          ditto -x -k "$ARKT_SPARKLE_ARCHIVE" "$dest.unpacked" || exit 1
+          mv "$dest.unpacked"/Sparkle.xcframework/macos-*/Sparkle.framework "$dest/" || exit 1
+          rm -rf "$dest.unpacked"
     postBuildScripts:
       - name: Embed the engine framework (Engine and Distribution)
         basedOnDependencyAnalysis: false
@@ -165,6 +190,77 @@ targets:
           plutil -replace ArktEngineFrameworkName -string "$name" "$plist" || exit 1
           plutil -replace ArktEngineFrameworkVersion -string "$version" "$plist" || exit 1
           plutil -replace CrProductDirName -string "$ARKT_PRODUCT_DIR_NAME" "$plist" || exit 1
+      - name: Embed Sparkle (Distribution)
+        basedOnDependencyAnalysis: false
+        inputFiles:                                # after the Info.plist, as above
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        shell: /bin/zsh
+        script: |
+          [[ $CONFIGURATION == Distribution ]] || exit 0
+          src="$DERIVED_FILE_DIR/Sparkle/Sparkle.framework"
+          dest="$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/Sparkle.framework"
+          rm -rf "$dest" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/UpdateFeed.bundle"
+          mkdir -p "${dest:h}"
+          cp -Rp "$src" "$dest" || exit 1
+          # The XPC services are for sandboxed apps only; headers and modules are for building.
+          rm -rf "$dest"/{XPCServices,Headers,PrivateHeaders,Modules}(N) \
+            "$dest"/Versions/B/{XPCServices,Headers,PrivateHeaders,Modules}(N)
+          # Removing files breaks the framework's seal; its two helper programs keep theirs.
+          codesign --force --sign - "$dest" || exit 1
+          # Without a key and an address the app offers no updates (App/Updates).
+          [[ -z $ARKT_UPDATE_FEED && -z $ARKT_UPDATE_PUBLIC_KEY ]] && exit 0
+          if [[ $ARKT_UPDATE_FEED != https://?* || -z $ARKT_UPDATE_PUBLIC_KEY ]]; then
+            print -u2 "error: set ARKT_UPDATE_FEED (https) and ARKT_UPDATE_PUBLIC_KEY together, or neither (Distribution.xcconfig)"
+            exit 1
+          fi
+          # With a damaged key the app would never update again. Encoded again it must be the same: base64 skips what it
+          # cannot read.
+          bytes=$(print -rn -- "$ARKT_UPDATE_PUBLIC_KEY" | base64 -D 2>/dev/null | wc -c)
+          again=$(print -rn -- "$ARKT_UPDATE_PUBLIC_KEY" | base64 -D 2>/dev/null | base64)
+          if (( bytes != 32 )) || [[ $again != "$ARKT_UPDATE_PUBLIC_KEY" ]]; then
+            print -u2 "error: ARKT_UPDATE_PUBLIC_KEY is not an EdDSA public key: base64 of exactly 32 bytes (Distribution.xcconfig)"
+            exit 1
+          fi
+          # The curve's points of small order, without their sign bit: for these anyone can make a signature.
+          hex=$(print -rn -- "$ARKT_UPDATE_PUBLIC_KEY" | base64 -D | xxd -p -c 64)
+          zeros=${(l:60::0:)} ones=${(l:60::f:)}
+          case ${hex[1,62]}$(printf %02x $((0x${hex[63,64]} & 0x7f))) in
+            (00${zeros}00|01${zeros}00|ec${ones}7f|ed${ones}7f|ee${ones}7f|\
+            26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05|\
+            c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a)
+              print -u2 "error: ARKT_UPDATE_PUBLIC_KEY is a known weak key (Distribution.xcconfig)"
+              exit 1 ;;
+          esac
+          plist="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+          plutil -replace SUFeedURL -string "$ARKT_UPDATE_FEED" "$plist" || exit 1
+          plutil -replace SUPublicEDKey -string "$ARKT_UPDATE_PUBLIC_KEY" "$plist" || exit 1
+          # Settings changes only the first. The other two keep every check on Sparkle's silent path.
+          for name in SUEnableAutomaticChecks SUAllowsAutomaticUpdates SUAutomaticallyUpdate; do
+            plutil -replace $name -bool YES "$plist" || exit 1
+          done
+          # The host of the updater that only reads the feed while an update waits (App/Updates). The feed has to name
+          # its identifier too.
+          host="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/UpdateFeed.bundle/Contents/Info.plist"
+          mkdir -p "${host:h}"
+          plutil -create xml1 "$host" || exit 1
+          for name in CFBundleShortVersionString CFBundleVersion SUFeedURL SUPublicEDKey; do
+            plutil -replace $name -string "$(plutil -extract $name raw "$plist")" "$host" || exit 1
+          done
+          plutil -replace CFBundleIdentifier -string "$PRODUCT_BUNDLE_IDENTIFIER.update-feed" "$host" || exit 1
+          plutil -replace CFBundlePackageType -string BNDL "$host" || exit 1
+          for name in SUEnableAutomaticChecks SUAllowsAutomaticUpdates; do
+            plutil -replace $name -bool NO "$host" || exit 1
+          done
+          # Both refuse a feed or an archive that is not signed or names another app, and packages. An interval of 0:
+          # never fall back to an unsigned feed or to Apple's signature alone (Sparkle's own: after 20 days). So an
+          # update cannot replace a lost key.
+          for file in "$plist" "$host"; do
+            for name in SURequireSignedFeed SUVerifyUpdateBeforeExtraction SURequireFeedBundleIdentifier; do
+              plutil -replace $name -bool YES "$file" || exit 1
+            done
+            plutil -replace SUSignedFeedFailureExpirationInterval -integer 0 "$file" || exit 1
+            plutil -replace SUAllowsPackageUpdates -bool NO "$file" || exit 1
+          done
     dependencies:
       - package: ShellKit
         product: ShellUI

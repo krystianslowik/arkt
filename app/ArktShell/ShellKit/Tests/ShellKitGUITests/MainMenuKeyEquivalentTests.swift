@@ -31,6 +31,20 @@ final class MainMenuKeyEquivalentTests: XCTestCase {
     return items
   }
 
+  /// Check for Updates... (#126) is there only in a build with an updater, under About, and can get a shortcut.
+  func testCheckForUpdatesIsOnlyInABuildWithAnUpdater() throws {
+    _ = NSApplication.shared
+    func titles(_ menu: NSMenu) -> [String] { menu.items[0].submenu?.items.prefix(3).map(\.title) ?? [] }
+    XCTAssertEqual(titles(MainMenu.make(commands: AppCommands()).menu), ["About Arkt", "", "Settings..."])
+    let commands = AppCommands()
+    let menu = MainMenu.make(commands: commands, hasUpdates: true).menu
+    XCTAssertEqual(titles(menu), ["About Arkt", "Check for Updates...", ""])
+    let item = try XCTUnwrap(menu.items[0].submenu?.items[1])
+    XCTAssertTrue(item.target === commands)
+    XCTAssertEqual(item.keyEquivalent, "")
+    XCTAssertTrue(ShortcutCatalog.definitions(from: menu).contains { $0.id == ShortcutActionID("checkForUpdates") })
+  }
+
   /// IDs come from the command, not the title that validation can change; defaults match the actual menu.
   func testEditableDefinitionsIdentifyActualMenuCommands() throws {
     let menu = MainMenu.make(commands: AppCommands()).menu

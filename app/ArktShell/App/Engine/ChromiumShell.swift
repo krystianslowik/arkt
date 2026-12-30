@@ -23,7 +23,10 @@ final class ChromiumShell: ChromiumEmbedderDelegate {
   private let quits: QuitRunner = .init(quit: { .unavailable }, terminate: { NSApp.terminate(nil) })
   private var launchObserver: (any NSObjectProtocol)?
 
-  private init() { composition.quitWarning.isQuitWaiting = { [quits] in quits.isWaiting } }
+  private init() {
+    composition.quitWarning.isQuitWaiting = { [quits] in quits.isWaiting }
+    quits.onSystemQuit = { [composition] in composition.systemQuits() }
+  }
 
   // MARK: Menu (W3-7 part D step 7)
 
@@ -114,7 +117,10 @@ final class ChromiumShell: ChromiumEmbedderDelegate {
   func engineWillTerminate() async {
     shellLog("engineWillTerminate")
     composition.finishSessionRecovery(cleanQuit: true)
+    // The installer waits for the process to end, so it may hear of a restart (#126) before the last write is done.
+    let restart = Task { await composition.session?.updates?.finishQuit() }
     let flushed = await composition.flush()
+    await restart.value
     shellLog("termination flush succeeded \(flushed)")
   }
 }

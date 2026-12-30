@@ -110,6 +110,36 @@ final class SidebarBannerWindowTests: XCTestCase {
 
   /// Saving keeps failing (#1069): the row opens a popover with the whole text and no buttons; both go when a save
   /// lands.
+  // MARK: A security update (#126)
+
+  func testASecurityUpdateShowsItsWholeTitleAndCannotBeDismissed() {
+    let harness = makeHarness([.securityUpdate(version: "0.3.1")], reduceMotion: true)
+    let banner = harness.banner
+    XCTAssertEqual(banner.label.stringValue, "Security update")
+    XCTAssertEqual(banner.accessibilityLabel(), "Security update ready")
+    XCTAssertFalse(banner.label.isHidden)
+    XCTAssertLessThanOrEqual(banner.label.frame.maxX, banner.restartButton.frame.minX)
+    let needed = banner.wrappedHeight(width: banner.label.frame.width)
+    XCTAssertEqual(banner.label.frame.height, needed)
+    XCTAssertGreaterThanOrEqual(banner.label.frame.minY, 0)
+    XCTAssertLessThanOrEqual(banner.label.frame.maxY, SidebarBannerMetrics.rowHeight)
+    banner.setHovered(true)
+    XCTAssertFalse(banner.closeButton.isShown)
+    harness.model.dismiss()
+    XCTAssertEqual(harness.model.current, .securityUpdate(version: "0.3.1"))
+    banner.restartButton.performClick(nil)
+    XCTAssertEqual(harness.source.performed, [.securityUpdate(version: "0.3.1")])
+    XCTAssertEqual(harness.model.current, .securityUpdate(version: "0.3.1"), "it stays until Arkt restarts")
+  }
+
+  func testADismissedUpdateDoesNotHideTheSecurityUpdateOfTheSameVersion() {
+    let harness = makeHarness([.update(version: "0.3")], reduceMotion: true)
+    harness.model.dismiss()
+    XCTAssertNil(harness.model.current)
+    harness.source.notices = [.securityUpdate(version: "0.3")]
+    XCTAssertEqual(harness.model.current, .securityUpdate(version: "0.3"))
+  }
+
   func testAFailedSaveShowsItsWholeTextAndGoesWithTheRecovery() throws {
     let harness = makeHarness(reduceMotion: true)
     harness.model.isSaveFailing = true

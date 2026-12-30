@@ -11,15 +11,16 @@ extension SettingsWindowController {
   /// Without "profiles" once the engine has them (#611).
   private func comingLaterText(in pane: SettingsPane) -> String? {
     if pane == .spaces, offeredProfiles != nil { return "choosing where links open." }
-    return Self.comingLater(in: pane, shown: shownEngineRows, canClearBrowsingData: services.browsingDataTarget != nil)
+    return Self.comingLater(in: pane, shown: shownEngineRows, canClearBrowsingData: services.browsingDataTarget != nil,
+                            hasUpdates: services.updates != nil)
   }
 
   /// What `pane` does not have yet. When a feature arrives, its row appears and its words leave the line; nil: no line.
   /// `shown`: the rows the engine offers already.
   static func comingLater(in pane: SettingsPane, shown: Set<EngineRow> = [],
-                          canClearBrowsingData: Bool = false) -> String? {
+                          canClearBrowsingData: Bool = false, hasUpdates: Bool = false) -> String? {
     switch pane {
-    case .general: "choosing what opens at launch, and automatic updates."
+    case .general: hasUpdates ? "choosing what opens at launch." : "choosing what opens at launch, and automatic updates."
     case .spaces: "profiles, and choosing where links open."
     case .appearance: shown.contains(.websiteColors) ? "sound effects." : "light or dark websites, and sound effects."
     case .privacy:
@@ -135,8 +136,9 @@ extension SettingsWindowController {
       self?.settings.warnsBeforeQuitting = on
     }
     warnBeforeQuittingSwitch = warnBeforeQuitting
-    return [
+    let blocks = [
       section("Default browser", [browser]),
+      updatesSection(),                            // #126
       section("Opening and quitting", [
         row("Warn before quitting", "Asks before Arkt quits.", [warnBeforeQuitting]),
       ]),
@@ -149,6 +151,7 @@ extension SettingsWindowController {
       section("Previews", previewRows(), note: Self.previewsNote),           // #650
       section("Downloads", downloadRows(), note: Self.downloadsNote),        // #132
     ]
+    return blocks.compactMap(\.self)
   }
 
   static let previewsNote = "Built from tabs you already have open. Nothing is fetched for a preview."
@@ -219,6 +222,7 @@ extension SettingsWindowController {
     importButton?.isEnabled = services.canImportBrowserData()
     refreshEnginePreferences()
     refreshClearBrowsingDataRow()
+    refreshUpdatesRow()                          // "today" may be yesterday by now
   }
 
   // MARK: Spaces and Profiles

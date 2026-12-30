@@ -56,6 +56,8 @@ public final class QuitRunner {
   private let now: @MainActor () -> ContinuousClock.Instant
   private let later: @MainActor (@escaping @MainActor () -> Void) -> Void
   private var waiting: Request?
+  /// The system quits, perhaps in place of a restart that waits (#126): Arkt must not open again after it.
+  public var onSystemQuit: @MainActor () -> Void = {}
   public var isWaiting: Bool { waiting != nil }
 
   public convenience init(quit: @escaping @MainActor () -> Attempt, terminate: @escaping @MainActor () -> Void) {
@@ -75,6 +77,7 @@ public final class QuitRunner {
   /// `done` runs once. A quit joins the one that waits already and has its outcome; the system's takes over from the
   /// user's, with a new limit.
   public func run(_ reason: QuitReason, done: @escaping @MainActor (Outcome) -> Void = { _ in }) {
+    if reason == .system { onSystemQuit() }
     let earlier = waiting?.done ?? []
     if let waiting, waiting.reason == .system || reason == .user {
       self.waiting?.done.append(done)

@@ -115,6 +115,71 @@ struct DistributionConfigurationTests {
     #expect(!spec.contains("[[ $CONFIGURATION == Engine ]]"))
   }
 
+  // MARK: - Sparkle (#126)
+
+  @Test func onlyDistributionLinksSparkleAndOneFileImportsIt() throws {
+    let spec = try Self.projectSpec()
+    for setting in ["OTHER_LDFLAGS", "FRAMEWORK_SEARCH_PATHS"] {
+      let users = ChromiumEngineKitIsolationTests.settingLines(setting, in: spec)
+        .filter { $0.value.contains("Sparkle") }.map(\.configuration)
+      #expect(users == ["Distribution"], "\(setting)")
+    }
+    let files = try #require(FileManager.default.enumerator(at: Self.appRoot, includingPropertiesForKeys: nil))
+    var importers: [String] = []
+    for case let url as URL in files where url.pathExtension == "swift" && !url.path.contains("/.build/") {
+      if try String(contentsOf: url, encoding: .utf8).split(separator: "\n").contains("import Sparkle") {
+        importers.append(url.lastPathComponent)
+      }
+    }
+    #expect(importers == ["SparkleUpdateDriver.swift"])
+    let driver = try Self.text("App/Updates/SparkleUpdateDriver.swift")
+    #expect(driver.hasPrefix("#if ARKT_CHROMIUM_ENGINE && !ARKT_TEST_SWITCHES\n"))
+    #expect(!driver.contains(".checkForUpdates()"), "that check ends in Sparkle's own window")
+    #expect(driver.contains("signingValidationStatus == .succeeded"), "an unchecked feed is not a trusted one")
+    #expect(driver.components(separatedBy: "func feedURLString(for updater: SPUUpdater)").count == 3,
+            "both updaters: else a user default replaces the address")
+  }
+
+  /// The repository holds no key and no address, so nothing built from it alone looks for updates.
+  @Test func theRepositoryHasNoUpdateKeyAndNoFeed() throws {
+    let xcconfig = try Self.text("Distribution.xcconfig")
+    for name in ["ARKT_UPDATE_FEED", "ARKT_UPDATE_PUBLIC_KEY"] {
+      #expect(xcconfig.split(separator: "\n").contains("\(name) ="), "\(name)")
+    }
+    let spec = try Self.projectSpec()
+    #expect(!spec.contains("SUFeedURL:") && !spec.contains("SUPublicEDKey:"))
+    #expect(try Self.text("App/Updates/AppUpdates.swift").contains("static let isOffered = false"))
+  }
+
+  /// The code of a function, without its comments.
+  static func body(of function: String, in path: String) throws -> [String] {
+    let lines = try text(path).split(separator: "\n", omittingEmptySubsequences: false)
+    let start = try #require(lines.firstIndex { $0.contains("func \(function)(") }, "\(path): \(function)")
+    let end = try #require(lines[start...].firstIndex(of: "  }"), "\(path): \(function)")
+    return lines[start..<end].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.hasPrefix("//") }
+  }
+
+  /// The restart (#126) crosses the app's own files, which no test runs. Without the cancel, "Stay" on a page and then
+  /// an ordinary quit would open Arkt again.
+  @Test(arguments: [
+    ("App/AppComposition.swift", "start", "connectRestart(to: session)"),
+    ("App/AppComposition.swift", "connectRestart", "session.updates?.quit = { [weak self] done in self?.quitToRestart(done: done) }"),
+    ("App/AppComposition.swift", "prepareForTermination", "session?.updates?.quitBegan()"),
+    ("App/AppComposition.swift", "terminationCancelled", "session?.updates?.quitCancelled()"),
+    ("App/AppComposition.swift", "systemQuits", "session?.updates?.quitCancelled()"),
+    ("App/Engine/ChromiumShell.swift", "engineWillBeginTerminating", "composition.prepareForTermination()"),
+    ("App/Engine/ChromiumShell.swift", "engineDidCancelTerminating", "composition.terminationCancelled()"),
+    ("App/Engine/ChromiumShell.swift", "engineWillTerminate", "let restart = Task { await composition.session?.updates?.finishQuit() }"),
+    ("App/Engine/ChromiumShell.swift", "engineWillTerminate", "await restart.value"),
+  ])
+  func theQuitReachesTheUpdater(path: String, function: String, call: String) throws {
+    #expect(try Self.body(of: function, in: path).contains { $0.hasPrefix(call) }, "\(function) without \(call)")
+  }
+
+  @Test func theSystemsQuitReachesTheUpdater() throws {
+    #expect(try Self.text("App/Engine/ChromiumShell.swift").contains("\n    quits.onSystemQuit = { [composition] in composition.systemQuits() }\n"))
+  }
+
   // MARK: - Overrides and test switches are compiled out
 
   /// Source lines of `App/` that read an `ARKT_*` override, parse a test switch or reach the contract runner, with the

@@ -36,6 +36,7 @@ extension SettingsWindowController {
   func resetSettings() {
     settings.resetToDefaults()
     resetEnginePreferences()
+    resetUpdates()
     guard let rows = services.archiveRows else { return }
     rows.reset()
     archiveTabsPopUp?.show(rows.tabsAfter())

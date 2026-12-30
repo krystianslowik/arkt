@@ -6,6 +6,8 @@ import AppKit
 public struct SidebarNotice: Equatable, Sendable, Identifiable {
   public enum Kind: Equatable, Sendable {
     case update
+    /// An update that fixes a serious security problem (#126).
+    case securityUpdate
     case announcement
     case saveFailure
   }
@@ -32,6 +34,12 @@ public struct SidebarNotice: Equatable, Sendable, Identifiable {
     SidebarNotice(id: "update-\(version)", kind: .update, title: "Update ready", actionTitle: "Restart")
   }
 
+  /// The same for a fix of a serious security problem (#126). An id of its own: a dismissed update does not hide it.
+  public static func securityUpdate(version: String) -> SidebarNotice {
+    SidebarNotice(id: "security-update-\(version)", kind: .securityUpdate, title: "Security update ready",
+                  actionTitle: "Restart")
+  }
+
   /// A short announcement: one truncated line in the row, the whole text in the popover.
   public static func announcement(id: String, title: String, body: String,
                                   actionTitle: String? = nil) -> SidebarNotice {
@@ -43,18 +51,25 @@ public struct SidebarNotice: Equatable, Sendable, Identifiable {
                                                 title: "Arkt can't save your changes.",
                                                 body: "Check that your disk has free space.")
 
-  public var isUpdate: Bool { kind == .update }
-  public var canDismiss: Bool { kind != .saveFailure }
+  /// The row has Restart and opens nothing.
+  public var isUpdate: Bool { kind == .update || kind == .securityUpdate }
+  public var canDismiss: Bool { kind == .update || kind == .announcement }
   /// The row shows the whole title, on two lines where one is too short, instead of cutting it.
-  var wrapsTitle: Bool { kind == .saveFailure }
+  var wrapsTitle: Bool { kind == .saveFailure || kind == .securityUpdate }
   /// What VoiceOver calls the popover.
   public var popoverName: String { kind == .saveFailure ? "Changes not saved" : "What's new" }
-  /// What the row's label shows: "Update", or the announcement's title (truncated by the row).
-  public var rowLabel: String { isUpdate ? "Update" : title }
+  /// What the row's label shows: "Update", "Security update", or the announcement's title (truncated by the row).
+  public var rowLabel: String {
+    switch kind {
+    case .update: "Update"
+    case .securityUpdate: "Security update"
+    case .announcement, .saveFailure: title
+    }
+  }
   /// What VoiceOver says once when the notice first shows (design: "Update ready. Restart").
   public var spokenText: String {
     switch kind {
-    case .update: [title, actionTitle].compactMap { $0 }.joined(separator: ". ")
+    case .update, .securityUpdate: [title, actionTitle].compactMap { $0 }.joined(separator: ". ")
     case .announcement: title
     case .saveFailure: "\(title) \(body)"
     }
@@ -204,9 +219,10 @@ public final class SidebarBannerModel {
     if let current { perform(current) }
   }
 
-  /// `notice`'s action, also while the save failure stands in front of it.
-  func perform(_ notice: SidebarNotice) {
-    guard isOffered(notice), notice.actionTitle != nil else { return }
+  /// `notice`'s action, also while the save failure stands in front of it. `evenDismissed`: asked for outside the
+  /// banner, where dismissing it means nothing.
+  func perform(_ notice: SidebarNotice, evenDismissed: Bool = false) {
+    guard evenDismissed ? source.notices.contains(notice) : isOffered(notice), notice.actionTitle != nil else { return }
     if !notice.isUpdate { dismissals.insert(notice.id) }
     source.perform(notice)
     refresh()

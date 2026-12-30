@@ -46,7 +46,7 @@ struct DialogContentTests {
   @Test(arguments: [(1, "Stop 1 download and restart?"), (3, "Stop 3 downloads and restart?"),
                     (13, "Stop 13 downloads and restart?")])
   func restartNamesTheNumberOfDownloads(count: Int, title: String) {
-    let content = DialogContent.restart(stoppingDownloads: count)
+    let content = DialogContent.restart(losing: RestartLoss(downloads: count))
     #expect(content.title == title)
     #expect(content.paragraphs
       == [.init("Arkt restarts to install the update. Downloads that haven't finished will stop.")])
@@ -74,7 +74,7 @@ struct DialogContentTests {
                     (3, "3 downloads that haven't finished will stop too.")] as [(Int, String?)])
   func unsavedChangesNameTheDownloadsThatStopToo(count: Int, text: String?) {
     let quit = DialogContent.quitUnsaved(stoppingDownloads: count)
-    let restart = DialogContent.restartUnsaved(stoppingDownloads: count)
+    let restart = DialogContent.restartUnsaved(losing: RestartLoss(downloads: count))
     #expect(quit.title == "Your latest changes aren't saved. Quit anyway?" && quit.primaryTitle == "Quit Anyway")
     #expect(restart.title == "Your latest changes aren't saved. Restart anyway?")
     #expect(restart.primaryTitle == "Restart Anyway")
