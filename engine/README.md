@@ -361,6 +361,17 @@ Library validation on the app is why everything inside must carry the same team 
 framework, and an ad-hoc or foreign-signed part fails to load. Signing the app drops Xcode's `get-task-allow`, so
 `sample` and debuggers no longer attach to the browser process.
 
+A Distribution build (`Arkt.app` in place of `ArktShell.app` above) also contains `Sparkle.framework` (#126), which needs
+the same identity: its two helper programs first, then the framework, all before the line that signs the app:
+
+    SP=Arkt.app/Contents/Frameworks/Sparkle.framework
+    for p in Autoupdate Updater.app; do $S --options runtime $SP/Versions/B/$p; done
+    $S --options runtime $SP
+
+This is the order in [Sparkle's documentation](https://sparkle-project.org/documentation/sandboxing/#code-signing),
+without the XPC services, which the build removes. Do not use `--deep` to sign. A Developer ID build for notarization
+(#125) needs a secure timestamp on every part, so `--timestamp` instead of `--timestamp=none` in `S`. Not tried yet.
+
 **Install for testing on the internal disk**, never into `/Applications` over a bundle someone else installed, and
 not on the Chromium disk (a launch from a removable volume shows the removable-volume prompt):
 
@@ -403,15 +414,19 @@ run steps 5 and 6 without that go-ahead.
 `CFBundleVersion` in `app/ArktShell/project.yml` is the app's build number. Raise it by one for every release, in a pull
 request that merges before step 1: 0.1.0-alpha.1 was build 1, so 0.1.0-alpha.2 is build 2. `CFBundleShortVersionString`
 stays `0.1.0` for the 0.1.0 alphas, so the build number is all that tells two of them apart in About Arkt and in crash
-reports.
+reports. Updates (#126) compare only this number too: an app never gets a release whose build number is not higher than
+its own ([Sparkle, "Publish your appcast"](https://sparkle-project.org/documentation/#5-publish-your-appcast)).
 
 ### Before the first build with updates: back up the key
 
 Only for a release with an update key (#126); without `ARKT_UPDATE_FEED` and `ARKT_UPDATE_PUBLIC_KEY` skip this. Arkt
 accepts an update only with a signature of this one EdDSA key. An Apple signature does not replace it, and a lost key
-cannot be changed by an update: everyone would have to install Arkt again by hand. So before the first release that has
-the key, keep a copy of the private half offline, and check that the copy signs a test file that the public half
-verifies. Never put the private half in the repo, in CI or on the feed's host.
+cannot be changed by an update: everyone would have to install Arkt again by hand. So before the first build that has
+the public half, keep a copy of the private half offline, and check that the copy signs a test file that the public half
+verifies. Sparkle keeps the private half only in the login keychain of the Mac that made it; its documentation says how
+to [export it](https://sparkle-project.org/documentation/#eddsa-ed25519-signatures). The key rotation described there
+does not work for Arkt, whose build settings turn it off. Never put the private half in the repo, in CI or on the feed's
+host.
 
 ### 1. Freeze the overlay and build the engine
 
@@ -451,12 +466,17 @@ overlay in the repo: run Export (or Apply) and rebuild.
 ### 2. Build the Distribution app
 
 Generate the Xcode project (it is not committed), then build the `Distribution` configuration against the engine
-app, into a folder outside the repo (see "Embedding in the app" for what the configuration contains):
+app, into a folder outside the repo (see "Embedding in the app" for what the configuration contains). It also needs
+`Sparkle-for-Swift-Package-Manager.zip` from the
+[Sparkle 2.11.1 release](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.1), as `ARKT_SPARKLE_ARCHIVE` on
+the command line or in `Local.xcconfig`. The build stops without it, or if it is any other file:
 
+    export SPARKLE=<path to Sparkle-for-Swift-Package-Manager.zip>
     mkdir -p $OUT
     cd $REPO/app/ArktShell && xcodegen generate
     cd $REPO && xcodebuild -project app/ArktShell/ArktShell.xcodeproj -scheme ArktShell -configuration Distribution \
-      ARKT_ENGINE_APP=$REL/Arkt.app CONFIGURATION_BUILD_DIR=$OUT/build -derivedDataPath $OUT/dd build
+      ARKT_ENGINE_APP=$REL/Arkt.app ARKT_SPARKLE_ARCHIVE=$SPARKLE \
+      CONFIGURATION_BUILD_DIR=$OUT/build -derivedDataPath $OUT/dd build
 
 Expect `BUILD SUCCEEDED` and `Engine framework copied: Arkt Framework.framework <version>` in the log (a
 "CoreSimulator is out of date" line from `xcodebuild` is harmless). The product is `$OUT/build/Arkt.app` (executable
@@ -465,6 +485,9 @@ built from the recorded commit:
 
     /usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' $OUT/build/Arkt.app/Contents/Info.plist
     [[ $(git -C $REPO rev-parse HEAD) == $(cat $OUT/commit) ]] && echo "same commit"
+
+Without `ARKT_UPDATE_FEED` and `ARKT_UPDATE_PUBLIC_KEY` (`app/ArktShell/Distribution.xcconfig`) the app has no updater:
+no menu item, no Settings group, no request. Only one of the two stops the build.
 
 Compare the update key and the feed address in both property lists of the finished app with the ones you expect. A
 leftover value in `Local.xcconfig` wins without a word, and each shipped version keeps its own (#126). Type the expected
@@ -520,7 +543,7 @@ them first, so a stale `dev.arkt.Arkt` entry cannot take over link opens: run
 Sign a copy, inside-out, in the order of "Embedding in the app": libraries, tools, helpers, framework, app. The
 identity is `-` (ad hoc). Pass no `--options runtime` and no entitlements: an ad-hoc bundle has no team id, so the
 hardened runtime's library validation would refuse to load the framework, and the entitlements only mean something
-under a real identity.
+under a real identity. `Sparkle.framework` needs nothing here: the build has signed it ad hoc.
 
     rm -rf $OUT/stage && mkdir -p $OUT/stage && ditto $OUT/build/Arkt.app $OUT/stage/Arkt.app && cd $OUT/stage
     S=(codesign --force --timestamp=none --sign -)
@@ -715,10 +738,11 @@ configuration, against the self-contained engine app:
 
     cd $REPO/app/ArktShell && xcodegen generate
     cd $REPO/app/ArktShell && xcodebuild -scheme ArktShell -configuration Distribution \
-      ARKT_ENGINE_APP=$REL/Arkt.app CONFIGURATION_BUILD_DIR=<output dir> build
+      ARKT_ENGINE_APP=$REL/Arkt.app ARKT_SPARKLE_ARCHIVE=<Sparkle archive, see "Alpha release", step 2> \
+      CONFIGURATION_BUILD_DIR=<output dir> build
 
-The result is `Arkt.app` with the engine framework embedded. Signing and the hardened-runtime check (#125) follow the
-steps above and are not part of the configuration yet.
+The result is `Arkt.app` with the engine framework and Sparkle embedded. Signing and the hardened-runtime check (#125)
+follow the steps above and are not part of the configuration yet.
 
 The key is a seam (Chromium's `chrome_paths_mac.mm` reads it from the outer bundle; its fallback is `Chromium`), so there
 is no patch. The keychain item stays "Arkt Safe Storage" (patch 0003); the existing "Chromium Safe Storage" item is
