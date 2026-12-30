@@ -16,7 +16,7 @@ site uses the camera, the microphone or a shared screen. It is still one questio
 | Private windows only | Close 2 Incognito windows and restart? | Arkt restarts to install the update. Their tabs don't come back. |
 | One site only | Stop the camera and restart? | Arkt restarts to install the update. meet.example.com is using your camera and microphone. |
 | Several things | Restart Arkt now? | Arkt restarts to install the update. This will stop: (a list, one line each) |
-| Several, and changes cannot be saved | Your latest changes aren't saved. Restart anyway? | This will stop too: (the same list) |
+| Several, and changes cannot be saved | Your latest changes aren't saved. Restart anyway? | This will also stop: (the same list) |
 
 ## Not picked
 

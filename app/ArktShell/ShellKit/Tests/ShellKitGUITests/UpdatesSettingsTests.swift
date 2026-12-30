@@ -65,6 +65,9 @@ final class UpdatesSettingsTests: XCTestCase {
     bench.driver.delegate?.checkBegan()
     XCTAssertEqual(texts(controller), ["Checking for updates...", "Version 0.2", "Check for Updates"])
     XCTAssertFalse(button.isEnabled)
+    XCTAssertEqual(button.layer?.opacity, Float(SettingsTokens.disabledControlAlpha))
+    XCTAssertTrue(sequence(first: button as NSView, next: \.superview).allSatisfy { $0.alphaValue == 1 || $0 === button },
+                  "dimmed once")
     bench.driver.delegate?.foundNothingNewer()
     bench.driver.delegate?.checkEnded(nil)
     XCTAssertEqual(texts(controller), ["Arkt is up to date.", "Version 0.2. Last checked today at 09:41.",
@@ -115,7 +118,7 @@ final class UpdatesSettingsTests: XCTestCase {
     let bench = UpdateBench(isMisplaced: true)
     let controller = try make(bench.center)
     XCTAssertEqual(texts(controller), ["Move Arkt to Applications to get updates.",
-                                       "Arkt can\u{2019}t update itself where it is now.", nil])
+                                       "Arkt can't update itself where it is now.", nil])
     XCTAssertNil(controller.updatesButton?.superview)
     bench.center.check()
     XCTAssertEqual(bench.driver.checks, 0)

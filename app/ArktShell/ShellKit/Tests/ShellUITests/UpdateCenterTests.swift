@@ -55,10 +55,10 @@ struct UpdateCenterTests {
 
   @Test func onlyTheUsersCheckReportsWhatWentWrong() {
     for (failure, texts) in [
-      (UpdateFailure.offline, ["Can\u{2019}t check for updates.", "Check your internet connection."]),
-      (.checkFailed, ["Can\u{2019}t check for updates.", "Try again later."]),
-      (.unverified, ["The update wasn\u{2019}t installed.", "Arkt couldn\u{2019}t verify where it came from."]),
-      (.installFailed, ["The update wasn\u{2019}t installed.", "Try again later."]),
+      (UpdateFailure.offline, ["Can't check for updates.", "Check your internet connection."]),
+      (.checkFailed, ["Can't check for updates.", "Try again later."]),
+      (.unverified, ["The update wasn't installed.", "Arkt couldn't verify where it came from."]),
+      (.installFailed, ["The update wasn't installed.", "Try again later."]),
     ] {
       let bench = UpdateBench()
       bench.driver.endCheck(failure)
@@ -182,7 +182,7 @@ struct UpdateCenterTests {
     bench.driver.delegate?.checkBegan()
     #expect(bench.driver.delegate?.shouldDownload(Self.next) == false)
     bench.driver.delegate?.checkEnded(.checkFailed)
-    let texts = ["Arkt 0.3 is available.", "This account can\u{2019}t replace Arkt. Install it from the download page.",
+    let texts = ["Arkt 0.3 is available.", "This account can't replace Arkt. Install it from the download page.",
                  "Open Download Page"]
     #expect(row(bench) == texts)
     bench.driver.endCheck(.offline)
@@ -228,7 +228,7 @@ struct UpdateCenterTests {
     #expect(bench.driver.delegate == nil)
     bench.center.check()
     #expect(bench.driver.checks == 0)
-    #expect(row(bench) == ["Move Arkt to Applications to get updates.", "Arkt can\u{2019}t update itself where it is now.",
+    #expect(row(bench) == ["Move Arkt to Applications to get updates.", "Arkt can't update itself where it is now.",
                            nil])
   }
 
@@ -391,9 +391,9 @@ struct RestartLossTests {
 
   @Test func windowsAlone() {
     #expect(text(.init(incognitoWindows: 2)) == ["Close 2 Incognito windows and restart?",
-                                                 "\(Self.installs) Their tabs don\u{2019}t come back."])
+                                                 "\(Self.installs) Their tabs don't come back."])
     #expect(text(.init(blankWindows: 1)) == ["Close 1 Blank Window and restart?",
-                                             "\(Self.installs) Its tabs don\u{2019}t come back."])
+                                             "\(Self.installs) Its tabs don't come back."])
   }
 
   @Test func oneSite() {
@@ -419,7 +419,7 @@ struct RestartLossTests {
     #expect(text(loss) == ["Restart Arkt now?", "\(Self.installs) This will stop:"] + lines)
     let unsaved = DialogContent.restartUnsaved(losing: loss)
     #expect(unsaved.title == "Your latest changes aren't saved. Restart anyway?")
-    #expect(unsaved.paragraphs.map(\.text) == ["This will stop too:"])
+    #expect(unsaved.paragraphs.map(\.text) == ["This will also stop:"])
     #expect(unsaved.listItems == lines)
     #expect(DialogContent.restartUnsaved(losing: RestartLoss()).listItems.isEmpty)
     #expect(DialogContent.restartUnsaved(losing: RestartLoss()).paragraphs.isEmpty)

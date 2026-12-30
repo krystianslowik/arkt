@@ -102,11 +102,6 @@ final class UpdatesPictureTests: XCTestCase {
         let section = try XCTUnwrap(controller.updatesRow?.superview?.superview)
         let area = section.convert(section.bounds, to: content).insetBy(dx: -16, dy: -10).intersection(content.bounds)
         try save(content, area, "settings-\(state.name)-\(theme)")
-        if controller.updatesButton?.isEnabled == false {   // its opacity is a layer's, blended in afterwards
-          controller.updatesButton?.isHidden = true
-          settle(0.05)
-          try save(content, area, "settings-\(state.name)-\(theme)-nobutton")
-        }
         controller.close()
       }
     }

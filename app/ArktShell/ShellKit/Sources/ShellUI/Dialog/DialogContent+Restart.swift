@@ -79,7 +79,7 @@ extension DialogContent {
     if incognito || loss == RestartLoss(blankWindows: loss.blankWindows) {
       let count = loss.incognitoWindows + loss.blankWindows
       return restart("Close \(loss.lines[0]) and restart?",
-                     "\(installs) \(count == 1 ? "Its" : "Their") tabs don\u{2019}t come back.",
+                     "\(installs) \(count == 1 ? "Its" : "Their") tabs don't come back.",
                      help: "Closes the \(count == 1 ? "window" : "windows") and restarts Arkt")
     }
     if loss.sites.count == 1, let site = loss.sites.first, loss == RestartLoss(sites: [site]) {
@@ -100,7 +100,7 @@ extension DialogContent {
     let isDownloadsOnly = loss == RestartLoss(downloads: loss.downloads)
     return DialogContent(title: "Your latest changes aren't saved. Restart anyway?",
                          icon: .symbol(SidebarBannerView.updateSymbol),
-                         paragraphs: isDownloadsOnly ? stoppingToo(loss.downloads) : [.init("This will stop too:")],
+                         paragraphs: isDownloadsOnly ? stoppingToo(loss.downloads) : [.init("This will also stop:")],
                          listItems: isDownloadsOnly ? [] : loss.lines, primaryTitle: "Restart Anyway",
                          cancelTitle: "Cancel", defaultButton: .cancel, isDestructive: true)
   }
