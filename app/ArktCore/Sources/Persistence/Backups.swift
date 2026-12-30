@@ -41,12 +41,26 @@ public struct DatabaseLocation: Hashable, Sendable {
 /// Before an update (#1073): when this build would write a newer format than the file holds, opening it first puts one
 /// copy into `Backups/BeforeUpdate/`, outside the rotation. The newest two are kept, for 30 days at most. A copy whose
 /// migrated data did not load may be the only good data left: it moves to `Backups/BeforeUpdate/Kept/`, where nothing
-/// expires (#1087). How to get it back: `docs/restore-after-update.md`. When the copy fails, the launch goes on and says
-/// so, and no backup that was there is removed until Arkt quits (`ArktDatabase.olderBackups`, #126).
+/// expires (#1087). How to get it back: `docs/restore-after-update.md`. When the copy fails, the launch goes on and
+/// says so, and no backup that was there is removed until Arkt quits (`ArktDatabase.olderBackups`, #126).
 ///
 /// Clear Archive takes the entries out of the backups in `Backups` and `BeforeUpdate` (`clearArchive`, #1084), and
 /// offers to delete the copies in `Kept` (`deleteKeptCopies`, #1087).
 enum Backups {
+  /// The backups that were there before some moment.
+  enum Older {
+    case named(Set<String>)
+    /// The folder could not be listed, so each one may be one of them.
+    case unknown
+
+    func contains(_ backup: URL) -> Bool {
+      switch self {
+      case .named(let names): names.contains(backup.lastPathComponent)
+      case .unknown: true
+      }
+    }
+  }
+
   static func stamp(_ date: Date) -> String { makeStampFormatter().string(from: date) }
 
   private static func makeStampFormatter() -> DateFormatter {
@@ -124,7 +138,7 @@ enum Backups {
   }
 
   /// Serializes everything in the process that writes, moves or removes backup files: `write`, `writePreUpdate`,
-  /// `prunePreUpdate`, `removeExpired`, `clearArchive`, `setAside`, `keepIfSound`,
+  /// `prunePreUpdate`, `removePreUpdate`, `removeExpired`, `clearArchive`, `setAside`, `keepIfSound`,
   /// `deleteKeptCopies` and `removeLeftovers`. So the free-name check and the temp files of one backup can never race
   /// another. NOT re-entrant (`Mutex` deadlocks or traps on a nested lock): none of these may be called while the lock
   /// is held, that is from `copyLocked`, `moveLocked`, `removeLeftoversLocked`, `removeEntriesLocked` or a closure
@@ -138,10 +152,10 @@ enum Backups {
   /// (#1073). When only tabs' last-active times differ (every quit stamps the visible tabs), the new backup replaces
   /// the newest one, so launches in a row do not push the older ones out.
   /// Blocking (and serialized process-wide): call only from a `@concurrent` context.
-  /// `kept`: names that are never removed and do not count for the rotation.
+  /// `older`: backups that are never removed and do not count for the rotation.
   /// `beforeCopy` is for tests: it runs between the comparison and the copy.
   static func write(
-    from source: some DatabaseReader, to directory: URL, now: Date, keeping kept: Set<String> = [],
+    from source: some DatabaseReader, to directory: URL, now: Date, keeping older: Older? = nil,
     beforeCopy: () throws -> Void = {}
   ) throws -> URL? {
     let content = try? Content(of: source)
@@ -154,12 +168,12 @@ enum Backups {
       let made = try copyLocked(from: source, to: directory, now: now)
       // The finished file decides: a save may have landed since `content` was read. The new one is in place by now, so
       // a stop here leaves both.
-      if let newest, let stored, !kept.contains(newest.lastPathComponent),
+      if let newest, let stored, older?.contains(newest) != true,
         checkedContent(of: made)?.differsOnlyInActivity(from: stored) == true {
         try? FileManager.default.removeItem(at: newest)
       }
       // Best effort: the backup is already in place, so a failed listing must not report it as failed.
-      let rotating = ((try? list(in: directory)) ?? []).filter { !kept.contains($0.lastPathComponent) }
+      let rotating = ((try? list(in: directory)) ?? []).filter { older?.contains($0) != true }
       for old in rotating.dropFirst(DatabaseLocation.backupsKept) {
         try? FileManager.default.removeItem(at: old)
       }
@@ -197,6 +211,11 @@ enum Backups {
         try? FileManager.default.removeItem(at: copy)
       }
     }
+  }
+
+  /// Removes one pre-update copy. Best effort.
+  static func removePreUpdate(_ copy: URL) {
+    lock.withLock { _ in try? FileManager.default.removeItem(at: copy) }
   }
 
   /// Removes the expired pre-update copies. Best effort.
@@ -393,7 +412,7 @@ extension ArktDatabase {
     dispatchPrecondition(condition: .notOnQueue(.main))
     let made: URL?
     do {
-      made = try Backups.write(from: writer, to: location.backupsDirectory, now: now, keeping: olderBackups ?? [])
+      made = try Backups.write(from: writer, to: location.backupsDirectory, now: now, keeping: olderBackups)
     } catch SidebarStoreError.checksumMismatch {
       sidebarNeedsRewrite.set(true)
       throw SidebarStoreError.checksumMismatch
