@@ -339,6 +339,9 @@ CPU gates (`SpaceSwipeHitchTests`, `FolderMotionBudgetTests`, `CommandBarKeystro
 it through `PacingEnvironment.checkCPUGate`, which prints a `<name>.cpu` line per budget with `asserted=yes`, or
 `asserted=no` and the reason. Assertions that do not depend on speed always run.
 
+Four gates in `SpaceSwipeHitchTests` keep the main thread busy between the measured passes, so macOS does not run them
+on a slow core. They also print what the same takes without that, as `<name>.slowcore`, never asserted.
+
 Frame-time gates (no frame over 8.6 ms at 120 Hz: Space pager, split divider and reflow, sidebar reveal, Peek) apply
 this rule through `PacingEnvironment.checkFrameGate`. Every run measures and prints a `<name>.pacing` summary line per
 interaction, with `asserted=yes` or `asserted=no`. The test is skipped as NOT-MEASURABLE on a screen below 120 Hz or at
@@ -346,16 +349,28 @@ a 1-minute load at or above the core count or in a niced run, and the hitch coun
 load read after measuring reaches the core count. Inside a longer GUI batch a gate only reports, because the tests
 before it leave main-thread work in its frames; it asserts when its class runs alone or when `ARKT_PACING_GATE=1` is
 set. `PageLoadingPacingTests` is the exception: it asserts main-thread CPU time and only reports its frame lengths, next
-to those of a plain moving layer (#649, #1134). On a quiet 120 Hz machine, check the gates one class at a time; each run
-is its class alone, so it asserts without the switch:
+to those of a plain moving layer (#649, #1134).
+
+Check all of them before each release, on a quiet 120 Hz machine on AC power, one class at a time. Batches and CI only
+print, so a broken gate goes unnoticed without this:
 
 ```zsh
 cd app/ArktShell/ShellKit
-for c in SpacePagerTests SplitPacingTests SplitReflowPacingTests SidebarHideTests PeekMotionOnScreenTests \
-  PageLoadingPacingTests; do
-  swift test --filter "ShellKitGUITests.$c" || break
+swift build --build-tests
+for c in SpacePager SplitPacing SplitReflowPacing SidebarHide PeekMotionOnScreen PageLoadingPacing SpaceSwipeHitch \
+  FolderMotionBudget CommandBarKeystrokeBudget CommandBar SidebarDragDrop ArktMarkMotion ParticleField \
+  ThemeGrainRenderer; do
+  ARKT_PACING_GATE=1 swift test --skip-build --filter "ShellKitGUITests.${c}Tests/" 2>&1 |
+    grep -E "asserted=|error:|Executed [1-9]"
 done
+ARKT_FAVICON_GATE=1 swift test --skip-build --filter drawingDecodedFaviconsSkipsTheDecode
+ARKT_HOST_DISPLAY_GATE=1 swift test -Xswiftc -O --filter theTopDomainCheckCostIsMeasured
 ```
+
+The switch is needed for the Space switch with the banner, which is skipped without it. The last line builds everything
+again, optimized. Read the lines with `asserted=no` too: a limit was not checked there. These always say it: the
+`slowcore` lines, the web view's split divider (`split-divider-webkit`) and the two frame lines of the page loading line.
+Any other one means the machine was busy or the run was niced; run that class again.
 
 `ARKT_PACING_GATE=1` over a batch of classes in one process is a diagnostic for the work earlier tests leave behind,
 not a gate check. That work can still make a split view gate fail there (#671):
