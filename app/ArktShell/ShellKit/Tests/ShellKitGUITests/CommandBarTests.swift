@@ -120,7 +120,8 @@ final class CommandBarTests: XCTestCase {
 
   /// What asking for the usable menu commands adds to a show, with 1,000 Today tabs (#561): main-thread CPU time of
   /// show(), median of 20 without them, with them, and with them while every Today tab is selected, printed. The
-  /// second is asserted like the show's own budget; the selection is an extreme that sits close to it.
+  /// second is asserted like the show's own budget; the selection is an extreme that sits close to it. The menu search
+  /// is the show that asks for all of them (#1032).
   func testMenuCommandsKeepTheShowInBudgetWithABigSidebar() throws {
     let space = try XCTUnwrap(shell.sidebar.spaceOrder.first)
     for index in 0..<1000 {
@@ -131,7 +132,7 @@ final class CommandBarTests: XCTestCase {
     func median(_ commands: @escaping () -> [CommandBarResults.Command]) -> Double {
       bar.commandsProvider = commands
       let times = (0..<20).map { _ in
-        bar.show(.newTab)
+        bar.toggleMenuSearch()
         bar.hide()
         return bar.lastShowCPUTime
       }

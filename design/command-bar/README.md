@@ -244,7 +244,8 @@ Hold Control alone, type the name of a menu command, press Return. The maintaine
 - Also left out: Search Menus... and Open Command Bar, which are where you are.
 - Minimize All, an Option item in the Window menu, counts: Settings lists it too. So do the text commands, such as Copy and Undo.
 - **A command that cannot be used now is not shown.** What can be used is asked for the window, page and field that had the focus
-  before the bar opened, not for the bar's own field, so it is read before that field takes the focus. It is asked again just before
+  before the bar opened, not for the bar's own field, so what follows the keyboard (Undo, Copy, Show Preview and the like) is read
+  before that field takes the focus. It is asked again just before
   the command runs: one that cannot be used any more (Stop, when the page has loaded) beeps and does nothing. The bar closes and gives the focus back first; then the command runs,
   exactly as from the menu, with its own question if it has one.
 - **Matching**: every typed word starts a word of the name, ignoring case and diacritics, and "zolw" finds "żółw" (#1262: ł, ø, đ, ħ, ı, æ, œ and ß count as l, o, d, h, i, ae, oe
@@ -358,7 +359,8 @@ headers, placeholder) uses `commandBarSecondaryText`.
   the menu search with an empty field.
 - No state to remember between opens: no filter, no preview target. Each open starts the same way: Cmd-T, Cmd-L or the menu
   search, never what the last one was. The one thing kept is the list of commands last used.
-- The names of the commands and what can be used now are read once, when the bar opens, not on every key.
+- The names of the commands and what can be used now are read once per open bar, when the list first shows commands, not on every
+  key. Only what follows the keyboard is read as the bar opens (#1032).
 - Bounded work: at most 21 rows laid out, so layout cost is constant.
 
 ## Accessibility
