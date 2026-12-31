@@ -18,14 +18,15 @@ final class BusyMainThread {
   /// When the last pause began, and how many there were.
   private(set) var pausedAt: CFTimeInterval = 0
   private(set) var pauses = 0
-  /// The most instructions one pass took since the last `keep()`; 0 where the machine does not count them.
-  private(set) var mostInstructions: UInt64 = 0
+  /// The instructions each pass took since the last `keep()`; zeros where the machine does not count them.
+  private(set) var instructions: [UInt64] = []
+  var mostInstructions: UInt64 { instructions.max() ?? 0 }
 
   /// Call it after each `start()` of a probe: of two observers with the same order, the one added last runs last.
   func keep() {
     stop()
-    mostInstructions = 0
-    openedAt = nil
+    instructions = []
+    openedAt = ThreadInstructions.now()                       // the pass this is called from, as the probe does
     let activities = CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeWaiting.rawValue
     let observer = CFRunLoopObserverCreateWithHandler(nil, activities, true, CFIndex.max) { [weak self] _, activity in
       MainActor.assumeIsolated { self?.observe(activity) }
@@ -46,7 +47,7 @@ final class BusyMainThread {
       openedAt = ThreadInstructions.now()
       return
     }
-    if let openedAt { mostInstructions = max(mostInstructions, ThreadInstructions.now() - openedAt) }
+    if let openedAt { instructions.append(ThreadInstructions.now() - openedAt) }
     openedAt = nil
     pauses += 1
     pausedAt = CACurrentMediaTime()
