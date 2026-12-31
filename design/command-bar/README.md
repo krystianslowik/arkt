@@ -359,8 +359,9 @@ headers, placeholder) uses `commandBarSecondaryText`.
   the menu search with an empty field.
 - No state to remember between opens: no filter, no preview target. Each open starts the same way: Cmd-T, Cmd-L or the menu
   search, never what the last one was. The one thing kept is the list of commands last used.
-- The names of the commands and what can be used now are read once per open bar, when the list first shows commands, not on every
-  key. Only what follows the keyboard is read as the bar opens (#1032).
+- The names of the commands are read once per open bar, when the list first shows commands, not on every key. Whether a command can
+  be used, and its key, is read once per open bar too, when its name first matches. Only what follows the keyboard is read as
+  the bar opens (#1032).
 - Bounded work: at most 21 rows laid out, so layout cost is constant.
 
 ## Accessibility

@@ -66,7 +66,11 @@ final class CommandBarTests: XCTestCase {
   ///   Under load the numbers are printed and attached, and only that assertion is skipped.
   /// The absolute numbers are always printed.
   func testAppearsUnder16ms() async throws {
-    let menu = MainMenu.make(commands: AppCommands()).menu           // each show asks what can be used now (#561)
+    // As the window wires it: each show asks for what follows the keyboard, the list for the rest (#561, #1032).
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    bar.keyboardCommandsProvider = { [unowned self] in
+      MenuCommands.followingTheKeyboard(in: menu, from: shell.window)
+    }
     bar.commandsProvider = { [unowned self] in MenuCommands.available(in: menu, from: shell.window) }
     var samples: [Double] = []
     var cpu: [Double] = []

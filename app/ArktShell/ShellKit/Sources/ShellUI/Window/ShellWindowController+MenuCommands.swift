@@ -7,10 +7,13 @@ extension ShellWindowController {
       guard let self else { return [] }
       return MenuCommands.followingTheKeyboard(in: menuProvider(), from: focusedResponder)
     }
+    var names = MenuCommands.Names()
     commandBar.commandsProvider = { [weak self] in
       guard let self else { return [] }
-      return MenuCommands.available(in: menuProvider(), from: focusedResponder, asked: commandBar.keyboardCommands)
+      names = MenuCommands.Names(in: menuProvider(), from: focusedResponder, asked: commandBar.keyboardCommands)
+      return names.commands
     }
+    commandBar.commandCheck = { [weak self] in names.check($0, from: self?.focusedResponder) }
     commandBar.onRunCommand = { [weak self] id in
       guard let self, MenuCommands.run(id, in: menuProvider(), from: focusedResponder) else { NSSound.beep(); return }
       if !isPrivateWindow { commandBar.settings.noteCommandUsed(id) }

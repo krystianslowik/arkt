@@ -12,6 +12,8 @@ enum MenuCommands {
 
   /// The commands whose answer follows the keyboard: text editing, and what asks for the key window or the focused
   /// row. They are asked before the bar takes the keyboard; asked later, Undo would answer for the bar's own field.
+  /// Add a new command here when its check looks at the key window or the focus: no test notices a missing one, because
+  /// the window tests have no key window.
   private static let keyboardActions: Set<Selector> = [
     #selector(ReopenUndoRouter.undo(_:)), Selector(("redo:")), #selector(NSText.cut(_:)), #selector(NSText.copy(_:)),
     #selector(NSText.paste(_:)), #selector(NSText.selectAll(_:)),
@@ -19,15 +21,55 @@ enum MenuCommands {
     #selector(ShellWindowController.showSitePreview(_:)),
   ]
 
-  /// The commands that can be used now, in the menu bar's order, with the titles and keys it shows now. `asked`: what
-  /// `followingTheKeyboard` answered when the bar opened; nil asks for those now too.
-  static func available(in menu: NSMenu?, from responder: NSResponder?, asked: [CommandBarResults.Command]? = nil)
-    -> [CommandBarResults.Command] {
-    items(in: menu).compactMap { entry in
-      if let asked, let action = entry.item.action, keyboardActions.contains(action) {
-        return asked.first { $0.id == entry.id }
+  /// The commands whose check renames or hides them ("Hide Sidebar", "Show Sidebar"): their name is known only after it.
+  /// `MenuSearchTests` holds the list against the real menu.
+  static let renamingActions: Set<Selector> = [
+    #selector(ShellWindowController.toggleSidebarVisibility(_:)), #selector(ShellWindowController.toggleToolbar(_:)),
+    #selector(ShellWindowController.convertSplitOrientation(_:)), #selector(ShellWindowController.pinCurrentTab(_:)),
+    #selector(ShellWindowController.togglePinnedSection(_:)), Selector(("togglePictureInPicture:")),
+    #selector(NSWindow.toggleFullScreen(_:)),
+  ]
+
+  /// The commands of the app whose check answers from the one before and starts the next: left out until their name
+  /// matches, they would be missing the first time.
+  private static let refreshingActions: Set<Selector> = [Selector(("clearArchive:")), Selector(("importFromArc:"))]
+
+  /// The commands that can be used now, in the menu bar's order, with the titles and keys it shows now.
+  static func available(in menu: NSMenu?, from responder: NSResponder?) -> [CommandBarResults.Command] {
+    items(in: menu).compactMap { command($0.id, $0.item, $0.menus, from: responder) }
+  }
+
+  /// The commands of `available` by name, in the same order, and some that cannot be used. The list shows three, and
+  /// the checks and keys of all are most of the cost (#1032).
+  struct Names {
+    private(set) var commands: [CommandBarResults.Command] = []
+    /// Those that only have a name so far.
+    private var unchecked: [ShortcutActionID: (item: NSMenuItem, menus: [String])] = [:]
+
+    init() {}
+
+    /// Checks only what has to be: see `renamingActions` and `refreshingActions`. `asked`: what `followingTheKeyboard`
+    /// answered when the bar opened.
+    @MainActor
+    init(in menu: NSMenu?, from responder: NSResponder?, asked: [CommandBarResults.Command]) {
+      for (id, item, menus) in MenuCommands.items(in: menu) {
+        guard let action = item.action else { continue }
+        if keyboardActions.contains(action) {
+          if let command = asked.first(where: { $0.id == id }) { commands.append(command) }
+        } else if renamingActions.contains(action) || refreshingActions.contains(action) {
+          if let command = MenuCommands.command(id, item, menus, from: responder) { commands.append(command) }
+        } else {
+          commands.append(CommandBarResults.Command(id: id, title: item.title, menus: ""))
+          unchecked[id] = (item, menus)
+        }
       }
-      return command(entry.id, entry.item, entry.menus, from: responder)
+    }
+
+    /// `command` as it is shown, nil when it cannot be used.
+    @MainActor
+    func check(_ command: CommandBarResults.Command, from responder: NSResponder?) -> CommandBarResults.Command? {
+      guard let (item, menus) = unchecked[command.id] else { return command }
+      return MenuCommands.command(command.id, item, menus, from: responder)
     }
   }
 
