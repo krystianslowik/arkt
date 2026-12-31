@@ -96,6 +96,7 @@ final class CommandBarCellView: NSTableCellView {
 
   static let titleFont = ShellType.body.font
   static let matchFont = ShellType.bodyEmphasis.font
+  static let headerFont = ShellType.sectionHeader.font
   static let identifier = NSUserInterfaceItemIdentifier("commandBar.cell")
   static let iconSize: CGFloat = CommandBarGeometry.iconSize
 
@@ -204,7 +205,7 @@ final class CommandBarCellView: NSTableCellView {
     headerStyle.alignment = startAlignment
     headerStyle.lineBreakMode = .byTruncatingTail
     header.attributedStringValue = NSAttributedString(string: groupHeader ?? "", attributes: [
-      .font: ShellType.sectionHeader.font, .kern: ShellType.sectionHeader.font.pointSize * 0.02,
+      .font: Self.headerFont, .kern: Self.headerFont.pointSize * 0.02,
       .foregroundColor: tertiaryColor, .paragraphStyle: headerStyle,
     ])
     subtitle.stringValue = wording == .lookup ? result.subtitle : result.secondaryText
@@ -347,9 +348,16 @@ final class CommandBarCellView: NSTableCellView {
       height: bounds.height - headerHeight, capHeight: capHeight, scale: shellBackingScale))
   }
 
+  /// The font a label's text is drawn in. The title and the header get theirs with the text, which leaves the label's
+  /// own `font` at AppKit's default.
+  func textFont(of field: NSTextField) -> NSFont {
+    field === header ? Self.headerFont : field === title ? Self.titleFont : field.font ?? Self.titleFont
+  }
+
   private func place(_ field: NSTextField, x: CGFloat, width: CGFloat, baseline: CGFloat) {
     let inset = CommandBarGeometry.labelInset
-    field.frame = placed(NSRect(x: x - inset, y: baseline - field.firstBaselineOffsetFromTop,
+    let ascent = LabelBaseline.offset(of: field, font: textFont(of: field), scale: shellBackingScale)
+    field.frame = placed(NSRect(x: x - inset, y: baseline - ascent,
                                 width: max(0, width) + 2 * inset, height: ceil(field.intrinsicContentSize.height)))
   }
 
@@ -369,6 +377,38 @@ final class CommandBarCellView: NSTableCellView {
     if subtitle.alignment != startAlignment { subtitle.alignment = startAlignment }
     let direction: NSWritingDirection = result?.secondaryTextIsAddress == true ? .leftToRight : .natural
     if subtitle.baseWritingDirection != direction { subtitle.baseWritingDirection = direction }
+  }
+}
+
+/// How far below its top a row's label draws its first baseline. AppKit lays the text out again for each answer, and
+/// every keystroke asks for each label of each row, so the answer is kept.
+///
+/// It depends only on the font and the display's scale, not on the text, its script or its bold parts. Those two are the
+/// key, so a label with another font or size, or on another display, is measured anew and nothing has to be thrown away.
+/// The height is not kept: a line break in a title changes it.
+@MainActor
+enum LabelBaseline {
+  private struct Key: Hashable {
+    var font: NSFont
+    var scale: CGFloat
+  }
+
+  private static var offsets: [Key: CGFloat] = [:]
+  #if DEBUG
+  /// How many were measured so far (tests).
+  private(set) static var measuredCount = 0
+  #endif
+
+  /// `font`: the one the label's text is drawn in, which is not always the label's `font`.
+  static func offset(of label: NSTextField, font: NSFont, scale: CGFloat) -> CGFloat {
+    let key = Key(font: font, scale: scale)
+    if let known = offsets[key] { return known }
+    #if DEBUG
+    measuredCount += 1
+    #endif
+    let offset = label.firstBaselineOffsetFromTop
+    offsets[key] = offset
+    return offset
   }
 }
 
