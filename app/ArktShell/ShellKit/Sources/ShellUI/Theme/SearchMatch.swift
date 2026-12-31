@@ -11,10 +11,23 @@ struct SearchMatch {
 
   init(in text: String) {
     self.text = text
-    for index in text.indices {
-      for byte in SearchText.fold(String(text[index])).utf8 {
-        folded.append(byte)
+    let bytes = text.utf8
+    var index = text.startIndex
+    while index < text.endIndex {
+      let byte = bytes[index], next = bytes.index(after: index)
+      // An ASCII byte before another one, or at the end, is a letter of its own and only its case is folded. CR LF is
+      // one letter, and what follows in another script can be a mark on this one.
+      let following = next < text.endIndex ? bytes[next] : 0
+      if byte < 0x80, following < 0x80, !(byte == 0x0D && following == 0x0A) {
+        folded.append((0x41...0x5A).contains(byte) ? byte | 0x20 : byte)
         letters.append(index)
+        index = next
+      } else {
+        for byte in SearchText.fold(String(text[index])).utf8 {
+          folded.append(byte)
+          letters.append(index)
+        }
+        index = text.index(after: index)
       }
     }
   }
