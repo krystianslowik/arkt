@@ -832,7 +832,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
   /// calls for a page never drawn (its images are made at the commit), so the main thread's instructions are counted: unlike
   /// time, they do not depend on the core, its speed or other processes.
   func testTheFirstFrameIntoAPageDrawnAheadDrawsNothingOfIt() async throws {
-    try XCTSkipIf(Self.mainThreadInstructions() == 0, "this machine does not count instructions")
+    try XCTSkipIf(ThreadInstructions.now() == 0, "this machine does not count instructions")
     var cost: [String: Double] = [:]
     for page in ["warm-up", "never drawn", "drawn ahead", "just shown"] {
       await showImportedProfile(tabs: 300, pixels: 64)
@@ -847,13 +847,13 @@ final class SpaceSwipeHitchTests: XCTestCase {
       await finishPendingPasses()
       XCTAssertTrue(pager.pages[1].isHidden)
       let before = try builtRows(pager.pages[1]).rows
-      let start = Self.mainThreadInstructions()
+      let start = ThreadInstructions.now()
       pager.beginTracking()
       pager.track(delta: -9, at: 0.01)
       controller.window?.contentView?.layoutSubtreeIfNeeded()
       controller.window?.displayIfNeeded()
       CATransaction.flush()
-      cost[page] = Double(Self.mainThreadInstructions() - start) / 1e6
+      cost[page] = Double(ThreadInstructions.now() - start) / 1e6
       XCTAssertFalse(pager.pages[1].isHidden)
       XCTAssertTrue(try before.isSubset(of: builtRows(pager.pages[1]).rows), "\(page): the rows were built before")
       pager.stopInteraction()
@@ -864,18 +864,6 @@ final class SpaceSwipeHitchTests: XCTestCase {
                  shown))
     XCTAssertGreaterThan(never, shown * 1.5, "drawing a page shows in the count, or this test guards nothing")
     XCTAssertLessThan(ahead, (never + shown) / 2, "the first frame drew the page")
-  }
-
-  /// Instructions the calling thread has run, on both kinds of core; 0 where the machine does not count them.
-  private static func mainThreadInstructions() -> UInt64 {
-    typealias SelfCounts = @convention(c) (UInt32, UnsafeMutableRawPointer, Int) -> Int32
-    // Not in the public headers, so looked up by name. Kind 4: instructions and cycles for each kind of core.
-    guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "thread_selfcounts") else { return 0 }
-    var counts = [UInt64](repeating: 0, count: 8)
-    let result = counts.withUnsafeMutableBytes {
-      unsafeBitCast(symbol, to: SelfCounts.self)(4, $0.baseAddress!, $0.count)
-    }
-    return result == 0 ? counts[0] + counts[4] : 0
   }
 
   /// Draws the neighbors ahead, the timer stepped by hand.
