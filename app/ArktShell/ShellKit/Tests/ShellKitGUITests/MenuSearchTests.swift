@@ -255,6 +255,23 @@ final class MenuSearchTests: XCTestCase {
     }
   }
 
+  /// An open bar that turns into the menu search has the keyboard already: the answers from before it opened stay.
+  func testABarTurnedIntoTheMenuSearchKeepsWhatFollowsTheKeyboard() throws {
+    let target = BeforeTheBar { [unowned self] in bar.panel.isPresented }
+    for title in Self.followTheKeyboard { try menuItem(title).target = target }
+    for typed in ["", "co"] {
+      bar.show(.newTab)
+      bar.setQueryForTesting(typed)
+      shell.searchMenus(nil)
+      XCTAssertTrue(bar.searchesMenus)
+      for title in Self.followTheKeyboard {
+        bar.setQueryForTesting(title)
+        XCTAssertTrue(shows(title), "\(title) after \"\(typed)\"")
+      }
+      bar.hide()
+    }
+  }
+
   /// Read late, the rest is what holds when the list shows it: state, title and key.
   func testTheRestIsWhatHoldsWhenTheListShowsIt() throws {
     bar.show(.newTab)

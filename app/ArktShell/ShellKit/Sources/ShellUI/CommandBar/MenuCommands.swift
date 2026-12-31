@@ -12,6 +12,8 @@ enum MenuCommands {
 
   /// The commands whose answer follows the keyboard: text editing, and what asks for the key window or the focused
   /// row. They are asked before the bar takes the keyboard; asked later, Undo would answer for the bar's own field.
+  /// Add a new command here when its check looks at the key window or the focus: no test notices a missing one, because
+  /// the window tests have no key window.
   private static let keyboardActions: Set<Selector> = [
     #selector(ReopenUndoRouter.undo(_:)), Selector(("redo:")), #selector(NSText.cut(_:)), #selector(NSText.copy(_:)),
     #selector(NSText.paste(_:)), #selector(NSText.selectAll(_:)),
