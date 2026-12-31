@@ -35,6 +35,14 @@ private final class SteppedSwipe: NSObject {
 final class SpaceSwipeHitchTests: XCTestCase {
   var controller: ShellWindowController!
   var sidebar: StubSidebar!
+  /// Four gates here hold their limits with the main thread kept busy between the passes (`BusyMainThread`): the two
+  /// Space switches, the first swipe into an imported Space and the first visit to an empty one. Without it they failed
+  /// or passed by the core macOS chose, and a gate that fails by chance hides a real slowdown.
+  ///
+  /// People do get the slow cores, after a rest above all: a first visit to an empty Space takes about 27 ms there. So
+  /// each of the four also measures without the pauses and prints it as `<name>.slowcore`, not asserted.
+  private let busy = BusyMainThread()
+  private var keepsBusy = false { didSet { if !keepsBusy { busy.stop() } } }
 
   override func setUp() async throws {
     _ = NSApplication.shared
@@ -48,6 +56,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
 
   // XCTest keeps each test case object until the run ends: release the windows too, not only hide them (#805).
   override func tearDown() async throws {
+    keepsBusy = false
     controller.close()
     controller = nil
     sidebar = nil
@@ -62,6 +71,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
     let probe = MainThreadBusyProbe(capacity: 4096)
     var stepTimes: [CFTimeInterval] = []
     probe.start()
+    if keepsBusy { busy.keep() }
     let settled = expectation(description: "settled")
     controller.pager.onSettleForTesting = { _ in settled.fulfill() }
     start { stepTimes.append(CACurrentMediaTime()) }
@@ -71,6 +81,12 @@ final class SpaceSwipeHitchTests: XCTestCase {
     return probe.spans.map { span in
       Pass(cpu: span.cpu, wall: span.wall, frame: stepTimes.firstIndex { span.start <= $0 && $0 <= span.end })
     }
+  }
+
+  /// What the same took without the pauses, for the log only: see `busy`.
+  private func printSlowCore(_ name: String, _ label: String, seconds: Double) {
+    print(String(format: "%@.slowcore label=%@ ms=%.3f asserted=no (the main thread rests between the passes)", name,
+                 label, seconds * 1000))
   }
 
   /// A scripted swipe of 20 display frames of `delta` points each (the smoke's medium swipe), then release.
@@ -405,6 +421,19 @@ final class SpaceSwipeHitchTests: XCTestCase {
 
   private func checkSpaceSwitchPasses(prefix: String = "") async {
     let rounds = Int(ProcessInfo.processInfo.environment["ARKT_SWIPE_ROUNDS"] ?? "") ?? 6
+    printSlowCore(prefix + "spaceswipe", "worst-pass",
+                  seconds: await worstSpaceSwitchPass(rounds: min(rounds, 2), prefix: prefix + "slowcore."))
+    keepsBusy = true
+    let worst = await worstSpaceSwitchPass(rounds: rounds, prefix: prefix)
+    keepsBusy = false
+    PacingEnvironment.checkCPUGate(prefix + "spaceswipe", [
+      .init(label: "worst-pass", seconds: worst, budget: FrameStats().designBudget,
+            failure: "a Space switch pass took a whole 120 Hz frame of main-thread CPU"),
+    ], gate: Self.self, in: self)
+  }
+
+  /// Switches both ways, `rounds` times each, prints each kind's passes and returns the longest of all.
+  private func worstSpaceSwitchPass(rounds: Int, prefix: String) async -> Double {
     var hitches: [HitchDetail] = []
     var all: [String: [Pass]] = [:]
     for _ in 0..<rounds {
@@ -440,22 +469,53 @@ final class SpaceSwipeHitchTests: XCTestCase {
     var load = [0.0]
     _ = getloadavg(&load, 1)
     print(prefix + String(format: "spaceswipe.summary rounds=%d hitches=%d load1=%.2f", rounds, hitches.count, load[0]))
-    PacingEnvironment.checkCPUGate(prefix + "spaceswipe", [
-      .init(label: "worst-pass", seconds: worst, budget: FrameStats().designBudget,
-            failure: "a Space switch pass took a whole 120 Hz frame of main-thread CPU"),
-    ], gate: Self.self, in: self)
+    return worst
   }
 
   /// #1198: the first visit to an empty Space makes its page, with the large symbol's drawing off the main thread.
   /// The page is made in the pass in which the swipe comes to rest, so nothing moves then. In Debug that pass takes
   /// 7 to 9 ms, 4 to 5 of them without the page: about one 120 Hz frame, so the limit is two. The symbol drawn on the
   /// main thread takes 39.
+  ///
+  /// Instructions are counted too, and that assertion does not wait for a quiet run: they are the same on any core and
+  /// under load. No pass of the visit runs as many as drawing the symbol once, so none of them drew it.
   func testTheFirstVisitToAnEmptySpaceStaysUnderTwoFramesOfMainThreadCPU() async throws {
     try PacingEnvironment.skipIfScreenBelow120Hz(fps: controller.window?.screen?.maximumFramesPerSecond ?? 0)
+    keepsBusy = true
+    let visit = try await firstVisitToAnEmptySpace()
+    keepsBusy = false
+    controller.close()
+    sidebar = StubSidebar.sample()
+    controller = ShellWindowController(engine: InMemoryEngine(), sidebar: sidebar)
+    controller.showWindow(nil)
+    controller.window?.contentView?.layoutSubtreeIfNeeded()
+    printSlowCore("emptyspace", "first-visit", seconds: try await firstVisitToAnEmptySpace().seconds)
+
+    let start = ThreadInstructions.now()
+    XCTAssertNotNil(PageSymbolView.image(visit.drawing.symbol, color: PageSymbolView.onLight,
+                                         pixels: visit.drawing.pixels))
+    let symbol = ThreadInstructions.now() - start
+    print(String(format: "emptyspace.instructions million visit=%.1f symbol=%.1f", Double(visit.instructions) / 1e6,
+                 Double(symbol) / 1e6))
+    if symbol > 0 {
+      XCTAssertGreaterThan(visit.instructions, 0, "the visit was counted")
+      XCTAssertLessThan(visit.instructions, symbol, "a pass of the first visit ran as many as drawing the symbol")
+    }
+    PacingEnvironment.checkCPUGate("emptyspace", [
+      .init(label: "first-visit", seconds: visit.seconds, budget: 2 * FrameStats().designBudget,
+            failure: "the first visit to an empty Space took two whole 120 Hz frames of main-thread CPU"),
+    ], gate: Self.self, in: self)
+  }
+
+  /// The longest pass of the first visit to an empty Space, the most instructions of a pass (counted while the thread is
+  /// kept busy) and what the page draws.
+  private func firstVisitToAnEmptySpace() async throws
+    -> (seconds: Double, instructions: UInt64, drawing: PageSymbolView.Drawing) {
     _ = sidebar.addSpace(title: "Empty", after: sidebar.spaceOrder[0])
     await finishPendingPasses()
     XCTAssertEqual(controller.emptyPagesMade, 0, "fixture: the window shows a tab")
-    var worst: [Double] = []
+    var worst: [Double] = [], instructions: [UInt64] = []
+    var drawing: PageSymbolView.Drawing?
     for _ in 0..<2 {
       // One probe over the whole visit: the page is made and laid out in the passes around the settle, where
       // `swipe(delta:)` stops its own.
@@ -464,20 +524,18 @@ final class SpaceSwipeHitchTests: XCTestCase {
       _ = await swipe(delta: -9)
       await finishPendingPasses()
       let notice = try XCTUnwrap(controller.rootView.card.pageOverlayView as? PageNoticeView, "the empty Space's page")
-      XCTAssertNotNil(notice.symbolView.drawing, "the window laid the page out by itself")
+      drawing = try XCTUnwrap(notice.symbolView.drawing, "the window laid the page out by itself")
       await notice.symbolView.pendingDrawing?.value
       XCTAssertTrue(notice.symbolView.hasPicture)
       await finishPendingPasses()
       probe.stop()
       worst.append(probe.spans.map(\.cpu).max() ?? 0)
+      instructions.append(busy.mostInstructions)
       _ = await swipe(delta: 9)
     }
     print(String(format: "emptyspace.cost firstVisitMaxMs=%.2f secondVisitMaxMs=%.2f",
                  worst[0] * 1000, worst[1] * 1000))
-    PacingEnvironment.checkCPUGate("emptyspace", [
-      .init(label: "first-visit", seconds: worst[0], budget: 2 * FrameStats().designBudget,
-            failure: "the first visit to an empty Space took two whole 120 Hz frames of main-thread CPU"),
-    ], gate: Self.self, in: self)
+    return (worst[0], instructions[0], try XCTUnwrap(drawing))
   }
 
   // MARK: Imported profile (#605)
@@ -559,7 +617,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
   func testFirstSwipeIntoAnImportedSpaceStaysUnderOneFrameOfMainThreadCPU() async throws {
     try PacingEnvironment.skipIfScreenBelow120Hz(fps: controller.window?.screen?.maximumFramesPerSecond ?? 0)
     let pixels = Int(ProcessInfo.processInfo.environment["ARKT_IMPORTED_FAVICON_PIXELS"] ?? "") ?? 256
-    await checkFirstSwipeIntoImportedSpace(tabs: 300, pixels: pixels)
+    await checkFirstSwipeIntoImportedSpace(tabs: 300, pixels: pixels, keptBusy: true)
   }
 
   /// #676: the same first swipe with no favicons at all (an import whose icons have not loaded): nothing in the
@@ -819,7 +877,8 @@ final class SpaceSwipeHitchTests: XCTestCase {
     XCTAssertGreaterThan(try realizedRows(page), before, "built at rest, before a switch shows it")
   }
 
-  /// #1027: the same first swipe after a second of rest, when the main thread starts on a slow core. The pages were
+  /// #1027: the same first swipe after a second of rest, when the main thread starts on a slow core, which is what
+  /// this one is about: it is not kept busy (`busy`). The pages were
   /// drawn ahead before it, as in the app: here the draw-ahead's timer is stepped by hand and the window counts as in
   /// use, because a test process is never the active app.
   func testRestedFirstSwipeIntoAnImportedSpaceStaysUnderOneFrameOfMainThreadCPU() async throws {
@@ -891,10 +950,17 @@ final class SpaceSwipeHitchTests: XCTestCase {
   }
 
   private func checkFirstSwipeIntoImportedSpace(tabs: Int, pixels: Int, intoOpenWindow: Bool = false,
-                                                rested: Bool = false) async {
-    await showImportedProfile(tabs: tabs, pixels: pixels, intoOpenWindow: intoOpenWindow)
-    if rested { await drawAheadAndRest() }
-    let cold = await swipe(delta: -9)
+                                                rested: Bool = false, keptBusy: Bool = false) async {
+    func coldSwipe() async -> [Pass] {
+      await showImportedProfile(tabs: tabs, pixels: pixels, intoOpenWindow: intoOpenWindow)
+      if rested { await drawAheadAndRest() }
+      return await swipe(delta: -9)
+    }
+    if keptBusy {
+      printSlowCore("importedswipe", "first-swipe", seconds: await coldSwipe().map(\.cpu).max() ?? 0)
+      keepsBusy = true
+    }
+    let cold = await coldSwipe()
     XCTAssertEqual(controller.pager.index, 1, "the swipe landed on the imported Space")
     _ = await swipe(delta: 9)
     let warm = await swipe(delta: -9)
