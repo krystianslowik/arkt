@@ -43,8 +43,11 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   public var currentTabProvider: () -> NodeID? = { nil }
   public var foldersProvider: () -> [CommandBarResults.Folder] = { [] }
   public var extensionsProvider: () -> [CommandBarResults.Extension] = { [] }
-  /// The menu commands that can be used now (#561). Asked once per show, before the bar takes the keyboard: the answer
-  /// is for what has the focus in the parent window.
+  /// The menu commands whose answer follows the keyboard. Asked on every show, before the bar takes the keyboard: the
+  /// answer is for what has the focus in the parent window.
+  var keyboardCommandsProvider: () -> [CommandBarResults.Command] = { [] }
+  /// All menu commands that can be used now (#561), with `keyboardCommands` as they were answered. Asked at most once
+  /// per show, when the list first needs them: asking costs several times the rest of a show (#1032).
   var commandsProvider: () -> [CommandBarResults.Command] = { [] }
   /// History visits in frecency order. Empty until a history store exists; tests and renders pass synthetic visits.
   public var historyProvider: () -> [CommandBarResults.HistoryVisit] = { [] }
@@ -73,7 +76,9 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   /// Opened to search the menus (#561): Commands comes first, and an empty field selects nothing. `mode` still says
   /// where a page opens.
   public private(set) var searchesMenus = false
-  private var commands: [CommandBarResults.Command] = []
+  private(set) var keyboardCommands: [CommandBarResults.Command] = []
+  /// nil until the list needs them in this show.
+  private var commands: [CommandBarResults.Command]?
   /// Seconds from show() entry to the presentation time of the first frame with the panel.
   public private(set) var lastShowLatency: Double?
   public var onFirstFrame: ((Double) -> Void)?
@@ -282,7 +287,8 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     mode = newMode
     searchesMenus = searchingMenus
     barView.searchesMenus = searchingMenus
-    commands = commandsProvider()                   // before the panel takes the keyboard
+    keyboardCommands = keyboardCommandsProvider()   // before the panel takes the keyboard
+    commands = nil
     switch newMode {
     case .newTab, .newSplitPane: prefill = nil
     case .currentTab(let url): prefill = url?.absoluteString
@@ -685,7 +691,11 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     input.excluded = removedSuggestionIDs
     input.now = now()
     input.searchSuggestionsEnabled = settings.searchSuggestionsEnabled
-    input.commands = commands
+    if CommandBarResults.listsCommands(for: trimmed, searchesMenus: searchesMenus) {
+      let usable = commands ?? commandsProvider()
+      commands = usable
+      input.commands = usable
+    }
     input.recentCommands = settings.recentCommands
     input.searchesMenus = searchesMenus
     if trimmed.isEmpty {

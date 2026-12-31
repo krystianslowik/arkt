@@ -147,6 +147,152 @@ final class MenuSearchTests: XCTestCase {
     XCTAssertEqual(windows.commandBarSettings.recentCommands, [])
   }
 
+  // MARK: When the commands are asked for (#1032)
+
+  /// Answers every action of the menu and says which items were checked.
+  private final class Everything: NSView, NSMenuItemValidation {
+    var actions: Set<Selector> = []
+    var asked: [String] = []
+    override var acceptsFirstResponder: Bool { true }
+    override func responds(to selector: Selector!) -> Bool {
+      actions.contains(selector) || super.responds(to: selector)
+    }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool { asked.append(item.title); return true }
+  }
+
+  /// The target of one item: usable only while the bar does not have the keyboard, like Undo for a page.
+  private final class BeforeTheBar: NSObject, NSMenuItemValidation {
+    let barHasTheKeyboard: () -> Bool
+    init(_ barHasTheKeyboard: @escaping () -> Bool) { self.barHasTheKeyboard = barHasTheKeyboard }
+    override func responds(to selector: Selector!) -> Bool { true }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool { !barHasTheKeyboard() }
+  }
+
+  /// The visible items of the menu, submenus included.
+  private func menuItems() -> [NSMenuItem] {
+    func items(_ menu: NSMenu) -> [NSMenuItem] {
+      menu.items.filter { !$0.isHidden }.flatMap { item in item.submenu.map(items) ?? [item] }
+    }
+    return shell.menuProvider().map(items) ?? []
+  }
+
+  private func menuItem(_ title: String) throws -> NSMenuItem {
+    try XCTUnwrap(menuItems().first { $0.title == title }, title)
+  }
+
+  private static let followTheKeyboard = ["Undo", "Redo", "Cut", "Copy", "Paste", "Select All", "Jump to Selection",
+                                          "Reopen Closed Tab", "Show Preview"]
+
+  private func shows(_ title: String) -> Bool { bar.results.contains { $0.isCommand && $0.title == title } }
+
+  /// The commands cost several times the rest of a show, so a show that lists none does not ask for them.
+  func testCmdTAndCmdLDoNotAskForTheCommandsUntilTheListNeedsThem() {
+    var asked = 0
+    let provider = bar.commandsProvider
+    bar.commandsProvider = { asked += 1; return provider() }
+    let page = URL(string: "https://example.com/page")
+    for mode in [CommandBarController.Mode.newTab, .currentTab(page), .newSplitPane] {
+      asked = 0
+      bar.show(mode)
+      XCTAssertEqual(asked, 0, "\(mode): just opened")
+      bar.setQueryForTesting("c")
+      bar.setQueryForTesting("c ")
+      bar.refreshSuggestions()
+      XCTAssertEqual(asked, 0, "\(mode): one character lists none")
+      bar.setQueryForTesting("co")
+      XCTAssertTrue(shows("Copy"))
+      bar.setQueryForTesting("cop")
+      bar.setQueryForTesting("")
+      bar.setQueryForTesting("copy")
+      XCTAssertEqual(asked, 1, "\(mode): once per show")
+      bar.hide()
+    }
+    asked = 0
+    shell.searchMenus(nil)
+    XCTAssertEqual(asked, 1, "the menu search lists the last used at once")
+    bar.hide()
+    bar.show(.newTab)
+    shell.searchMenus(nil)
+    XCTAssertEqual(asked, 2, "and so does a bar that turns into it")
+  }
+
+  /// The wiring of the window: a show checks only the items whose answer follows the keyboard.
+  func testAShowChecksOnlyWhatFollowsTheKeyboard() throws {
+    let everything = Everything(frame: .zero)
+    everything.actions = Set(menuItems().compactMap(\.action))
+    for item in menuItems() { item.target = everything }
+    shell.window?.contentView?.addSubview(everything)
+    XCTAssertEqual(shell.window?.makeFirstResponder(everything), true)
+    everything.asked = []
+    bar.show(.newTab)
+    XCTAssertEqual(everything.asked.sorted(), Self.followTheKeyboard.sorted(), "each once, and nothing else")
+    everything.asked = []
+    bar.setQueryForTesting("co")
+    XCTAssertGreaterThan(everything.asked.count, 30, "the rest when the list needs them")
+    XCTAssertFalse(everything.asked.contains("Copy"), "not again for what follows the keyboard")
+  }
+
+  /// Asked after the bar took the keyboard, these would answer for the bar's own field.
+  func testWhatFollowsTheKeyboardIsAskedBeforeTheBarHasIt() throws {
+    let target = BeforeTheBar { [unowned self] in bar.panel.isPresented }
+    for title in Self.followTheKeyboard { try menuItem(title).target = target }
+    bar.show(.newTab)
+    for title in Self.followTheKeyboard {
+      bar.setQueryForTesting(title)
+      XCTAssertTrue(shows(title), title)
+    }
+  }
+
+  /// Read late, the rest is what holds when the list shows it: state, title and key.
+  func testTheRestIsWhatHoldsWhenTheListShowsIt() throws {
+    bar.show(.newTab)
+    let sidebar = try menuItem("Hide Sidebar")
+    shell.toggleSidebarVisibility(nil)
+    sidebar.keyEquivalent = "k"
+    bar.setQueryForTesting("sidebar")
+    XCTAssertTrue(shows("Show Sidebar"))
+    XCTAssertFalse(shows("Hide Sidebar"))
+    XCTAssertEqual(bar.results.first { $0.title == "Show Sidebar" }?.shortcut, "\u{2318}K")
+    bar.hide()
+    shell.toggleSidebarVisibility(nil)
+    bar.show(.newTab)
+    bar.setQueryForTesting("sidebar")
+    XCTAssertTrue(shows("Hide Sidebar"), "the next show reads again")
+  }
+
+  /// Whatever has the focus, the list read in two parts is the list read whole just before the bar opened.
+  func testTheListInTwoPartsIsTheWholeList() throws {
+    let window = try XCTUnwrap(shell.window)
+    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 20))
+    window.contentView?.addSubview(field)
+    let outline = try XCTUnwrap(shell.sidebarController.currentPage?.outlineController.outlineView)
+    let provider = bar.commandsProvider
+    var read: [CommandBarResults.Command] = []
+    bar.commandsProvider = { read = provider(); return read }
+    let states: [(String, () -> Void)] = [
+      ("a page", { window.makeFirstResponder(self.page) }),
+      ("a page that takes nothing", { self.page.usable = false }),
+      ("a field with an edit", {
+        window.makeFirstResponder(field)
+        field.currentEditor()?.insertText("typed")
+      }),
+      ("a sidebar row", { window.makeFirstResponder(outline) }),
+      ("nothing", { window.makeFirstResponder(nil) }),
+      ("the toolbar shown", { self.shell.toggleToolbar(nil) }),
+      ("the sidebar hidden", { self.shell.toggleSidebarVisibility(nil) }),
+    ]
+    for (name, prepare) in states {
+      prepare()
+      let whole = MenuCommands.available(in: shell.menuProvider(), from: window.firstResponder)
+      XCTAssertGreaterThan(whole.count, 20, name)
+      read = []
+      bar.show(.newTab)
+      bar.setQueryForTesting("co")
+      XCTAssertEqual(read, whole, name)
+      bar.hide()
+    }
+  }
+
   // MARK: Search Menus...
 
   func testTheMenuSearchSaysSoAndCmdTKeepsItsWords() {

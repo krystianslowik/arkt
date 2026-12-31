@@ -301,6 +301,11 @@ public enum CommandBarResults {
   /// After Cmd-T and Cmd-L, commands are listed from this many typed characters on.
   static let commandQueryLength = 2
 
+  /// Whether the list for a trimmed `query` can hold commands.
+  static func listsCommands(for query: String, searchesMenus: Bool) -> Bool {
+    searchesMenus || query.count >= commandQueryLength
+  }
+
   private static func commandRow(_ command: Command) -> Result {
     var row = Result(kind: .command(command.id), title: command.title, subtitle: command.menus, trailingHint: nil,
                      removalID: nil)
@@ -358,7 +363,7 @@ public enum CommandBarResults {
       rows.append(Result(kind: .open(url), title: query, subtitle: "", trailingHint: nil, removalID: nil))
     }
     let match = WordStartMatch(query)
-    let commands = input.searchesMenus || query.count >= commandQueryLength ? commandRows(match, input) : []
+    let commands = listsCommands(for: query, searchesMenus: input.searchesMenus) ? commandRows(match, input) : []
     if input.searchesMenus { rows += commands }
 
     // Tabs: match quality, then most recently viewed. Only the best three are kept, by index, and rows are built for

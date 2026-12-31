@@ -3,9 +3,13 @@ import AppKit
 /// Menu commands in the command bar (#561, BH-114).
 extension ShellWindowController {
   func wireMenuCommands() {
+    commandBar.keyboardCommandsProvider = { [weak self] in
+      guard let self else { return [] }
+      return MenuCommands.followingTheKeyboard(in: menuProvider(), from: focusedResponder)
+    }
     commandBar.commandsProvider = { [weak self] in
       guard let self else { return [] }
-      return MenuCommands.available(in: menuProvider(), from: focusedResponder)
+      return MenuCommands.available(in: menuProvider(), from: focusedResponder, asked: commandBar.keyboardCommands)
     }
     commandBar.onRunCommand = { [weak self] id in
       guard let self, MenuCommands.run(id, in: menuProvider(), from: focusedResponder) else { NSSound.beep(); return }
