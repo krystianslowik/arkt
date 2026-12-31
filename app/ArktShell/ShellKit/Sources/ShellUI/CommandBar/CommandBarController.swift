@@ -46,9 +46,12 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   /// The menu commands whose answer follows the keyboard. Asked on every show, before the bar takes the keyboard: the
   /// answer is for what has the focus in the parent window.
   var keyboardCommandsProvider: () -> [CommandBarResults.Command] = { [] }
-  /// All menu commands that can be used now (#561), with `keyboardCommands` as they were answered. Asked at most once
-  /// per show, when the list first needs them: asking costs several times the rest of a show (#1032).
+  /// The menu commands (#561) by name, with `keyboardCommands` as they were answered. Asked at most once per show, when
+  /// the list first needs them (#1032).
   var commandsProvider: () -> [CommandBarResults.Command] = { [] }
+  /// One of them as it is shown, with its key; nil when it cannot be used. Asked at most once per show and command, when
+  /// its name first matches.
+  var commandCheck: (CommandBarResults.Command) -> CommandBarResults.Command? = { $0 }
   /// History visits in frecency order. Empty until a history store exists; tests and renders pass synthetic visits.
   public var historyProvider: () -> [CommandBarResults.HistoryVisit] = { [] }
   /// Search engine suggestions for a query (#562), asked for after each keystroke while "Include search engine
@@ -79,6 +82,8 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
   private(set) var keyboardCommands: [CommandBarResults.Command] = []
   /// nil until the list needs them in this show.
   private var commands: [CommandBarResults.Command]?
+  /// What `commandCheck` answered in this show.
+  private var checkedCommands: [ShortcutActionID: CommandBarResults.Command?] = [:]
   /// Seconds from show() entry to the presentation time of the first frame with the panel.
   public private(set) var lastShowLatency: Double?
   public var onFirstFrame: ((Double) -> Void)?
@@ -289,6 +294,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     barView.searchesMenus = searchingMenus
     keyboardCommands = keyboardCommandsProvider()   // before the panel takes the keyboard
     commands = nil
+    checkedCommands = [:]
     switch newMode {
     case .newTab, .newSplitPane: prefill = nil
     case .currentTab(let url): prefill = url?.absoluteString
@@ -692,9 +698,7 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
     input.now = now()
     input.searchSuggestionsEnabled = settings.searchSuggestionsEnabled
     if CommandBarResults.listsCommands(for: trimmed, searchesMenus: searchesMenus) {
-      let usable = commands ?? commandsProvider()
-      commands = usable
-      input.commands = usable
+      input.commands = usableCommands(for: trimmed)
     }
     input.recentCommands = settings.recentCommands
     input.searchesMenus = searchesMenus
@@ -741,6 +745,18 @@ public final class CommandBarController: NSObject, NSTextFieldDelegate, NSTableV
       barView.table.scrollRowToVisible(0)
     } else if followingItsRow, let target, target != previousSelection {
       barView.table.scrollRowToVisible(target)
+    }
+  }
+
+  /// The usable commands that the list for a trimmed `query` picks from, in the menu bar's order.
+  private func usableCommands(for query: String) -> [CommandBarResults.Command] {
+    let all = commands ?? commandsProvider()
+    commands = all
+    return CommandBarResults.commands(all, for: query, recent: settings.recentCommands).compactMap { command in
+      if let checked = checkedCommands[command.id] { return checked }
+      let checked = commandCheck(command)
+      checkedCommands[command.id] = .some(checked)
+      return checked
     }
   }
 

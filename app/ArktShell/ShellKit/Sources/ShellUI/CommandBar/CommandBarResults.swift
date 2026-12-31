@@ -306,6 +306,13 @@ public enum CommandBarResults {
     searchesMenus || query.count >= commandQueryLength
   }
 
+  /// Those of `all` that can have a row for a trimmed `query`: the names that match it, or the last used for none.
+  static func commands(_ all: [Command], for query: String, recent: [ShortcutActionID]) -> [Command] {
+    if query.isEmpty { return all.filter { recent.contains($0.id) } }
+    let match = WordStartMatch(query)
+    return all.filter { match.command($0.matchText) != nil }
+  }
+
   private static func commandRow(_ command: Command) -> Result {
     var row = Result(kind: .command(command.id), title: command.title, subtitle: command.menus, trailingHint: nil,
                      removalID: nil)

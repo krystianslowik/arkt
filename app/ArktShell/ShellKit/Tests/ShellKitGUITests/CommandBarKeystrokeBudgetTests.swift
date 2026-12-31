@@ -11,6 +11,9 @@ import XCTest
 /// passes. The first keystroke, which turns the empty state into results and resizes the panel, is reported on its own
 /// line and not asserted (see the pull request).
 ///
+/// The bar has the app's menu, and each pass opens it again: the second keystroke is the first that lists commands and
+/// reads them for this show (#1032).
+///
 /// CPU time, not wall time, so no clock decides the result. It still depends on the machine: a run under `nice` or
 /// with the cores saturated lands on slower cores and reads high. The gate follows `CONTRIBUTING.md` section 7
 /// (`PacingEnvironment.checkCPUGate`, #842).
@@ -38,6 +41,8 @@ final class CommandBarKeystrokeBudgetTests: XCTestCase {
     window.setFrame(NSRect(x: 100, y: 100, width: 1400, height: 900), display: false)
     shell.showWindow(nil)
     shell.activate(node: first)
+    let menu = MainMenu.make(commands: AppCommands()).menu
+    shell.menuProvider = { menu }
     bar.clipboardURLProvider = { nil }                 // never reads the system pasteboard
     window.contentView?.layoutSubtreeIfNeeded()
   }
@@ -109,11 +114,15 @@ final class CommandBarKeystrokeBudgetTests: XCTestCase {
     XCTAssertEqual(Self.query.count, 12)
     let openTabs = bar.openTabsProvider()
     XCTAssertEqual(openTabs.count, Self.spaceCount * Self.tabsPerSpace)
-    bar.toggle(.newTab)
-    XCTAssertTrue(bar.isVisible)
+    var reads = 0
+    let commands = bar.commandsProvider
+    bar.commandsProvider = { reads += 1; return commands() }
 
     var samples = Array(repeating: [Double](), count: Self.query.count)
     for pass in 0...Self.measuredPasses {                 // pass 0 warms the caches and the cells
+      bar.hide()
+      bar.toggle(.newTab)
+      XCTAssertTrue(bar.isVisible)
       type("")
       for length in 1...Self.query.count {
         let start = threadCPU()
@@ -122,6 +131,7 @@ final class CommandBarKeystrokeBudgetTests: XCTestCase {
         if pass > 0 { samples[length - 1].append(spent) }
       }
       assertRowsShowTheResults()
+      XCTAssertEqual(reads, pass + 1, "the commands are read in each pass")
       XCTAssertEqual(bar.results.filter { $0.group == .tabs }.count, CommandBarResults.maxRowsPerGroup)
     }
 

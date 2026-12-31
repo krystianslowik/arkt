@@ -226,10 +226,22 @@ final class MenuSearchTests: XCTestCase {
     everything.asked = []
     bar.show(.newTab)
     XCTAssertEqual(everything.asked.sorted(), Self.followTheKeyboard.sorted(), "each once, and nothing else")
+    // The first list checks what can be renamed, and the names that match. The app's two that refresh are here too.
     everything.asked = []
-    bar.setQueryForTesting("co")
-    XCTAssertGreaterThan(everything.asked.count, 30, "the rest when the list needs them")
+    let always = menuItems().filter { item in
+      item.action.map { MenuCommands.renamingActions.contains($0)
+        || ["clearArchive:", "importFromArc:"].contains(NSStringFromSelector($0)) } ?? false
+    }.map(\.title)
+    bar.setQueryForTesting("zoom")
+    XCTAssertEqual(Set(everything.asked), Set(always + ["Zoom", "Zoom In", "Zoom Out"]))
+    XCTAssertEqual(everything.asked.count, Set(everything.asked).count, "each once")
+    everything.asked = []
+    bar.setQueryForTesting("zoom i")
+    bar.setQueryForTesting("zoom")
+    XCTAssertEqual(everything.asked, [], "not again in this show")
+    bar.setQueryForTesting("copy")
     XCTAssertFalse(everything.asked.contains("Copy"), "not again for what follows the keyboard")
+    XCTAssertTrue(everything.asked.contains("Copy URL"))
   }
 
   /// Asked after the bar took the keyboard, these would answer for the bar's own field.
@@ -260,15 +272,13 @@ final class MenuSearchTests: XCTestCase {
     XCTAssertTrue(shows("Hide Sidebar"), "the next show reads again")
   }
 
-  /// Whatever has the focus, the list read in two parts is the list read whole just before the bar opened.
-  func testTheListInTwoPartsIsTheWholeList() throws {
+  /// Whatever has the focus, the rows are those of a bar that has every command checked before it opens.
+  func testTheRowsAreThoseOfACompleteList() throws {
     let window = try XCTUnwrap(shell.window)
     let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 20))
     window.contentView?.addSubview(field)
     let outline = try XCTUnwrap(shell.sidebarController.currentPage?.outlineController.outlineView)
-    let provider = bar.commandsProvider
-    var read: [CommandBarResults.Command] = []
-    bar.commandsProvider = { read = provider(); return read }
+    let (keyboard, names, check) = (bar.keyboardCommandsProvider, bar.commandsProvider, bar.commandCheck)
     let states: [(String, () -> Void)] = [
       ("a page", { window.makeFirstResponder(self.page) }),
       ("a page that takes nothing", { self.page.usable = false }),
@@ -281,16 +291,76 @@ final class MenuSearchTests: XCTestCase {
       ("the toolbar shown", { self.shell.toggleToolbar(nil) }),
       ("the sidebar hidden", { self.shell.toggleSidebarVisibility(nil) }),
     ]
+    // Copy and Cut cannot be used in every state; the last is the name the sidebar's item has only when hidden.
+    for id in ["copy", "cut", "toggleToolbar", "newTab", "zoomIn"] { bar.settings.noteCommandUsed(ShortcutActionID(id)) }
+    let titles = menuItems().map(\.title) + ["Show Sidebar", "Hide Toolbar", "Unpin Tab", "Exit Full Screen"]
+    let words = Set(titles.flatMap { $0.lowercased().split(separator: " ").map(String.init) })
+    let queries = Set(words.flatMap { [String($0.prefix(1)), String($0.prefix(2)), String($0.prefix(3)), $0] }
+      + titles.map { $0.lowercased() } + ["", "tab new", "sp vi", "no such command"]).sorted()
+    func rows() -> [[CommandBarResults.Result]] {
+      queries.map { query in
+        bar.setQueryForTesting(query)
+        return bar.results.filter(\.isCommand)
+      }
+    }
+    var listed = Set<String>()
     for (name, prepare) in states {
       prepare()
-      let whole = MenuCommands.available(in: shell.menuProvider(), from: window.firstResponder)
-      XCTAssertGreaterThan(whole.count, 20, name)
-      read = []
-      bar.show(.newTab)
-      bar.setQueryForTesting("co")
-      XCTAssertEqual(read, whole, name)
-      bar.hide()
+      for open in [{ self.bar.show(.newTab) }, { self.bar.toggleMenuSearch() }] {
+        (bar.keyboardCommandsProvider, bar.commandsProvider, bar.commandCheck) = (keyboard, names, check)
+        open()
+        let found = rows()
+        bar.hide()
+        // Not before: it renames the items.
+        let whole = MenuCommands.available(in: shell.menuProvider(), from: window.firstResponder)
+        XCTAssertGreaterThan(whole.count, 20, name)
+        (bar.keyboardCommandsProvider, bar.commandsProvider, bar.commandCheck) = ({ [] }, { whole }, { $0 })
+        open()
+        let expected = rows()
+        bar.hide()
+        for (query, (found, expected)) in zip(queries, zip(found, expected)) {
+          XCTAssertEqual(found, expected, "\(name): \"\(query)\"")
+        }
+        listed.formUnion(found.joined().map(\.title))
+      }
     }
+    XCTAssertTrue(listed.isSuperset(of: ["Show Sidebar", "Hide Sidebar", "Copy", "New Tab"]), "\(listed.sorted())")
+  }
+
+  /// A command whose check renames or hides it has to be in the list of those, or it is found by its old name.
+  func testOnlyTheListedCommandsAreRenamedByTheirCheck() throws {
+    let window = try XCTUnwrap(shell.window)
+    let tabs = bar.openTabsProvider().map(\.node)
+    let states: [(String, () -> Void)] = [
+      ("just opened", {}),
+      ("a tab", { self.shell.activate(node: tabs[0]) }),
+      ("another tab", { self.shell.activate(node: tabs[tabs.count - 1]) }),
+      ("a split", { self.shell.addSplitPane(nil) }),
+      ("the sidebar hidden", { self.shell.toggleSidebarVisibility(nil) }),
+      ("the toolbar", { self.shell.toggleToolbar(nil) }),
+      ("the pinned section", { self.shell.togglePinnedSection(nil) }),
+    ]
+    // Hidden until the View menu was open once.
+    let video = #selector(ShellWindowController.togglePictureInPicture(_:) as (ShellWindowController) -> (Any?) -> Void)
+    let view = try XCTUnwrap(menuItem("Zoom In").menu)
+    try XCTUnwrap(view.items.first { $0.action == video }).isHidden = false
+    var renamed = Set<String>()
+    for (name, prepare) in states {
+      prepare()
+      let items = menuItems().filter { !Self.followTheKeyboard.contains($0.title) }
+      let titles = items.map(\.title)
+      for item in items { item.title += " (old)" }
+      _ = MenuCommands.available(in: shell.menuProvider(), from: window.firstResponder)
+      for (item, title) in zip(items, titles) {
+        if item.title == title + " (old)", !item.isHidden { item.title = title; continue }
+        guard let action = item.action else { continue }
+        renamed.insert(NSStringFromSelector(action))
+        XCTAssertTrue(MenuCommands.renamingActions.contains(action), "\(name): \(item.title)")
+      }
+    }
+    XCTAssertTrue(renamed.isSuperset(of: ["toggleSidebarVisibility:", "toggleToolbar:", "togglePictureInPicture:",
+                                          "pinCurrentTab:", "togglePinnedSection:", "convertSplitOrientation:"]),
+                  "\(renamed.sorted())")
   }
 
   // MARK: Search Menus...
