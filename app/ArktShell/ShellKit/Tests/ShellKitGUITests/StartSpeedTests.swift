@@ -66,6 +66,7 @@ final class StartSpeedTests: XCTestCase {
       PhaseMeter.spin()
     }
 
+    let began = CACurrentMediaTime()
     var meter = PhaseMeter(ownCounter: ThreadInstructions.now)
     let commands = AppCommands()
     let editor = ShortcutEditorModel(
@@ -89,16 +90,18 @@ final class StartSpeedTests: XCTestCase {
     meter.end("window-shown")
     windows.beginSessionRecovery(nil)
     windows.openProfilesOfSpaces()
-    let committed = Self.runUntilCommitted()
-    meter.end("first-frame")
-    // Nothing may be left to draw, or the frame above was not the whole one.
     let window = try XCTUnwrap(controller.window)
-    window.displayIfNeeded()
-    CATransaction.flush()
-    meter.end("rest-of-frame")
+    // Measured where the run loop would wait: it ends a little later and can begin the work that follows the frame.
+    let committed = Self.runUntilCommitted {
+      meter.end("first-frame")
+      // Nothing may be left to draw, or the frame above was not the whole one.
+      window.displayIfNeeded()
+      CATransaction.flush()
+      meter.end("rest-of-frame")
+    }
     if let move {
       print(meter.summary("start.window.\(data)", upTo: "rest-of-frame"))
-      return try await firstMove(move, after: delay, of: controller)
+      return try await firstMove(move, after: delay, of: controller, began: began)
     }
 
     let sidebar = controller.sidebarController
@@ -129,7 +132,8 @@ final class StartSpeedTests: XCTestCase {
   }
 
   /// Prints the longest passes of the wait before the first move, and of the move.
-  private func firstMove(_ move: FirstMove, after delay: Double, of controller: ShellWindowController) async throws {
+  private func firstMove(_ move: FirstMove, after delay: Double, of controller: ShellWindowController,
+                         began: CFTimeInterval) async throws {
     let milliseconds = ProcessInfo.processInfo.environment["ARKT_START_DELAY_MS"].flatMap(Double.init)
     let delay = milliseconds.map { $0 / 1000 } ?? delay
     let pager = controller.pager
@@ -161,10 +165,12 @@ final class StartSpeedTests: XCTestCase {
     await fulfillment(of: [settled], timeout: 5)
     probe.stop()
     let passes = probe.spans.map { $0.cpu * 1000 }
+    let reached = ((probe.spans.first?.end ?? 0) - began) * 1000
     let longest = passes.sorted(by: >).prefix(3).map { String(format: "%.1f", $0) }.joined(separator: ",")
     let waiting = before.spans.map { $0.cpu * 1000 }.filter { $0 > 0.5 }.map { String(format: "%.1f", $0) }
-    print(String(format: "start.move kind=%@ delayMs=%.0f firstPassMs=%.1f longestMs=%@ million=%.0f rows=%d,%d,%d",
-                 move.rawValue, delay * 1000, passes.first ?? 0, longest,
+    print(String(format: "start.move kind=%@ delayMs=%.0f firstPassMs=%.1f firstPassEndsMs=%.1f longestMs=%@ "
+                   + "million=%.0f rows=%d,%d,%d",
+                 move.rawValue, delay * 1000, passes.first ?? 0, reached, longest,
                  Double(ThreadInstructions.now() - start) / 1e6, rows, rowsBefore, Self.realizedRows(pager))
             + " beforeMs=\(waiting.joined(separator: ","))")
     XCTAssertNotEqual(pager.index, from)
@@ -182,10 +188,11 @@ final class StartSpeedTests: XCTestCase {
 
   /// Runs the main run loop through one pass, to where it would wait: Core Animation has committed by then. False when
   /// that takes longer than ten seconds.
-  private static func runUntilCommitted() -> Bool {
+  private static func runUntilCommitted(_ atCommit: @escaping () -> Void = {}) -> Bool {
     var isOver = false
     let activity = CFRunLoopActivity.beforeWaiting.rawValue
     let observer = CFRunLoopObserverCreateWithHandler(nil, activity, false, CFIndex.max) { _, _ in
+      atCommit()
       isOver = true
       CFRunLoopStop(CFRunLoopGetMain())
     }

@@ -5,7 +5,6 @@ import Motion
 /// tile it (see `preparePageForDisplay`): a page parked offscreen has an empty visible rect, and rows realized
 /// in that state are swept on a later pass (`_removeRowsBeingAnimatedOff`), so the table must be tiled while it
 /// intersects the visible area.
-let KNREACH = Int(ProcessInfo.processInfo.environment["KN_REACH"] ?? "") ?? 0
 @MainActor
 public protocol SpacePagerPage: AnyObject {
   func constructVisibleRowsForDisplay()
@@ -78,6 +77,7 @@ public final class SpacePagerView: NSView {
     let pending = pendingHover
     pendingHover.removeAll()
     for entry in pending { entry.scheduler?.flushDeferred(in: self) }
+    rowsAhead.request()
     drawAhead.request()
   }
 
@@ -198,7 +198,7 @@ public final class SpacePagerView: NSView {
       // First layout (window open): the parked pages build their visible rows right after the first frame, which does
       // not wait for them. A resize builds what is missing here, never in a switch's frames (#297). Pages with rows
       // already are a cheap check.
-      if isFirst { rowsAhead.add(pages.enumerated().filter { $1.isHidden && abs($0 - index) > KNREACH }.map(\.element)) }
+      if isFirst { rowsAhead.add(pages.filter(\.isHidden)) }
       for (i, page) in pages.enumerated() where !rowsAhead.contains(page) { preparePageForDisplay(i) }
     }
     prepareChangedPagesAtRest()
@@ -563,6 +563,7 @@ public final class SpacePagerView: NSView {
   public override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     drawAhead.windowChanged(window)
+    rowsAhead.request()                                    // the first layout can come before the window
     for observer in focusObservers { NotificationCenter.default.removeObserver(observer) }
     focusObservers.removeAll()
     guard let window else { return stopInteraction() }
@@ -601,7 +602,7 @@ public final class SpacePagerView: NSView {
     updatePageVisibility()
     if !changedHiddenPages.isEmpty { needsLayout = true }   // built at rest, in the next layout (#676)
     onRest?()
-    rowsAhead.request()
+    rowsAhead.stop()                                       // a closed window needs no rows; a layout goes on with them
     drawAhead.request()
   }
 

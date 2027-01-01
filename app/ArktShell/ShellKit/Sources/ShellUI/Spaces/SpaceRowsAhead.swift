@@ -5,13 +5,14 @@ import Motion
 /// made the frame wait for Spaces nobody sees yet.
 ///
 /// One page at a time, the nearest first, each in a run loop pass of its own, so input and frames get their turn
-/// between two. The pages a swipe can show (`SpacePagerView.beginTracking`) are built right after the first frame.
-/// Those further away also wait while something moves. A swipe or a switch builds the pages it needs by itself, at
-/// once, and this goes on when the strip rests again.
+/// between two. There is no pause: the pages are built by the time the frame would have come if it had waited for them,
+/// so a switch from then on finds the same rows as before.
+///
+/// The pages a swipe can show (`SpacePagerView.beginTracking`) come first and wait only for input. Those further away
+/// also wait while something moves. A swipe or a switch builds the pages it needs by itself, at once, and this goes on
+/// when the strip rests again.
 @MainActor
 final class SpaceRowsAhead {
-  /// Between two pages: a frame at 120 Hz.
-  static let pause: TimeInterval = 1.0 / 120
   /// After input that is not handled yet, or while something moves.
   static let retry: TimeInterval = 0.05
   /// How far a swipe can reach.
@@ -21,6 +22,8 @@ final class SpaceRowsAhead {
   private weak var pager: SpacePagerView?
   private var waiting: Set<ObjectIdentifier> = []
   private var timer: Timer?
+  /// Waits for the end of the run loop pass: Core Animation has committed the window's frame by then.
+  private var passEnd: CFRunLoopObserver?
   /// `fire()` is under way: a timer or a layout inside its look for input starts nothing.
   private var isFiring = false
 
@@ -33,7 +36,7 @@ final class SpaceRowsAhead {
 
   init(pager: SpacePagerView) { self.pager = pager }
 
-  isolated deinit { timer?.invalidate() }
+  isolated deinit { invalidate() }
 
   var isEmpty: Bool { waiting.isEmpty }
 
@@ -48,10 +51,20 @@ final class SpaceRowsAhead {
   /// Pages that left the pager: a new page may get the address of one.
   func pagesChanged() { waiting.formIntersection((pager?.pages ?? []).map(ObjectIdentifier.init)) }
 
-  /// The strip rests, or pages were added.
+  /// The strip rests, the pager came into a window, or pages were added. The first page is built after the frame of
+  /// the run loop pass under way: a timer set now would fire before it.
   func request() {
-    guard timer == nil, !isFiring, !waiting.isEmpty, canBuild else { return }
-    setTimer(0)
+    guard timer == nil, passEnd == nil, !isFiring, !waiting.isEmpty, canBuild else { return }
+    if let timerForTesting { return timerForTesting(0) }
+    let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false,
+                                                      CFIndex.max) { [weak self] _, _ in
+      MainActor.assumeIsolated {
+        self?.passEnd = nil
+        self?.setTimer(0)
+      }
+    }
+    CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .defaultMode)
+    passEnd = observer
   }
 
   /// Builds the nearest page that waits, or puts it off.
@@ -63,13 +76,7 @@ final class SpaceRowsAhead {
     guard canBuild, let (page, distance) = nearest else { return stop() }        // the strip's rest asks again
     if hasInput || (distance > Self.reach && isMoving()) { return setTimer(Self.retry) }
     build(page)
-    if waiting.isEmpty { stop() } else { setTimer(Self.pause) }
-  }
-
-  /// Tests: builds every page that waits, now.
-  func finishForTesting() {
-    while let (page, _) = nearest { build(page) }
-    stop()
+    if waiting.isEmpty { stop() } else { setTimer(0) }
   }
 
   private var canBuild: Bool { pager.map { $0.window != nil && !$0.isInteracting } ?? false }
@@ -102,9 +109,16 @@ final class SpaceRowsAhead {
     self.timer = timer
   }
 
-  private func stop() {
+  /// Nothing more is built until the next `request()`.
+  func stop() {
+    invalidate()
+    timerForTesting?(nil)
+  }
+
+  private func invalidate() {
     timer?.invalidate()
     timer = nil
-    timerForTesting?(nil)
+    if let passEnd { CFRunLoopObserverInvalidate(passEnd) }
+    passEnd = nil
   }
 }

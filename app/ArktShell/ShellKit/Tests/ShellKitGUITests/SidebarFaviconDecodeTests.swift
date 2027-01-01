@@ -91,6 +91,38 @@ final class SidebarFaviconDecodeTests: XCTestCase {
     XCTAssertEqual(try shown(controller, tab)?.size, NSSize(width: 16, height: 16))
   }
 
+  /// A start sets the icons of every tab: a row that is not on screen costs no row reload, VoiceOver is still told, and
+  /// the row has its icon when it is scrolled to.
+  func testARowOutOfViewIsNotReloadedAndHasItsIconWhenItAppears() async throws {
+    let sidebar = StubSidebar.sample()
+    let space = sidebar.spaceOrder[0]
+    let url = try XCTUnwrap(URL(string: "https://a.example/"))
+    for i in 0..<200 { _ = sidebar.addTab(url: url, title: "Tab \(i)", in: .today(space)) }
+    let held = HeldDecoder()
+    await held.release()
+    let controller = makeSidebar(sidebar, decoder: held.decoder)
+    let outline = try XCTUnwrap(controller.view.currentOutline)
+    let rows = try XCTUnwrap(controller.currentPage?.outlineController)
+    func isBuilt(_ id: NodeID) -> Bool {
+      outline.view(atColumn: 0, row: rows.row(for: id), makeIfNecessary: false) != nil
+    }
+    let tabs = sidebar.children(of: .today(space))
+    let near = try XCTUnwrap(tabs.first(where: isBuilt)), far = try XCTUnwrap(tabs.last)
+    XCTAssertFalse(isBuilt(far), "fixture: out of view")
+    outline.axProxyRows.postedNotificationsForTesting = []
+    let before = outline.itemReloadsForTesting
+    controller.setFavicons([near: png(8), far: png(16)])
+    await controller.settleFaviconDecodes()
+    XCTAssertEqual(outline.itemReloadsForTesting - before, 1, "only the row with a view")
+    let farRow = rows.row(for: far)
+    let posted = (outline.axProxyRows.postedNotificationsForTesting ?? []).filter { $0.1 == farRow }.map(\.0)
+    XCTAssertEqual(posted, [.titleChanged, .valueChanged])
+    outline.scrollRowToVisible(farRow)
+    controller.view.layoutSubtreeIfNeeded()
+    outline.tile()
+    XCTAssertEqual(try shown(controller, far)?.size, NSSize(width: 16, height: 16))
+  }
+
   func testTheSameBytesAgainNeedNoDecode() async throws {
     let sidebar = StubSidebar.sample()
     let held = HeldDecoder()

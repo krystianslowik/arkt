@@ -118,6 +118,9 @@ public final class SidebarOutlineView: NSOutlineView, HoverResyncHost {
   /// Number of `reloadData()` calls so far; exists for tests (checks that split edits never reload the whole outline).
   private(set) var reloadDataCount = 0
 
+  /// Tests: how many times an item was reloaded.
+  private(set) var itemReloadsForTesting = 0
+
   /// Moves on every change of which item sits at which row (reload, expand, collapse, insert, remove, move), so the
   /// folder motion captures its rows again only then, never per frame (#603).
   private(set) var rowsGeneration = 0 {
@@ -147,6 +150,7 @@ public final class SidebarOutlineView: NSOutlineView, HoverResyncHost {
   /// posts `rowCountChanged`, like the structural changes below (#717). `reloadItem(nil)` arrives here with
   /// `reloadChildren: true`, so a root reload does the same. A plain reload of the item keeps its rows and proxies.
   public override func reloadItem(_ item: Any?, reloadChildren: Bool) {
+    itemReloadsForTesting += 1
     super.reloadItem(item, reloadChildren: reloadChildren)
     guard reloadChildren else { return }
     rowsGeneration &+= 1
