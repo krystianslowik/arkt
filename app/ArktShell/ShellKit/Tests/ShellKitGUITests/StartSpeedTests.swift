@@ -4,6 +4,7 @@ import CoreTestSupport
 import EngineAPI
 import EngineAPITestSupport
 import MemoryDefaults
+@testable import Motion
 import SidebarModel
 import XCTest
 @_spi(Smoke) @testable import ShellUI
@@ -137,10 +138,15 @@ final class StartSpeedTests: XCTestCase {
     let milliseconds = ProcessInfo.processInfo.environment["ARKT_START_DELAY_MS"].flatMap(Double.init)
     let delay = milliseconds.map { $0 / 1000 } ?? delay
     let pager = controller.pager
+    let atFrame = footprintMB()
+    defer { print(String(format: "start.memory atFrame=%.1f end=%.1f", atFrame, footprintMB())) }
     let before = MainThreadBusyProbe(capacity: 4096), probe = MainThreadBusyProbe(capacity: 4096)
     let rows = Self.realizedRows(pager)
     before.start()
-    let end = CACurrentMediaTime() + delay
+    // KN_AT_MS: the move comes at this moment since the launch, or right after the first frame if that is later.
+    let moment = ProcessInfo.processInfo.environment["KN_AT_MS"].flatMap(Double.init)
+    let end = moment.map { began + $0 / 1000 } ?? (CACurrentMediaTime() + delay)
+    print(String(format: "start.frame endsMs=%.1f atMs=%.0f", (CACurrentMediaTime() - began) * 1000, moment ?? -1))
     // Not a wait for something: the moment is what is measured.
     while CACurrentMediaTime() < end { Self.runMainLoop(for: end - CACurrentMediaTime()) }
     before.stop()
@@ -148,6 +154,9 @@ final class StartSpeedTests: XCTestCase {
     let settled = expectation(description: "settled")
     pager.onSettleForTesting = { _ in settled.fulfill() }
     let from = pager.index
+    // TEMPORARY: frames by hand, for a display that is off.
+    let stepped = ProcessInfo.processInfo.environment["KN_STEP"] == "1"
+    if stepped { pager.driver.drivesDisplayLink = false }
     let start = ThreadInstructions.now()
     probe.start()
     switch move {
@@ -162,14 +171,19 @@ final class StartSpeedTests: XCTestCase {
       }
       pager.endTracking()
     }
+    if stepped {
+      for _ in 0..<600 where pager.driver.isRunning {
+        pager.driver.tick(at: CACurrentMediaTime())
+        Self.runMainLoop(for: 1.0 / 120)
+      }
+    }
     await fulfillment(of: [settled], timeout: 5)
     probe.stop()
     let passes = probe.spans.map { $0.cpu * 1000 }
     let reached = ((probe.spans.first?.end ?? 0) - began) * 1000
     let longest = passes.sorted(by: >).prefix(3).map { String(format: "%.1f", $0) }.joined(separator: ",")
     let waiting = before.spans.map { $0.cpu * 1000 }.filter { $0 > 0.5 }.map { String(format: "%.1f", $0) }
-    print(String(format: "start.move kind=%@ delayMs=%.0f firstPassMs=%.1f firstPassEndsMs=%.1f longestMs=%@ "
-                   + "million=%.0f rows=%d,%d,%d",
+    print(String(format: "start.move kind=%@ delayMs=%.0f firstPassMs=%.1f firstPassEndsMs=%.1f longestMs=%@ million=%.0f rows=%d,%d,%d",
                  move.rawValue, delay * 1000, passes.first ?? 0, reached, longest,
                  Double(ThreadInstructions.now() - start) / 1e6, rows, rowsBefore, Self.realizedRows(pager))
             + " beforeMs=\(waiting.joined(separator: ","))")
@@ -215,4 +229,16 @@ final class StartSpeedTests: XCTestCase {
     }
     return image.representation(using: .png, properties: [:])!
   }
+}
+
+// TEMPORARY, measuring only.
+func footprintMB() -> Double {
+  var info = task_vm_info_data_t()
+  var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+  let result = withUnsafeMutablePointer(to: &info) {
+    $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+      task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+    }
+  }
+  return result == KERN_SUCCESS ? Double(info.phys_footprint) / 1_048_576 : 0
 }

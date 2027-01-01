@@ -198,7 +198,7 @@ public final class SpacePagerView: NSView {
       // First layout (window open): the parked pages build their visible rows right after the first frame, which does
       // not wait for them. A resize builds what is missing here, never in a switch's frames (#297). Pages with rows
       // already are a cheap check.
-      if isFirst { rowsAhead.add(pages.filter(\.isHidden)) }
+      if isFirst { rowsAhead.add(pages.enumerated().filter { $1.isHidden && abs($0 - index) > KNREACH }.map(\.element)) }
       for (i, page) in pages.enumerated() where !rowsAhead.contains(page) { preparePageForDisplay(i) }
     }
     prepareChangedPagesAtRest()
@@ -770,3 +770,6 @@ public final class SpacePagerView: NSView {
     apply(offset: -position * pageWidth)
   }
 }
+
+// TEMPORARY, measuring only.
+let KNREACH = Int(ProcessInfo.processInfo.environment["KN_REACH"] ?? "") ?? 0
