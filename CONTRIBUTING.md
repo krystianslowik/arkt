@@ -340,7 +340,9 @@ it through `PacingEnvironment.checkCPUGate`, which prints a `<name>.cpu` line pe
 `asserted=no` and the reason. Assertions that do not depend on speed always run.
 
 Four gates in `SpaceSwipeHitchTests` keep the main thread busy between the measured passes, so macOS does not run them
-on a slow core. They also print what the same takes without that, as `<name>.slowcore`, never asserted.
+on a slow core. They also print what the same takes without that, as `<name>.slowcore`, never asserted, and limit the
+instructions of the passes (`<name>.instructions`). Those limits hold under any load, on a machine that counts them;
+in a batch most of them are only printed.
 
 Frame-time gates (no frame over 8.6 ms at 120 Hz: Space pager, split divider and reflow, sidebar reveal, Peek) apply
 this rule through `PacingEnvironment.checkFrameGate`. Every run measures and prints a `<name>.pacing` summary line per
@@ -361,7 +363,7 @@ for c in SpacePager SplitPacing SplitReflowPacing SidebarHide PeekMotionOnScreen
   FolderMotionBudget CommandBarKeystrokeBudget CommandBar SidebarDragDrop ArktMarkMotion ParticleField \
   ThemeGrainRenderer; do
   ARKT_PACING_GATE=1 swift test --skip-build --filter "ShellKitGUITests.${c}Tests/" 2>&1 |
-    grep -E "asserted=|error:|Executed [1-9]"
+    grep -E "asserted=|error:|skipped|Executed [1-9]"
 done
 ARKT_FAVICON_GATE=1 swift test --skip-build --filter drawingDecodedFaviconsSkipsTheDecode
 ARKT_HOST_DISPLAY_GATE=1 swift test -Xswiftc -O --filter theTopDomainCheckCostIsMeasured
@@ -371,6 +373,9 @@ The switch is needed for the Space switch with the banner, which is skipped with
 again, optimized. Read the lines with `asserted=no` too: a limit was not checked there. These always say it: the
 `slowcore` lines, the web view's split divider (`split-divider-webkit`) and the two frame lines of the page loading line.
 Any other one means the machine was busy or the run was niced; run that class again.
+
+Usual `slowcore` values in ms: first visit to an empty Space 20 to 27, Space switch 6 to 8, with the banner 7 to 9,
+first swipe into an imported Space 5 to 9. They change from run to run, so only a large rise means something.
 
 `ARKT_PACING_GATE=1` over a batch of classes in one process is a diagnostic for the work earlier tests leave behind,
 not a gate check. That work can still make a split view gate fail there (#671):

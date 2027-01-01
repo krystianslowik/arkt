@@ -62,25 +62,89 @@ final class SpaceSwipeHitchTests: XCTestCase {
     sidebar = nil
   }
 
-  /// One main run loop pass of an interaction; `frame` is the scripted step it ran, if any.
-  struct Pass { var cpu: Double; var wall: Double; var frame: Int? }
+  /// One main run loop pass of an interaction.
+  struct Pass {
+    var cpu: Double
+    var wall: Double
+    /// The scripted step it ran, if any.
+    var frame: Int?
+    /// It is the last one, in which the strip comes to rest. Nothing moves in it or after it.
+    var atRest: Bool
+    /// Counted only while the thread is kept busy (`busy`); 0 otherwise and where the machine does not count them.
+    var instructions: UInt64
+  }
 
-  /// Runs `start` (which begins an interaction that ends in a settle) and returns every main run loop pass until the
-  /// settle, with the scripted step index for the passes that ran one.
+  /// Runs `start` (which begins an interaction that ends in a settle) and returns every main run loop pass up to and
+  /// with the one that comes to rest, with the scripted step index for the passes that ran one.
   private func passes(_ start: (_ stepRan: @escaping @MainActor () -> Void) -> Void) async -> [Pass] {
     let probe = MainThreadBusyProbe(capacity: 4096)
     var stepTimes: [CFTimeInterval] = []
     probe.start()
     if keepsBusy { busy.keep() }
     let settled = expectation(description: "settled")
-    controller.pager.onSettleForTesting = { _ in settled.fulfill() }
+    var settledAt: CFTimeInterval = 0
+    controller.pager.onSettleForTesting = { _ in
+      settledAt = CACurrentMediaTime()
+      settled.fulfill()
+    }
     start { stepTimes.append(CACurrentMediaTime()) }
     await fulfillment(of: [settled], timeout: 5)
     controller.pager.onSettleForTesting = nil
+    // The pass at rest goes on after that: what it does then belongs to the interaction too.
+    func restWasSeen() -> Bool { (probe.spans.last?.end ?? 0) >= settledAt }
+    for _ in 0..<10 where !restWasSeen() { await turnTheRunLoop() }
+    XCTAssertTrue(restWasSeen(), "the probe saw the pass that comes to rest")
     probe.stop()
-    return probe.spans.map { span in
-      Pass(cpu: span.cpu, wall: span.wall, frame: stepTimes.firstIndex { span.start <= $0 && $0 <= span.end })
+    let counts = keepsBusy ? busy.instructions : []
+    if keepsBusy { XCTAssertEqual(counts.count, probe.spans.count, "every pass was counted") }
+    return probe.spans.enumerated().map { index, span in
+      Pass(cpu: span.cpu, wall: span.wall, frame: stepTimes.firstIndex { span.start <= $0 && $0 <= span.end },
+           atRest: span.start <= settledAt && settledAt <= span.end,
+           instructions: index < counts.count ? counts[index] : 0)
     }
+  }
+
+  /// The instructions of the passes of swipes or switches, limited where the machine counts them. They are the same on
+  /// any core and under load, so this does not wait for a quiet run, and it notices what is far below a time limit:
+  /// 40 million more in every frame of a switch still passed that one.
+  ///
+  /// `kinds` has the runs of each kind of switch. `moving` and `atRest` limit the longest pass while something moves
+  /// and the one that comes to rest: of a kind, the median of its runs, because the first display of a new window can
+  /// land in one of them. Both are half more than the most measured in Debug. `usual` limits the median pass, which a
+  /// longest one hides, of the frames that follow the fingers and of all others: 0.5 to 0.7 million.
+  ///
+  /// In a batch only `usual` is asserted: work that earlier tests left behind lands in one pass or another.
+  private func checkInstructions(_ name: String, _ kinds: [[[Pass]]], usual: Double = 2, moving: Double,
+                                 atRest: Double) {
+    func median(_ values: [Double]) -> Double { values.isEmpty ? 0 : values.sorted()[values.count / 2] }
+    func million(_ passes: [Pass], _ kind: (Pass) -> Bool) -> [Double] {
+      passes.filter(kind).map { Double($0.instructions) / 1e6 }
+    }
+    func longest(_ kind: (Pass) -> Bool) -> Double {
+      kinds.map { runs in median(runs.map { million($0, kind).max() ?? 0 }) }.max() ?? 0
+    }
+    let all = kinds.flatMap { $0.flatMap { $0 } }
+    let usualPass = max(median(million(all) { $0.frame != nil }),
+                        median(million(all) { $0.frame == nil && !$0.atRest }))
+    let longestMoving = longest { !$0.atRest }, longestAtRest = longest(\.atRest)
+    print(String(format: "%@.instructions million usual=%.2f moving=%.1f atRest=%.1f atRestMaxMs=%.2f asserted=%@",
+                 name, usualPass, longestMoving, longestAtRest, (all.filter(\.atRest).map(\.cpu).max() ?? 0) * 1000,
+                 instructionsAsserted))
+    guard countsInstructions else { return }
+    XCTAssertGreaterThan(usualPass, 0, "\(name): the passes were counted")
+    XCTAssertGreaterThan(longestAtRest, 0, "\(name): the passes at rest were counted")
+    XCTAssertLessThan(usualPass, usual, "\(name): the usual frame runs more instructions (millions)")
+    guard runsAlone else { return }
+    XCTAssertLessThan(longestMoving, moving, "\(name): a pass while the Spaces move runs more instructions (millions)")
+    XCTAssertLessThan(longestAtRest, atRest, "\(name): the pass that comes to rest runs more instructions (millions)")
+  }
+
+  private var countsInstructions: Bool { ThreadInstructions.now() > 0 }
+  private var runsAlone: Bool { PacingEnvironment.gateAsserts(for: Self.self) }
+  /// Whether the limits of the longest passes are asserted, for the log.
+  private var instructionsAsserted: String {
+    if !countsInstructions { return "no (this machine does not count them)" }
+    return runsAlone ? "yes" : "no (run in a batch)"
   }
 
   /// What the same took without the pauses, for the log only: see `busy`.
@@ -385,6 +449,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
     // A virtualized runner below 120 Hz (CI) is not the machine this budget is for, and its display link ticks too
     // rarely to drive the scripted frames.
     try PacingEnvironment.skipIfScreenBelow120Hz(fps: controller.window?.screen?.maximumFramesPerSecond ?? 0)
+    await finishPendingPasses()                              // the new window's first display is not a switch's (#838)
     await checkSpaceSwitchPasses()
   }
 
@@ -421,35 +486,36 @@ final class SpaceSwipeHitchTests: XCTestCase {
 
   private func checkSpaceSwitchPasses(prefix: String = "") async {
     let rounds = Int(ProcessInfo.processInfo.environment["ARKT_SWIPE_ROUNDS"] ?? "") ?? 6
-    printSlowCore(prefix + "spaceswipe", "worst-pass",
-                  seconds: await worstSpaceSwitchPass(rounds: min(rounds, 2), prefix: prefix + "slowcore."))
     keepsBusy = true
-    let worst = await worstSpaceSwitchPass(rounds: rounds, prefix: prefix)
+    let kinds = await spaceSwitchPasses(rounds: rounds, prefix: prefix)
     keepsBusy = false
+    // After the gate, so the gate has the first switch of the process.
+    printSlowCore(prefix + "spaceswipe", "worst-pass",
+                  seconds: longestMoving(await spaceSwitchPasses(rounds: min(rounds, 2), prefix: prefix + "slowcore.")))
+    checkInstructions(prefix + "spaceswipe", kinds, moving: 18, atRest: 32)
     PacingEnvironment.checkCPUGate(prefix + "spaceswipe", [
-      .init(label: "worst-pass", seconds: worst, budget: FrameStats().designBudget,
+      .init(label: "worst-pass", seconds: longestMoving(kinds), budget: FrameStats().designBudget,
             failure: "a Space switch pass took a whole 120 Hz frame of main-thread CPU"),
     ], gate: Self.self, in: self)
   }
 
-  /// Switches both ways, `rounds` times each, prints each kind's passes and returns the longest of all.
-  private func worstSpaceSwitchPass(rounds: Int, prefix: String) async -> Double {
+  /// Switches both ways, `rounds` times each, prints each kind's passes and returns them by kind and round.
+  private func spaceSwitchPasses(rounds: Int, prefix: String) async -> [[[Pass]]] {
     var hitches: [HitchDetail] = []
-    var all: [String: [Pass]] = [:]
+    var all: [String: [[Pass]]] = [:]
     for _ in 0..<rounds {
       for label in Self.labels {
         switch label {
-        case "swipe-next": all[label, default: []] += await swipe(delta: -9)
-        case "swipe-back", "swipe-flavor-back": all[label, default: []] += await swipe(delta: 9)
-        case "key-next", "key-flavor-next": all[label, default: []] += await keyboardSwitch(next: true)
-        default: all[label, default: []] += await keyboardSwitch(next: false)
+        case "swipe-next": all[label, default: []].append(await swipe(delta: -9))
+        case "swipe-back", "swipe-flavor-back": all[label, default: []].append(await swipe(delta: 9))
+        case "key-next", "key-flavor-next": all[label, default: []].append(await keyboardSwitch(next: true))
+        default: all[label, default: []].append(await keyboardSwitch(next: false))
         }
         hitches += controller.pager.pacer.hitchDetails
       }
     }
-    var worst = 0.0
     for label in Self.labels {
-      let passes = all[label] ?? []
+      let passes = (all[label] ?? []).flatMap { $0 }.filter { !$0.atRest }
       let cpu = passes.map(\.cpu).sorted()
       let frame0 = passes.filter { $0.frame == 0 }.map(\.cpu).sorted()
       func ms(_ v: [Double], _ q: Double) -> Double { v.isEmpty ? 0 : v[min(v.count - 1, Int(Double(v.count) * q))] * 1000 }
@@ -458,7 +524,6 @@ final class SpaceSwipeHitchTests: XCTestCase {
                    ms(cpu, 0.95), (cpu.last ?? 0) * 1000, cpu.filter { $0 > 0.0083 }.count,
                    cpu.filter { $0 > 0.004 }.count, ms(frame0, 0.5), (frame0.last ?? 0) * 1000))
       XCTAssertGreaterThan(cpu.count, rounds * 10, "\(label): the probe saw the interaction's passes")
-      worst = max(worst, cpu.last ?? 0)
     }
     for h in hitches {
       print(prefix + String(format: "spaceswipe.hitch label=%@ frame=%d ms=%.2f prevLateMs=%.2f busyMs=%.2f cpuMs=%.2f "
@@ -469,7 +534,13 @@ final class SpaceSwipeHitchTests: XCTestCase {
     var load = [0.0]
     _ = getloadavg(&load, 1)
     print(prefix + String(format: "spaceswipe.summary rounds=%d hitches=%d load1=%.2f", rounds, hitches.count, load[0]))
-    return worst
+    return Array(all.values)
+  }
+
+  /// The longest pass while the Spaces move. The pass that comes to rest is not in it: it took 3 to 6 ms and once 10,
+  /// so a limit of one frame on it fails by chance. `checkInstructions` limits it.
+  private func longestMoving(_ kinds: [[[Pass]]]) -> Double {
+    kinds.flatMap { $0.flatMap { $0 } }.filter { !$0.atRest }.map(\.cpu).max() ?? 0
   }
 
   /// #1198: the first visit to an empty Space makes its page, with the large symbol's drawing off the main thread.
@@ -477,8 +548,12 @@ final class SpaceSwipeHitchTests: XCTestCase {
   /// 7 to 9 ms, 4 to 5 of them without the page: about one 120 Hz frame, so the limit is two. The symbol drawn on the
   /// main thread takes 39.
   ///
-  /// Instructions are counted too, and that assertion does not wait for a quiet run: they are the same on any core and
-  /// under load. No pass of the visit runs as many as drawing the symbol once, so none of them drew it.
+  /// Instructions are counted too, and those assertions do not wait for a quiet run: they are the same on any core and
+  /// under load. No pass of the visit runs as many as drawing the symbol once, 460 to 470 million, so none of them drew
+  /// it. When the class runs alone, the limits are smaller parts of that:
+  /// - A quarter for each pass. The longest one, 72 to 73, shows the picture when it is drawn.
+  /// - An eighth for the pass at rest, which takes 38. Making the page and laying it out are about 7 of those, so it
+  ///   fails when they take three to four times as many.
   func testTheFirstVisitToAnEmptySpaceStaysUnderTwoFramesOfMainThreadCPU() async throws {
     try PacingEnvironment.skipIfScreenBelow120Hz(fps: controller.window?.screen?.maximumFramesPerSecond ?? 0)
     keepsBusy = true
@@ -495,11 +570,16 @@ final class SpaceSwipeHitchTests: XCTestCase {
     XCTAssertNotNil(PageSymbolView.image(visit.drawing.symbol, color: PageSymbolView.onLight,
                                          pixels: visit.drawing.pixels))
     let symbol = ThreadInstructions.now() - start
-    print(String(format: "emptyspace.instructions million visit=%.1f symbol=%.1f", Double(visit.instructions) / 1e6,
-                 Double(symbol) / 1e6))
+    print(String(format: "emptyspace.instructions million visit=%.1f atRest=%.1f symbol=%.1f asserted=%@",
+                 Double(visit.instructions) / 1e6, Double(visit.atRest) / 1e6, Double(symbol) / 1e6,
+                 instructionsAsserted))
     if symbol > 0 {
-      XCTAssertGreaterThan(visit.instructions, 0, "the visit was counted")
+      XCTAssertGreaterThan(visit.atRest, 0, "the visit was counted")
       XCTAssertLessThan(visit.instructions, symbol, "a pass of the first visit ran as many as drawing the symbol")
+    }
+    if symbol > 0, runsAlone {
+      XCTAssertLessThan(visit.instructions, symbol / 4, "a pass of the first visit ran a quarter of drawing the symbol")
+      XCTAssertLessThan(visit.atRest, symbol / 8, "the pass that makes the page ran an eighth of drawing the symbol")
     }
     PacingEnvironment.checkCPUGate("emptyspace", [
       .init(label: "first-visit", seconds: visit.seconds, budget: 2 * FrameStats().designBudget,
@@ -507,21 +587,23 @@ final class SpaceSwipeHitchTests: XCTestCase {
     ], gate: Self.self, in: self)
   }
 
-  /// The longest pass of the first visit to an empty Space, the most instructions of a pass (counted while the thread is
-  /// kept busy) and what the page draws.
+  /// The longest pass of the first visit to an empty Space, the most instructions of a pass and those of the pass at
+  /// rest, which makes the page (counted while the thread is kept busy), and what the page draws.
   private func firstVisitToAnEmptySpace() async throws
-    -> (seconds: Double, instructions: UInt64, drawing: PageSymbolView.Drawing) {
+    -> (seconds: Double, instructions: UInt64, atRest: UInt64, drawing: PageSymbolView.Drawing) {
     _ = sidebar.addSpace(title: "Empty", after: sidebar.spaceOrder[0])
     await finishPendingPasses()
     XCTAssertEqual(controller.emptyPagesMade, 0, "fixture: the window shows a tab")
-    var worst: [Double] = [], instructions: [UInt64] = []
+    var worst: [Double] = [], instructions: [UInt64] = [], atRest: [UInt64] = []
     var drawing: PageSymbolView.Drawing?
     for _ in 0..<2 {
-      // One probe over the whole visit: the page is made and laid out in the passes around the settle, where
-      // `swipe(delta:)` stops its own.
+      // One probe over the whole visit: the page's picture arrives in a pass after the last one of `swipe(delta:)`.
       let probe = MainThreadBusyProbe(capacity: 4096)
       probe.start()
-      _ = await swipe(delta: -9)
+      let made = controller.emptyPagesMade
+      let passes = await swipe(delta: -9)
+      XCTAssertEqual(controller.emptyPagesMade, made + 1, "the swipe's last pass made the page")
+      atRest.append(passes.last { $0.atRest }?.instructions ?? 0)
       await finishPendingPasses()
       let notice = try XCTUnwrap(controller.rootView.card.pageOverlayView as? PageNoticeView, "the empty Space's page")
       drawing = try XCTUnwrap(notice.symbolView.drawing, "the window laid the page out by itself")
@@ -535,7 +617,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
     }
     print(String(format: "emptyspace.cost firstVisitMaxMs=%.2f secondVisitMaxMs=%.2f",
                  worst[0] * 1000, worst[1] * 1000))
-    return (worst[0], instructions[0], try XCTUnwrap(drawing))
+    return (worst[0], instructions[0], atRest[0], try XCTUnwrap(drawing))
   }
 
   // MARK: Imported profile (#605)
@@ -593,6 +675,12 @@ final class SpaceSwipeHitchTests: XCTestCase {
     await finishPendingPasses()
   }
 
+  private func turnTheRunLoop() async {
+    let turned = expectation(description: "a main run loop turn")
+    RunLoop.main.perform { turned.fulfill() }
+    await fulfillment(of: [turned], timeout: 5)
+  }
+
   /// Turns the main run loop until two passes have finished, so the work the fixture queued (a window it just showed,
   /// a Space it just imported) is done before a measured interaction starts. The first pass after a window is shown
   /// draws and commits the whole window for the first time: about 70 ms of main-thread CPU in Debug, the same with an
@@ -601,11 +689,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
   private func finishPendingPasses(maxTurns: Int = 10) async {
     let probe = MainThreadBusyProbe(capacity: 8)
     probe.start()
-    for _ in 0..<maxTurns where probe.spans.count < 2 {
-      let turned = expectation(description: "a main run loop turn")
-      RunLoop.main.perform { turned.fulfill() }
-      await fulfillment(of: [turned], timeout: 5)
-    }
+    for _ in 0..<maxTurns where probe.spans.count < 2 { await turnTheRunLoop() }
     probe.stop()
     XCTAssertGreaterThanOrEqual(probe.spans.count, 2, "the fixture's pending passes finished")
   }
@@ -956,16 +1040,20 @@ final class SpaceSwipeHitchTests: XCTestCase {
       if rested { await drawAheadAndRest() }
       return await swipe(delta: -9)
     }
-    if keptBusy {
-      printSlowCore("importedswipe", "first-swipe", seconds: await coldSwipe().map(\.cpu).max() ?? 0)
-      keepsBusy = true
-    }
+    keepsBusy = keptBusy
     let cold = await coldSwipe()
     XCTAssertEqual(controller.pager.index, 1, "the swipe landed on the imported Space")
     _ = await swipe(delta: 9)
     let warm = await swipe(delta: -9)
-    /// Passes from the swipe's first frame on, and the ones before it.
-    func split(_ passes: [Pass]) -> (begin: [Pass], frames: [Pass]) {
+    keepsBusy = false
+    if keptBusy {
+      checkInstructions("importedswipe", [[cold]], moving: 36, atRest: 47)
+      // After the gate: the first of these swipes fills caches of the whole process, which is part of its cost.
+      printSlowCore("importedswipe", "first-swipe", seconds: longestMoving([[await coldSwipe()]]))
+    }
+    /// Passes from the swipe's first frame on, and the ones before it, without the one that comes to rest.
+    func split(_ all: [Pass]) -> (begin: [Pass], frames: [Pass]) {
+      let passes = all.filter { !$0.atRest }
       let first = passes.firstIndex { $0.frame == 0 } ?? passes.count
       return (Array(passes[..<first]), Array(passes[first...]))
     }
