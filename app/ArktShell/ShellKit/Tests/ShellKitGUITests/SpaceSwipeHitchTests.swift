@@ -127,8 +127,11 @@ final class SpaceSwipeHitchTests: XCTestCase {
     let usualPass = max(median(million(all) { $0.frame != nil }),
                         median(million(all) { $0.frame == nil && !$0.atRest }))
     let longestMoving = longest { !$0.atRest }, longestAtRest = longest(\.atRest)
-    print(String(format: "%@.instructions million usual=%.2f moving=%.1f atRest=%.1f atRestMaxMs=%.2f asserted=%@",
-                 name, usualPass, longestMoving, longestAtRest, (all.filter(\.atRest).map(\.cpu).max() ?? 0) * 1000,
+    // The medians do not show what only the first switch of a process does.
+    func first(_ kind: (Pass) -> Bool) -> Double { kinds.compactMap { million($0.first ?? [], kind).max() }.max() ?? 0 }
+    print(String(format: "%@.instructions million usual=%.2f moving=%.1f atRest=%.1f firstMoving=%.1f firstAtRest=%.1f "
+                   + "atRestMaxMs=%.2f asserted=%@",
+                 name, usualPass, longestMoving, longestAtRest, first { !$0.atRest }, first(\.atRest), (all.filter(\.atRest).map(\.cpu).max() ?? 0) * 1000,
                  instructionsAsserted))
     guard countsInstructions else { return }
     XCTAssertGreaterThan(usualPass, 0, "\(name): the passes were counted")
@@ -568,7 +571,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
 
     let start = ThreadInstructions.now()
     XCTAssertNotNil(PageSymbolView.image(visit.drawing.symbol, color: PageSymbolView.onLight,
-                                         pixels: visit.drawing.pixels))
+                                         pixels: 1080))   // as on a 2x screen, whatever this one is
     let symbol = ThreadInstructions.now() - start
     print(String(format: "emptyspace.instructions million visit=%.1f atRest=%.1f symbol=%.1f asserted=%@",
                  Double(visit.instructions) / 1e6, Double(visit.atRest) / 1e6, Double(symbol) / 1e6,
