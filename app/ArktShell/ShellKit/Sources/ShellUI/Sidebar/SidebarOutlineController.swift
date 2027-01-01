@@ -1123,12 +1123,13 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
   /// page's visible rect is empty), and the first frame of the next swipe would build them all again (#1027). A row
   /// without a cell needs nothing, as its cell reads the current state when it is made.
   private func refreshRow(of item: OutlineItem) {
+    let row = outlineView.row(forItem: item)
+    guard row >= 0, outlineView.view(atColumn: 0, row: row, makeIfNecessary: false) != nil else { return }
     guard outlineView.isHiddenOrHasHiddenAncestor else {
       outlineView.reloadItem(item, reloadChildren: false)
       return
     }
-    let row = outlineView.row(forItem: item)
-    guard row >= 0, let id = item.nodeID,
+    guard let id = item.nodeID,
           let cell = outlineView.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarTabCellView
     else { return }
     configure(cell, for: id)

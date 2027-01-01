@@ -6,7 +6,7 @@ import EngineAPITestSupport
 import MemoryDefaults
 import SidebarModel
 import XCTest
-@testable import ShellUI
+@_spi(Smoke) @testable import ShellUI
 
 /// What the first window costs at the start of Arkt, in the order of `AppComposition.start` and split by phase: from
 /// the loaded sidebar to the first committed frame, then the icons. The files before it are measured by the
@@ -25,7 +25,18 @@ final class StartSpeedTests: XCTestCase {
   /// what is measured here; nothing depends on it being exact.
   func testRealisticAfterARest() async throws { try await start(.realistic, rests: true) }
 
-  private func start(_ data: StartData, rests: Bool = false) async throws {
+  /// The first swipe or switch of a start, right after the first frame and a moment later: rows not built yet would
+  /// make it slow. `ARKT_START_DELAY_MS` sets another moment.
+  func testSwipeAtOnce() async throws { try await start(.realistic, then: .swipe, after: 0) }
+  func testSwipeSoon() async throws { try await start(.realistic, then: .swipe, after: 0.3) }
+  func testSwitchAtOnce() async throws { try await start(.realistic, then: .next, after: 0) }
+  func testSwitchSoon() async throws { try await start(.realistic, then: .next, after: 0.3) }
+  func testSwitchToTheFirstSpaceAtOnce() async throws { try await start(.realistic, then: .first, after: 0) }
+
+  private enum FirstMove: String { case swipe, next, first }
+
+  private func start(_ data: StartData, rests: Bool = false, then move: FirstMove? = nil, after delay: Double = 0)
+    async throws {
     _ = NSApplication.shared
     NSApp.setActivationPolicy(.accessory)
     // In a longer run the tests before this class have opened windows.
@@ -85,6 +96,10 @@ final class StartSpeedTests: XCTestCase {
     window.displayIfNeeded()
     CATransaction.flush()
     meter.end("rest-of-frame")
+    if let move {
+      print(meter.summary("start.window.\(data)", upTo: "rest-of-frame"))
+      return try await firstMove(move, after: delay, of: controller)
+    }
 
     let sidebar = controller.sidebarController
     let writer = FaviconWriter(store: icons)
@@ -111,6 +126,58 @@ final class StartSpeedTests: XCTestCase {
     XCTAssertEqual(source.spaceOrder.count, loaded.spaceOrder.count)
     XCTAssertEqual(stored.count, data.tabCount + data.favoriteCount)
     XCTAssertEqual(sidebar.favicons.count, stored.count, "every icon was decoded")
+  }
+
+  /// Prints the longest passes of the wait before the first move, and of the move.
+  private func firstMove(_ move: FirstMove, after delay: Double, of controller: ShellWindowController) async throws {
+    let milliseconds = ProcessInfo.processInfo.environment["ARKT_START_DELAY_MS"].flatMap(Double.init)
+    let delay = milliseconds.map { $0 / 1000 } ?? delay
+    let pager = controller.pager
+    let before = MainThreadBusyProbe(capacity: 4096), probe = MainThreadBusyProbe(capacity: 4096)
+    let rows = Self.realizedRows(pager)
+    before.start()
+    let end = CACurrentMediaTime() + delay
+    // Not a wait for something: the moment is what is measured.
+    while CACurrentMediaTime() < end { Self.runMainLoop(for: end - CACurrentMediaTime()) }
+    before.stop()
+    let rowsBefore = Self.realizedRows(pager)
+    let settled = expectation(description: "settled")
+    pager.onSettleForTesting = { _ in settled.fulfill() }
+    let from = pager.index
+    let start = ThreadInstructions.now()
+    probe.start()
+    switch move {
+    case .next: controller.nextSpace(nil)
+    case .first: controller.sidebarController.goToSpace(at: 0)
+    case .swipe:
+      pager.gestureMayBegin()
+      pager.beginTracking()
+      for _ in 0..<20 {
+        pager.track(delta: -9, at: CACurrentMediaTime())
+        Self.runMainLoop(for: 1.0 / 120)
+      }
+      pager.endTracking()
+    }
+    await fulfillment(of: [settled], timeout: 5)
+    probe.stop()
+    let passes = probe.spans.map { $0.cpu * 1000 }
+    let longest = passes.sorted(by: >).prefix(3).map { String(format: "%.1f", $0) }.joined(separator: ",")
+    let waiting = before.spans.map { $0.cpu * 1000 }.filter { $0 > 0.5 }.map { String(format: "%.1f", $0) }
+    print(String(format: "start.move kind=%@ delayMs=%.0f firstPassMs=%.1f longestMs=%@ million=%.0f rows=%d,%d,%d",
+                 move.rawValue, delay * 1000, passes.first ?? 0, longest,
+                 Double(ThreadInstructions.now() - start) / 1e6, rows, rowsBefore, Self.realizedRows(pager))
+            + " beforeMs=\(waiting.joined(separator: ","))")
+    XCTAssertNotEqual(pager.index, from)
+  }
+
+  private static func runMainLoop(for seconds: Double) { CFRunLoopRunInMode(.defaultMode, seconds, false) }
+
+  private static func realizedRows(_ pager: SpacePagerView) -> Int {
+    var count = 0
+    for case let page as SpacePageView in pager.pages {
+      page.outlineView.enumerateAvailableRowViews { _, _ in count += 1 }
+    }
+    return count
   }
 
   /// Runs the main run loop through one pass, to where it would wait: Core Animation has committed by then. False when
