@@ -355,6 +355,40 @@ final class SessionRestoreTests: XCTestCase {
     left.close()
   }
 
+  /// A closed window is released at once: another takes the session over although its owner is gone, as the owner closes
+  /// and after a quit that was cancelled.
+  func testAnotherWindowTakesOverFromAnOwnerThatWasReleased() throws {
+    for quits in [false, true] {
+      let world = World()
+      let store = try store()
+      let set = makeSet(world, store: store)
+      weak var released: ShellWindowController?
+      try autoreleasepool {
+        let owner = set.openWindow()
+        released = owner
+        let left = set.openWindow(opensFirstTab: false)
+        left.activate(node: world.readingList)
+        owner.activate(node: world.teamDocs)
+        XCTAssertEqual(store.load()?.currentTab, world.teamDocs, "fixture: the owner saves")
+        if quits { set.saveSessionsForTermination() }
+        try XCTUnwrap(owner.window).performClose(nil)
+        waitUntil("the owner closed") { owner.isClosed }
+      }
+      XCTAssertNil(released, "fixture: the owner is released, quits: \(quits)")
+      if quits {
+        XCTAssertEqual(store.load()?.currentTab, world.teamDocs, "the state written at the quit stays")
+        set.resumeSessions()
+      }
+
+      XCTAssertEqual(store.load()?.currentTab, world.readingList, "quits: \(quits)")
+      let left = try XCTUnwrap(set.controllers.first)
+      XCTAssertEqual(set.controllers.count, 1)
+      left.activate(node: world.designReview)
+      XCTAssertEqual(store.load()?.currentTab, world.designReview, "and it saves on, quits: \(quits)")
+      left.close()
+    }
+  }
+
   /// A full-size window that a page opened takes over too, whether the engine names the opener or not.
   func testAWindowThatAPageOpenedTakesTheSessionOver() throws {
     for opener in [nil, EngineWindowID()] {
