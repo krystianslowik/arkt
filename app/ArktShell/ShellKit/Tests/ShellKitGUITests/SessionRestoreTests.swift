@@ -304,6 +304,31 @@ final class SessionRestoreTests: XCTestCase {
     next.close()
   }
 
+  /// A blank or incognito window opened while no normal window is left does not take the session: the next normal
+  /// window saves it, and a cancelled quit does not let the private one write over it.
+  func testAPrivateWindowNeverOwnsTheSession() throws {
+    for kind in [ShellWindowSet.WindowKind.incognito, .blank] {
+      let world = World()
+      let store = try store()
+      store.save(world.savedState(frame: Self.savedFrame))
+      let set = makeSet(world, store: store)
+      set.openWindow().close()
+      let atClose = try XCTUnwrap(store.load())
+
+      let hidden = set.openWindow(opensFirstTab: false, kind: kind)
+      set.saveSessionsForTermination()
+      set.resumeSessions()                        // the quit was cancelled
+      hidden.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification))
+      XCTAssertEqual(store.load(), atClose, "\(kind): a private window saves nothing")
+
+      let next = set.openWindow(opensFirstTab: false)
+      next.activate(node: world.designReview)
+      XCTAssertEqual(store.load()?.currentTab, world.designReview, "\(kind): the next normal window saves")
+      next.close()
+      hidden.close()
+    }
+  }
+
   func testEnteringFullScreenRemembersTheWindowedFrame() throws {
     let world = World()
     let store = try store()
