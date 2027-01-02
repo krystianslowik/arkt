@@ -141,6 +141,9 @@ final class PageLoadingSmallWindowTests: XCTestCase {
     for surface in surfaces { XCTAssertNil(surface.card.loadingEdge, surface.name) }
     XCTAssertEqual(spoken, [])
     XCTAssertEqual(clock.pendingCount, 0)
+    for surface in surfaces { engine.navigate(surface.tab, to: Self.porto) }
+    clock.advance(by: 1)
+    for surface in surfaces { XCTAssertTrue(isUp(surface.card), "\(surface.name): a slow one does") }
   }
 
   func testAFailedOrStoppedLoadACrashAndAReload() throws {
@@ -312,6 +315,21 @@ final class PageLoadingSmallWindowTests: XCTestCase {
     clock.advance(by: 2)
     XCTAssertTrue(isGone(main.rootView.card))
     XCTAssertEqual(clock.pendingCount, 0)
+  }
+
+  func testAPeekThatTurnsBackOnItsWayIntoATabHasItsLineAgain() throws {
+    let main = try openMain()
+    let (tab, card) = try openPeek(in: main)
+    clock.advance(by: 1)
+    main.peek.openAsTab()
+    XCTAssertFalse(isUp(card))
+    XCTAssertTrue(main.peek.handleEscape(in: tab))
+    XCTAssertTrue(isUp(card))
+    main.peek.animator.settleNow()
+    let edge = try XCTUnwrap(card.loadingEdge)
+    XCTAssertEqual(edge.frame, CGRect(x: 0, y: card.bounds.height - 2, width: card.bounds.width, height: 2))
+    XCTAssertFalse(isUp(main.rootView.card))
+    XCTAssertEqual(spoken, ["Loading"], "the same line")
   }
 
   func testAddToSplitViewGivesThePaneTheLine() throws {

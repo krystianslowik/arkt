@@ -57,7 +57,7 @@ card is another one. Screens of the built result, drawn by `PageLoadingScreensho
 |---|---|---|
 | Place | top edge of the Peek's card, over its Toolbar when that shows | top edge of the page's card, below the window's top bar |
 | Corners | clipped by the card's 10 pt corners | the same |
-| Controls | the grabber and the round controls lie above the line or outside the card | the window's buttons, the address and Open in are in the top bar, above the card |
+| Controls | the grabber is above the card; the round controls are beside it, or in a narrow window inside it, below the line and drawn over the card | the window's buttons, the address and Open in are in the top bar, above the card |
 | Tone | the Peek's light or dark tone, as its card | the window's appearance |
 
 - **Other pages:** each card shows its own page only. The page under a Peek keeps its own line for its own load, under
