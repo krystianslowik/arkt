@@ -126,8 +126,8 @@ extension ShellWindowController {
 
   /// Runs `body`, which closes `rows`, and makes its closes one reopen batch: Undo on the toast and Cmd-Z bring them
   /// all back together. "Archived N tabs" with Undo shows only when two or more tabs went (alerts design, decision 3),
-  /// and counts what Undo brings back: a row that waits for its page joins once it is gone, unless its question moved it to
-  /// another window. The toast waits for the pages that close without a question, so it comes once. `tell` takes its
+  /// and counts what Undo brings back: a row that waits for its page joins once it is gone, unless its question moved it
+  /// to another window. The toast waits for the pages that close without a question, so it comes once. `tell` takes its
   /// place.
   func archiveAsOneUndo(_ rows: [NodeID], tell: ReportedClear.Tell? = nil, _ body: () -> Void) {
     let counts = tell == nil ? Dictionary(rows.map { ($0, tabs(in: $0).count) }, uniquingKeysWith: { $1 }) : [:]

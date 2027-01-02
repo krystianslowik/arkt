@@ -276,6 +276,21 @@ final class CloseRowElsewhereTests: XCTestCase {
     XCTAssertTrue(other.parkedTabs.isEmpty, "no copies are left")
   }
 
+  /// The engine says that the pages only listen for their end: the rows go at once, and the pages still hear it.
+  func testPagesThatOnlyListenGoWithTheirRowsAndFinish() throws {
+    let pages = try rows[2...4].map { try openBehind($0, asks: false) }
+    pages.forEach(engine.listenForLeaving)
+    here.closeAll(Array(rows[2...4]))
+    XCTAssertEqual(today, without(rows[2], rows[3], rows[4]))
+    XCTAssertEqual(here.toasts.current?.text, "Archived 3 tabs")
+    XCTAssertTrue(unasked.isEmpty, "their handlers run")
+    XCTAssertTrue(frontWindow === here.window)
+    XCTAssertEqual(other.visibleNodes, [rows[1]])
+    waitUntil("the pages are gone") { pages.allSatisfy { self.engine.snapshot(of: $0) == nil } }
+    here.toasts.performAction()
+    XCTAssertEqual(today, rows)
+  }
+
   /// The window goes before its page is done: nothing closed, so there is nothing to reopen.
   func testAWindowThatGoesBeforeItsPageIsDoneLeavesNothingToReopen() throws {
     engine.reportsLeaveSiteDialogs = false
