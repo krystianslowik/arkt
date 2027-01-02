@@ -200,6 +200,19 @@ public struct ReopenStack: Sendable {
   /// Takes the most recent item off.
   public mutating func pop() -> ClosedItem? { items.popLast() }
 
+  /// The most recent close of `node`, also inside a batch.
+  func closedNode(_ node: NodeID) -> ClosedNode? {
+    for item in items.reversed() {
+      switch item {
+      case .node(let closed) where closed.node == node: return closed
+      case .batch(let batch):
+        if let closed = batch.nodes.last(where: { $0.node == node }) { return closed }
+      default: continue
+      }
+    }
+    return nil
+  }
+
   /// Takes off the most recent close of `node` (its close was cancelled), also from inside a batch; an emptied batch
   /// goes too. Returns its parked copies to close.
   public mutating func remove(node: NodeID) -> [TabID] {

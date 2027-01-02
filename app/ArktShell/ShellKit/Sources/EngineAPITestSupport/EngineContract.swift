@@ -86,6 +86,9 @@ public struct EngineHarness {
   public let engineActivate: EngineTabAction?
   /// Makes the page register a `beforeunload` handler with sticky user activation, so an honouring close holds.
   public let holdClose: EngineTabAction?
+  /// Makes the page register a `pagehide` handler and no `beforeunload` one, with sticky user activation. Nil for an
+  /// engine that cannot tell such a page from one that may ask.
+  public let listenForLeaving: EngineTabAction?
   public let answerDialog: AnswerDialog?
   /// Makes the page of `id` play sound (rule 17), for example `EngineContract.toneScript` run with a user gesture.
   public let makeAudible: EngineTabAction?
@@ -160,6 +163,7 @@ public struct EngineHarness {
               engineCloseTab: EngineTabAction? = nil,
               engineActivate: EngineTabAction? = nil,
               holdClose: EngineTabAction? = nil,
+              listenForLeaving: EngineTabAction? = nil,
               answerDialog: AnswerDialog? = nil,
               makeAudible: EngineTabAction? = nil,
               engineCloseWindow: EngineWindowAction? = nil,
@@ -190,6 +194,7 @@ public struct EngineHarness {
     self.retitle = retitle; self.pagesOnTwoHosts = pagesOnTwoHosts; self.makeWindowHost = makeWindowHost
     self.engineCreateTab = engineCreateTab; self.engineCloseTab = engineCloseTab
     self.engineActivate = engineActivate; self.holdClose = holdClose; self.answerDialog = answerDialog
+    self.listenForLeaving = listenForLeaving
     self.makeAudible = makeAudible; self.engineCloseWindow = engineCloseWindow
     self.showPage = showPage
     self.raiseDialog = raiseDialog
@@ -244,6 +249,7 @@ public struct EngineHarness {
       engineCloseTab: { engine, id in try inMemory(engine).engineCloseTab(id, reason: .page) },
       engineActivate: { engine, id in try inMemory(engine).engineActivate(id) },
       holdClose: { engine, id in try inMemory(engine).holdClose(id) },
+      listenForLeaving: { engine, id in try inMemory(engine).listenForLeaving(id) },
       answerDialog: { engine, id, accept in
         guard try inMemory(engine).answerDialog(id, accept: accept) else {
           throw ContractViolation(description: "no pending dialog in \(id)")
@@ -373,7 +379,8 @@ public struct EngineHarness {
 /// 16. A held close keeps the tab listed with `isClosing` until `.tabClosed(reason: .client)`; a cancelled close
 ///     reports `.closeCancelled` and leaves the tab open with no `.tabClosed`; `.skipUnloadHandlers` never holds on a
 ///     `beforeunload` page. A window close with a held tab that is cancelled keeps the window and its tabs open (no
-///     `.windowClosed`). Needs `holdClose` and `answerDialog`.
+///     `.windowClosed`). Needs `holdClose` and `answerDialog`. `mayAskBeforeClosing` is true for such a page and false
+///     for one that only listens for its end, which closes without a question (needs `listenForLeaving`).
 /// 17. `setMuted(_:muted:)` sets `isMuted` in the snapshot and reports each change with one `.mutedChanged`; setting
 ///     the state the tab already has reports nothing (#364). A page that plays sound reports `.audibleChanged(true)`
 ///     and `isAudible` (needs `makeAudible`).

@@ -348,8 +348,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public func closeTab(_ id: TabID, mode: CloseMode) {
     onClientCall?(.closeTab(id, mode))
     guard let current = snapshots[id], !current.isClosing else { return }
-    if mode == .honourUnloadHandlers, current.wouldHoldClose {
-      hold(id, .tab(.client))
+    if mode == .honourUnloadHandlers {
+      closeAfterHandlers(current, reason: .client)
     } else {
       removeTab(id, reason: .client)
     }
@@ -793,8 +793,8 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   private func closeWindow(_ id: EngineWindowID, reason: WindowCloseReason) {
     guard windowIDs.contains(id) else { return }
     let tabs = tabs(in: id)
-    guard !tabs.contains(where: { snapshots[$0]?.isClosing == true }) else { return }
-    let holding = tabs.filter { snapshots[$0]?.wouldHoldClose == true }
+    guard !tabs.contains(where: { heldCloses[$0] != nil }) else { return }
+    let holding = tabs.filter { snapshots[$0]?.mayAskBeforeClosing == true }
     guard holding.isEmpty else {
       for tab in holding { hold(tab, .window(id, reason)) }
       promptNextHeldTab(in: id)
@@ -914,7 +914,17 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// with a `beforeunload` handler holds the close until `answerDialog`.
   public func engineCloseTab(_ id: TabID, reason: CloseReason = .page) {
     guard let current = snapshots[id], !current.isClosing else { return }
-    if current.wouldHoldClose { hold(id, .tab(reason)) } else { removeTab(id, reason: reason) }
+    closeAfterHandlers(current, reason: reason)
+  }
+
+  /// A page that may ask is held until `answerDialog`. One that only listens for its end closes a turn later, after
+  /// its handlers, without a question; any other closes now.
+  private func closeAfterHandlers(_ page: TabSnapshot, reason: CloseReason) {
+    if page.mayAskBeforeClosing { return hold(page.id, .tab(reason)) }
+    guard page.wouldHoldClose else { return removeTab(page.id, reason: reason) }
+    snapshots[page.id]?.isClosing = true
+    if leavingHandlersHang { return }
+    Task { if snapshots[page.id] != nil { removeTab(page.id, reason: reason) } }
   }
 
   /// Test driver: the engine closes the window on its own, with `reason` (#401): an extension (`.extension`,
@@ -976,6 +986,19 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   public func holdClose(_ id: TabID) {
     guard snapshots[id] != nil else { return }
     snapshots[id]?.wouldHoldClose = true
+    snapshots[id]?.mayAskBeforeClosing = true
+  }
+
+  /// Test driver: the page registers a `pagehide` handler and no `beforeunload` one, as analytics do: its close is held
+  /// for the moment the handler runs and never asks. A window close and a quit run such handlers at once here.
+  public func listenForLeaving(_ id: TabID) { snapshots[id]?.wouldHoldClose = true }
+
+  /// Test hook: such a handler does not end on its own, until the engine gives up on it (`giveUpOnHandlers`).
+  public var leavingHandlersHang = false
+
+  /// Test driver: the engine's limit for the handlers of a closing page is over.
+  public func giveUpOnHandlers(of id: TabID) {
+    if snapshots[id]?.isClosing == true { removeTab(id, reason: .client) }
   }
 
   /// Test driver: answers the tab's leave-site dialog, as the user would in Chromium's own dialog; the shell's panel
@@ -1020,7 +1043,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// window first, one at a time in the order the windows were made, and only then the windows close (`.appQuit`).
   /// Staying at any of them ends the quit, and nothing has closed.
   public func engineQuit() {
-    for tab in tabIDs where snapshots[tab]?.wouldHoldClose == true {
+    for tab in tabIDs where snapshots[tab]?.mayAskBeforeClosing == true {
       heldCloses[tab] = .quit
       snapshots[tab]?.isClosing = true
     }

@@ -14,7 +14,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   case emptiedWindowReportsLastTabClosed, extensionWindowCloseReportsExtension
   case activationIsOneTabPerWindow, engineCreatedTabIsAnnounced, engineCloseIsTerminal
   case windowlessCreateTabLandsInMostRecentlyActiveWindow, heldCloseKeepsTheTabUntilAnswered
-  case skipUnloadHandlersNeverHolds, cancelledWindowCloseKeepsTheWindow
+  case skipUnloadHandlersNeverHolds, cancelledWindowCloseKeepsTheWindow, aPageThatOnlyListensClosesWithoutAsking
   // Rule 17
   case muteIsReportedOnce, audibleStateIsReported
   // Rule 18
@@ -93,9 +93,10 @@ public enum ContractCheck: String, CaseIterable, Sendable {
   ]
   /// Single checks it does not run yet, whatever their rule. The private page: until Incognito windows have a profile
   /// of their own (#557) and the pages of Blank windows, which stay on the normal one, are kept out of its history.
-  /// Clearing a private window's data waits for that profile too.
+  /// Clearing a private window's data waits for that profile too. The facade cannot tell yet whether a close may ask.
   static let chromiumDeferredChecks: [ContractCheck: Int] = [.privatePagesNeverReachTheHistory: 557,
-                                                             .clearKeepsPrivateAndNormalDataApart: 557]
+                                                             .clearKeepsPrivateAndNormalDataApart: 557,
+                                                             .aPageThatOnlyListensClosesWithoutAsking: 1322]
 
   private var chromiumIssue: Int? { Self.chromiumDeferredChecks[self] ?? Self.chromiumDeferredRules[rule] }
 
@@ -127,7 +128,8 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .engineCreatedTabIsAnnounced: 13
     case .engineCloseIsTerminal: 14
     case .windowlessCreateTabLandsInMostRecentlyActiveWindow: 15
-    case .heldCloseKeepsTheTabUntilAnswered, .skipUnloadHandlersNeverHolds, .cancelledWindowCloseKeepsTheWindow: 16
+    case .heldCloseKeepsTheTabUntilAnswered, .skipUnloadHandlersNeverHolds, .cancelledWindowCloseKeepsTheWindow,
+         .aPageThatOnlyListensClosesWithoutAsking: 16
     case .muteIsReportedOnce, .audibleStateIsReported: 17
     case .pageImageFitsTheCaps, .pageImageOfAClosedTabIsNil: 18
     case .dialogIsReportedAnsweredAndEndedOnce, .pendingDialogEndsBeforeItsTabCloses,
@@ -208,6 +210,7 @@ public enum ContractCheck: String, CaseIterable, Sendable {
     case .heldCloseKeepsTheTabUntilAnswered: try await EngineContract.heldCloseKeepsTheTabUntilAnswered(h)
     case .skipUnloadHandlersNeverHolds: try await EngineContract.skipUnloadHandlersNeverHolds(h)
     case .cancelledWindowCloseKeepsTheWindow: try await EngineContract.cancelledWindowCloseKeepsTheWindow(h)
+    case .aPageThatOnlyListensClosesWithoutAsking: try await EngineContract.aPageThatOnlyListensClosesWithoutAsking(h)
     case .muteIsReportedOnce: try await EngineContract.muteIsReportedOnce(h)
     case .audibleStateIsReported: try await EngineContract.audibleStateIsReported(h)
     case .pageImageFitsTheCaps: try await EngineContract.pageImageFitsTheCaps(h)

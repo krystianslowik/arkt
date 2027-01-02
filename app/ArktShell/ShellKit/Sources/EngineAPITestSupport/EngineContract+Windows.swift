@@ -263,6 +263,7 @@ extension EngineContract {
     try await h.settle(engine, id)
     try await hold(engine, id)
     try await wait("wouldHoldClose") { engine.snapshot(of: id)?.wouldHoldClose == true }
+    try await wait("mayAskBeforeClosing") { engine.snapshot(of: id)?.mayAskBeforeClosing == true }
 
     engine.closeTab(id)
     try await wait("isClosing") { engine.snapshot(of: id)?.isClosing == true }
@@ -293,6 +294,24 @@ extension EngineContract {
     engine.closeTab(id, mode: .skipUnloadHandlers)
     try require(engine.snapshot(of: id) == nil && !engine.tabIDs.contains(id), ".skipUnloadHandlers must close at once")
     try require(closes(recorder, id) == [.client], "one tabClosed(.client): \(recorder.events(for: id))")
+  }
+
+  public static func aPageThatOnlyListensClosesWithoutAsking(_ h: EngineHarness) async throws {
+    let listen = try driver(h.listenForLeaving, "listenForLeaving")
+    let engine = h.makeEngine()
+    let recorder = EventRecorder(engine)
+    let window = engine.createWindow(host: h.makeWindowHost())
+    let id = engine.createTab(url: try h.pageURL("Listens"), in: window)
+    try await h.settle(engine, id)
+    try require(engine.snapshot(of: id)?.mayAskBeforeClosing == false, "a page without handlers does not ask")
+    try await listen(engine, id)
+    try await wait("wouldHoldClose") { engine.snapshot(of: id)?.wouldHoldClose == true }
+    try require(engine.snapshot(of: id)?.mayAskBeforeClosing == false, "a page that only listens does not ask")
+    engine.closeTab(id, mode: .honourUnloadHandlers)
+    try await wait("the close") { engine.snapshot(of: id) == nil }
+    try require(closes(recorder, id) == [.client], "one tabClosed(.client): \(recorder.events(for: id))")
+    let asked = recorder.events(for: id).contains { if case .dialogRequested = $0 { true } else { false } }
+    try require(!asked, "no question")
   }
 
   public static func cancelledWindowCloseKeepsTheWindow(_ h: EngineHarness) async throws {

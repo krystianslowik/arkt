@@ -45,6 +45,9 @@ struct InMemoryEngineContractTests {
   }
   @Test func heldCloseKeepsTheTabUntilAnswered() async throws { try await EngineContract.heldCloseKeepsTheTabUntilAnswered(harness) }
   @Test func skipUnloadHandlersNeverHolds() async throws { try await EngineContract.skipUnloadHandlersNeverHolds(harness) }
+  @Test func aPageThatOnlyListensClosesWithoutAsking() async throws {
+    try await EngineContract.aPageThatOnlyListensClosesWithoutAsking(harness)
+  }
   @Test func cancelledWindowCloseKeepsTheWindow() async throws { try await EngineContract.cancelledWindowCloseKeepsTheWindow(harness) }
   // Rule 17
   @Test func muteIsReportedOnce() async throws { try await EngineContract.muteIsReportedOnce(harness) }
@@ -311,6 +314,9 @@ struct InMemoryEngineContractTests {
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.heldCloseKeepsTheTabUntilAnswered(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.skipUnloadHandlersNeverHolds(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.cancelledWindowCloseKeepsTheWindow(bare) }
+    await #expect(throws: ContractNotApplicable.self) {
+      try await EngineContract.aPageThatOnlyListensClosesWithoutAsking(bare)
+    }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.audibleStateIsReported(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.pageImageFitsTheCaps(bare) }
     await #expect(throws: ContractNotApplicable.self) { try await EngineContract.fullPageCaptureHoldsTheWholePage(bare) }

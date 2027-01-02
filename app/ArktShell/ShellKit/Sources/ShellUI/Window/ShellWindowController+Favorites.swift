@@ -20,7 +20,10 @@ extension ShellWindowController {
       }
     }
     sidebarController.isPageInUse = { [weak self] node in self?.pageIsInUse(node) ?? false }
-    sidebarController.onFavoriteUnload = { [weak self] node in self?.close(node: node) }
+    sidebarController.onFavoriteUnload = { [weak self] node in
+      guard let self else { return }
+      closeUnlessItAsks(tabs(in: node).compactMap(engineTab)) { self.close(node: node) }
+    }
   }
 
   /// Moves `node` to `location` at `index` (nil appends). False when the model refused; the failure reports

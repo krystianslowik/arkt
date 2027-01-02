@@ -140,6 +140,42 @@ final class FavoritesUnloadTests: XCTestCase {
     harness.controller.close()
   }
 
+  /// A page that only listens for its end is unloaded like any other.
+  func testAFavoriteThatOnlyListensForItsEndIsUnloaded() throws {
+    let limit = FavoritesUnloadPolicy.maximumLoadedFavorites
+    let world = try Self.makeWorld(favorites: limit + 1)
+    let harness = Harness(world.sidebar)
+    harness.activate(world.favorites[0])
+    let page = try XCTUnwrap(harness.tab(of: world.favorites[0]))
+    harness.engine.listenForLeaving(page)
+    for favorite in world.favorites.dropFirst() { harness.activate(favorite) }
+    let end = Date(timeIntervalSinceNow: 5)
+    while harness.engine.snapshot(of: page) != nil, Date() < end { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+    XCTAssertEqual(harness.loadedIndexes(world.favorites), Array(1...limit))
+    harness.controller.close()
+  }
+
+  /// One that asks after all stays loaded, without a question.
+  func testAFavoriteThatAsksAfterAllStays() throws {
+    let limit = FavoritesUnloadPolicy.maximumLoadedFavorites
+    let world = try Self.makeWorld(favorites: limit + 1)
+    let harness = Harness(world.sidebar)
+    harness.engine.reportsLeaveSiteDialogs = true
+    harness.activate(world.favorites[0])
+    let page = try XCTUnwrap(harness.tab(of: world.favorites[0]))
+    harness.engine.listenForLeaving(page)
+    harness.engine.onClientCall = { [weak engine = harness.engine] in
+      if $0 == .closeTab(page, .honourUnloadHandlers) { engine?.holdClose(page) }
+    }
+    for favorite in world.favorites.dropFirst() { harness.activate(favorite) }
+    XCTAssertEqual(harness.tab(of: world.favorites[0]), page)
+    XCTAssertEqual(harness.engine.snapshot(of: page)?.isClosing, false)
+    XCTAssertEqual(harness.engine.dialogAnswers.map(\.accepted), [false])
+    XCTAssertNil(harness.controller.javaScriptDialogs.pending[page])
+    XCTAssertTrue(harness.controller.quietCloses.isEmpty)
+    harness.controller.close()
+  }
+
   /// Re-activating a Favorite makes it the most recently used: the next eviction skips it.
   func testReactivatingRefreshesRecency() throws {
     let limit = FavoritesUnloadPolicy.maximumLoadedFavorites

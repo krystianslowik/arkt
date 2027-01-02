@@ -413,6 +413,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       send(.dialogRequested(dialog))
     case .dialogEnded(_, let id) where carriedDialog?.id == id:
       send(.dialogEnded(id))
+    case .dialogRequested(let dialog) where dialog.kind == .beforeUnload && heldCloseIsIdle:
+      engine.respond(to: dialog.id, accepted: false, userInput: nil)     // nobody is here to answer: it stays open
     case .dialogRequested, .dialogEnded:
       pagePrompts.makeRoom(for: event)
       javaScriptDialogs.handle(event)                         // #471
@@ -651,6 +653,11 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     }
   }
 
+  /// The idle timer asked for the close that is waiting for the page.
+  private var heldCloseIsIdle: Bool {
+    if case .open(_, let held?) = phase { held.isIdle } else { false }
+  }
+
   /// The page that is gone if the app quits now (#1070): the one this window still has, or one whose close was asked
   /// for and is not in the Archive yet. Nil for a page that closed itself, that moved to a main window, or that flies
   /// there: it has its Today row already. If the quit closes the page in the air, the flight ends with `.pageClosed`
@@ -687,7 +694,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// before leaving: then the window and Arkt come forward first, so the prompt is never hidden or behind another app.
   /// `send` decides what a window that is not open does, as for Cmd-W: one stuck handed off closes too (#902).
   func closeFromMenu() {
-    if let shownTab, engine.snapshot(of: shownTab)?.wouldHoldClose == true { bringForward() }
+    if let shownTab, engine.snapshot(of: shownTab)?.mayAskBeforeClosing == true { bringForward() }
     requestClose(withMotion: window.isVisible)
   }
 
@@ -989,7 +996,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   /// or has open Developer Tools, whose console would go with it (#996): the idle timer leaves the window open.
   var pageKeepsWindowOpen: Bool {
     guard let shownTab, let page = engine.snapshot(of: shownTab) else { return false }
-    return page.isPlayingOrRecording || page.wouldHoldClose || engine.dockedTools?.hasOpenTools(shownTab) == true
+    return page.isPlayingOrRecording || page.mayAskBeforeClosing || engine.dockedTools?.hasOpenTools(shownTab) == true
   }
 
   public func windowDidEndLiveResize(_ notification: Notification) {

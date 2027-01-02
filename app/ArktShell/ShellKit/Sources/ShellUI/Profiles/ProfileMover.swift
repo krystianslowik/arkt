@@ -204,7 +204,7 @@ public final class ProfileMover {
   func askBeforeClosing(_ tabs: [NodeID], answered: @escaping @MainActor (Bool) -> Void) -> Bool {
     for window in windows() where !window.isPrivateWindow && !window.isClosed {
       for node in tabs {
-        guard let tab = window.engineTab(of: node), engine.snapshot(of: tab)?.wouldHoldClose == true else { continue }
+        guard let tab = window.engineTab(of: node), engine.snapshot(of: tab)?.mayAskBeforeClosing == true else { continue }
         let url = window.liveURL(of: node)
         window.activate(node: node)
         window.window?.makeKeyAndOrderFront(nil)
@@ -392,7 +392,7 @@ public final class ProfileMover {
                                           prompts: page.prompts)
         continue
       }
-      engine.closeTab(page.tab, mode: .skipUnloadHandlers)
+      page.window.closeWithoutAsking(page.tab)                  // a page that only listens finishes what it saves
       guard let url = page.url, case .tab(_, let stored, _)? = source.node(page.node), stored != url else { continue }
       addresses[page.node] = url
       // A tab in Today is saved with the address of its page; the usual way reads it from the page.

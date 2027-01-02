@@ -93,6 +93,31 @@ struct InMemoryEngineWindowTests {
     #expect(engine.snapshot(of: id)?.isClosing == false && engine.snapshot(of: id)?.wouldHoldClose == true)
   }
 
+  @Test func aPageThatListensForLeavingClosesAWindowAndAQuitWithoutAQuestion() {
+    for quits in [false, true] {
+      let engine = InMemoryEngine()
+      let window = engine.createWindow(host: StubWindowHost())
+      let id = engine.createTab(url: nil, in: window)
+      engine.listenForLeaving(id)
+      if quits { engine.engineQuit() } else { engine.closeWindow(window) }
+      #expect(engine.windowIDs.isEmpty && engine.snapshot(of: id) == nil)
+      #expect(!engine.answerDialog(id, accept: true), "there was no question")
+    }
+  }
+
+  @Test func aWindowClosesWhileAPageOfItRunsItsHandlers() async throws {
+    let engine = InMemoryEngine()
+    let recorder = EventRecorder(engine)
+    let window = engine.createWindow(host: StubWindowHost())
+    let id = engine.createTab(url: nil, in: window)
+    engine.listenForLeaving(id)
+    engine.closeTab(id)
+    engine.closeWindow(window)
+    #expect(engine.windowIDs.isEmpty)
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(recorder.events(for: id).filter { if case .tabClosed = $0 { true } else { false } }.count == 1)
+  }
+
   @Test func commandConstantsMatchChromiumIDs() {
     // chrome/app/chrome_command_ids.h at 156.0.8078.48 (week-3 results, W3-0 step 5; the six of #272 added there).
     let expected: [EngineCommand: Int] = [
