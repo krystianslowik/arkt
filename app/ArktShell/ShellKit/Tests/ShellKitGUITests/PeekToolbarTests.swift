@@ -279,8 +279,8 @@ final class PeekToolbarTests: XCTestCase {
 
   // MARK: The loading line (#649)
 
-  /// The source's line stays on its card, under the Peek's scrim and unannounced. The Peek's own page shows none: the
-  /// design has it on content cards only.
+  /// The source's line stays on its card, under the Peek's scrim and unannounced. The Peek's own page has its line on
+  /// the Peek's card (#1173).
   func testTheLoadingLineStaysOnTheSourcesCard() throws {
     let harness = try Harness()
     defer { harness.controller.close() }
@@ -304,7 +304,9 @@ final class PeekToolbarTests: XCTestCase {
     for fire in timers { fire() }
     XCTAssertEqual(harness.engine.snapshot(of: tab)?.isLoading, true, "fixture: the Peek's page loads")
     XCTAssertNotEqual(sourceCard.loadingEdge?.isShown, true)
-    XCTAssertFalse(card.surface.subviews.contains { $0 is LoadingEdgeView })
+    XCTAssertEqual(card.loadingEdge?.isShown, true)
+    XCTAssertEqual(said, ["Loading"], "the Peek's own line")
+    said = []
 
     timers = []
     harness.engine.reload(source)
