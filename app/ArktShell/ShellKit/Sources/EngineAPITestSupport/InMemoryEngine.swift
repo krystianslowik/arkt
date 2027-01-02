@@ -989,6 +989,9 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     snapshots[id]?.mayAskBeforeClosing = true
   }
 
+  /// Test driver: the page has nothing to lose any more; its handlers stay.
+  public func stopAsking(_ id: TabID) { snapshots[id]?.mayAskBeforeClosing = false }
+
   /// Test driver: the page registers a `pagehide` handler and no `beforeunload` one, as analytics do: its close is held
   /// for the moment the handler runs and never asks. A window close and a quit run such handlers at once here.
   public func listenForLeaving(_ id: TabID) { snapshots[id]?.wouldHoldClose = true }

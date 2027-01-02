@@ -41,7 +41,7 @@ final class FinishingPagesTests: XCTestCase {
       let work = try sidebar.addProfile(name: "Work")
       workSpaces = (0..<count).map { sidebar.addSpace(title: "Office \($0)", profile: work) }
       below = try sidebar.addTab(url: URL(string: "https://example.com/below")!, title: "B",
-                                 in: .pinned(hasTabBelow ? space : workSpaces[0]))
+                                 in: .pinned(hasTabBelow ? space : workSpaces[count - 1]))
       workTab = try sidebar.addTab(url: URL(string: "https://example.com/w")!, title: "W", in: .today(workSpaces[0]))
       engine.openProfiles.insert(EngineProfileID(work))
       engine.reportsLeaveSiteDialogs = true
@@ -347,6 +347,113 @@ final class FinishingPagesTests: XCTestCase {
       XCTAssertEqual(window.currentNode, f.rows[0])
       f.set.closeAllForTesting()
     }
+  }
+
+  // MARK: It may ask, and that was known
+
+  /// Delete Folder takes the page off the screen and never its text. A page that may ask and does not just closes.
+  func testDeletingAFolderKeepsAPageWithText() throws {
+    for hasText in [true, false] {
+      let f = try Fixture()
+      let window = f.window()
+      let page = try f.page(f.inFolder, in: window, listens: false)
+      f.engine.holdClose(page)
+      if !hasText {                       // as with an engine that cannot tell the two apart
+        f.engine.onClientCall = { [weak engine = f.engine] in
+          if $0 == .closeTab(page, .honourUnloadHandlers) { engine?.stopAsking(page) }
+        }
+      }
+      let today = f.source.children(of: .today(f.space))
+      window.deleteFolder(f.folder)
+      XCTAssertEqual(window.currentNode, f.below)
+      turns()
+      XCTAssertNil(f.source.node(f.folder))
+      XCTAssertEqual(window.currentNode, f.below, "it does not come forward")
+      XCTAssertNil(window.javaScriptDialogs.pending[page], "no question")
+      if hasText {
+        let row = try XCTUnwrap(window.nodeByTab[page])
+        XCTAssertEqual(f.source.children(of: .today(f.space)).filter { !today.contains($0) }, [row])
+        XCTAssertEqual(f.engine.snapshot(of: page)?.isMuted, false)
+        window.reopenClosedTab(nil)
+        XCTAssertEqual(window.nodeByTab[page], row)
+        XCTAssertTrue(row == f.inFolder || f.source.node(f.inFolder) == nil, "an Undo brings no second row")
+      } else {
+        XCTAssertNil(f.engine.snapshot(of: page))
+        XCTAssertEqual(f.source.children(of: .today(f.space)), today)
+      }
+      XCTAssertTrue(window.finishingPages.isEmpty)
+      f.set.closeAllForTesting()
+    }
+  }
+
+  func testDeletingASpaceKeepsAPageWithText() throws {
+    let f = try Fixture(workSpaces: 2)
+    let window = f.window()
+    let page = try f.page(f.workTab, in: window, listens: false)
+    f.engine.holdClose(page)
+    for item in f.source.removeSpace(f.workSpaces[0], at: .now) { f.archived[item.id] = item }
+    f.archived = [:]
+    turns()
+    let row = try XCTUnwrap(window.nodeByTab[page])
+    XCTAssertEqual(f.source.children(of: .today(f.workSpaces[1])), [row])
+    XCTAssertNil(window.javaScriptDialogs.pending[page])
+    f.set.closeAllForTesting()
+  }
+
+  /// The user closed the tab, its question is up, and then its folder goes: the question goes, the page stays.
+  func testAQuestionThatIsUpGoesWithTheRow() throws {
+    let f = try Fixture()
+    let window = f.window()
+    let page = try f.page(f.inFolder, in: window, listens: false)
+    f.engine.holdClose(page)
+    window.closeTab(nil)
+    XCTAssertNotNil(window.javaScriptDialogs.pending[page])
+    window.deleteFolder(f.folder)
+    turns()
+    XCTAssertNil(window.javaScriptDialogs.pending[page])
+    XCTAssertEqual(f.engine.snapshot(of: page)?.isClosing, false)
+    XCTAssertNotNil(window.nodeByTab[page])
+    XCTAssertEqual(window.currentNode, f.below)
+    f.set.closeAllForTesting()
+  }
+
+  /// The engine brings such a page forward to ask: the window and the engine stay with the page on screen.
+  func testAPageTheEngineBringsForwardIsNotFollowed() throws {
+    let f = try Fixture()
+    f.engine.leavingHandlersHang = true
+    let window = f.window()
+    let page = try f.page(f.rows[3], in: window, listens: true)
+    window.activate(node: f.rows[0])
+    f.archive([f.rows[3]], reason: .auto)
+    f.engine.engineActivate(page)
+    turns()
+    XCTAssertEqual(window.currentNode, f.rows[0])
+    XCTAssertEqual(f.engine.activeTab(in: try XCTUnwrap(window.engineWindow)), window.currentTab)
+    f.engine.giveUpOnHandlers(of: page)
+    turns()
+    XCTAssertEqual(window.currentNode, f.rows[0])
+    f.set.closeAllForTesting()
+  }
+
+  /// The same in a profile at the back, where the window shows nothing of it: it stays in its Space, also when the page
+  /// has closed and the engine takes the next one there.
+  func testAPageBroughtForwardInAProfileAtTheBackIsNotFollowed() throws {
+    let f = try Fixture(workSpaces: 2, hasTabBelow: false)
+    f.engine.leavingHandlersHang = true
+    let window = f.window()
+    let page = try f.page(f.workTab, in: window, listens: true)
+    let next = try f.page(f.below, in: window, listens: false)
+    let slot = window.slot(ofTab: page)
+    window.activate(node: f.rows[0])
+    XCTAssertFalse(slot === window.frontSlot)
+    _ = f.source.removeSpace(f.workSpaces[0], at: .now)
+    f.engine.engineActivate(page)
+    XCTAssertEqual(slot.activeTab, page, "the engine's page there is known")
+    f.engine.giveUpOnHandlers(of: page)
+    turns()
+    XCTAssertEqual(slot.activeTab, next)
+    XCTAssertEqual(window.currentNode, f.rows[0])
+    f.set.closeAllForTesting()
   }
 
   // MARK: A handler that hangs

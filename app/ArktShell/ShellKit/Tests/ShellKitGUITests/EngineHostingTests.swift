@@ -584,31 +584,35 @@ final class EngineTabRoutingTests: XCTestCase {
     XCTAssertEqual(harness.controller.nodesHoldingClose, [world.today[0]], "while it closes it is left alone")
   }
 
-  /// A row removed by something other than Cmd-W (auto-archive, Delete Space) closes its page without a prompt, so no
-  /// live tab is left without a row.
-  func testARemovedRowClosesItsPageWithoutAPrompt() throws {
+  /// A row removed by something other than Cmd-W (auto-archive, Delete Space) asks nothing. A page with something to
+  /// lose stays, and has a row again.
+  func testARemovedRowKeepsAPageThatAsksWithoutAPrompt() throws {
     let world = try EngineWorld.make()
     let harness = EngineHarnessWindow(world.sidebar)
+    harness.engine.reportsLeaveSiteDialogs = true
     harness.controller.activate(node: world.today[0])
     harness.controller.activate(node: world.today[1])
     let tab = try XCTUnwrap(harness.controller.engineTab(of: world.today[0]))
     harness.engine.holdClose(tab)
 
     harness.source.archive([world.today[0]], reason: .auto, at: EngineWorld.now)
+    XCTAssertNil(harness.controller.engineTab(of: world.today[0]), "the row is gone at once")
+    XCTAssertNil(harness.controller.javaScriptDialogs.pending[tab])
+    RunLoop.main.run(until: Date().addingTimeInterval(0.05))
 
-    XCTAssertNil(harness.engine.snapshot(of: tab), "closed, not held")
-    XCTAssertNil(harness.controller.engineTab(of: world.today[0]))
+    XCTAssertEqual(harness.engine.snapshot(of: tab)?.isClosing, false)
+    XCTAssertNotNil(harness.controller.nodeByTab[tab])
+    XCTAssertEqual(harness.controller.currentNode, world.today[1])
   }
 
-  /// A page that only listens for its end closes with its handlers running, so what it saves then is saved. One that
-  /// may ask and an inspected one close at once.
+  /// A page that only listens for its end closes with its handlers running, so what it saves then is saved. One
+  /// without handlers and an inspected one close at once.
   func testARemovedRowLetsAPageThatOnlyListensFinish() async throws {
     let world = try EngineWorld.make()
     let harness = EngineHarnessWindow(world.sidebar)
     for node in world.today { harness.controller.activate(node: node) }
     let tabs = try world.today.map { try XCTUnwrap(harness.controller.engineTab(of: $0)) }
     harness.engine.listenForLeaving(tabs[0])
-    harness.engine.holdClose(tabs[1])
     harness.engine.listenForLeaving(tabs[2])
     harness.engine.dockTools(of: tabs[2], .right)
     var modes: [TabID: [CloseMode]] = [:]
@@ -628,8 +632,8 @@ final class EngineTabRoutingTests: XCTestCase {
     XCTAssertNil(harness.controller.engineTab(of: world.today[0]))
   }
 
-  /// A row removed while its prompt is up (Delete Space, an import merge): cancelling the prompt closes the page, so
-  /// no live tab is left without a row; accepting archives nothing more.
+  /// A row removed while its close is held (Delete Space, an import merge): a page that stays gets a row, so no live
+  /// tab is left without one; a page that leaves archives nothing more.
   func testARowRemovedWhileItsCloseIsHeldLeavesNoLiveTab() throws {
     for accept in [false, true] {
       let world = try EngineWorld.make()
@@ -643,8 +647,9 @@ final class EngineTabRoutingTests: XCTestCase {
 
       XCTAssertTrue(harness.engine.answerDialog(tab, accept: accept))
 
-      XCTAssertNil(harness.engine.snapshot(of: tab), "accept \(accept)")
-      XCTAssertNil(harness.controller.nodeByTab[tab])
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      XCTAssertEqual(harness.engine.snapshot(of: tab) == nil, accept, "accept \(accept)")
+      XCTAssertEqual(harness.controller.nodeByTab[tab] == nil, accept, "a page that stays has a row")
       XCTAssertTrue(harness.archived.isEmpty, "the row was removed elsewhere; nothing is archived again")
     }
   }

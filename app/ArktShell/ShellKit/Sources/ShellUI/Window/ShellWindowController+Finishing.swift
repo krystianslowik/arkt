@@ -14,30 +14,41 @@ struct FinishingPage {
 // MARK: - Closes without a question
 
 /// A page nobody can be asked about: its row is gone, or it is a Peek on its way out. For this window it is closed at
-/// once. One that only listens for its end closes in the normal way, out of sight and without sound, so that what it
-/// saves then is saved.
+/// once. One with handlers for its end closes in the normal way, out of sight and without sound, so that what it saves
+/// then is saved.
 ///
-/// The engine said before that such a page will not ask. If it does (someone typed in between), it stays, no question
-/// shows, and its row comes back with it. Not while the window closes or the app quits, which that would hold up: then
-/// it leaves. Nothing tells that a page will not ask, so waiting for that would mean keeping every row until its page
-/// has closed.
+/// A page that asks would lose something, typed text for example. One that had a row stays then, no question shows, and
+/// its row comes back with it. Not while the window closes or the app quits, which that would hold up: then it leaves.
+/// Only the close itself tells whether a page asks: that it may ask is true of many that never do. Waiting for it would
+/// mean keeping every row until its page has closed.
 extension ShellWindowController {
   func closeWithoutAsking(_ tab: TabID) {
     guard finishingPages[tab] == nil else { return }
-    guard let page = engine.snapshot(of: tab), page.wouldHoldClose, !page.mayAskBeforeClosing,
-          !hasOpenTools(tab) else {
+    let row = nodeByTab[tab]
+    // One under inspection has no time limit, and its tools could ask. One that leaves either way need not be asked.
+    guard let page = engine.snapshot(of: tab), page.wouldHoldClose, !hasOpenTools(tab),
+          row != nil || !page.mayAskBeforeClosing, !(page.isClosing && isEnding) else {
       engine.closeTab(tab, mode: .skipUnloadHandlers)
       return
     }
-    let slot = slot(ofTab: tab), row = nodeByTab[tab]
+    let slot = slot(ofTab: tab)
     // The same way out as for a page that has closed: the next tab, its card, its split and its Peek.
     let closed = EngineEvent.tabClosed(tab, reason: .client)
     handle(closed, in: slot)
     peek.handle(closed)
-    finishingPages[tab] = FinishingPage(row: row, wasMuted: page.isMuted)
+    // A close the user asked for may be waiting for an answer already: that question goes, and the page stays.
+    let isAsking = page.isClosing && page.mayAskBeforeClosing && row != nil
+    finishingPages[tab] = FinishingPage(row: row, wasMuted: page.isMuted, stays: isAsking)
     engine.setMuted(tab, muted: true)
-    engine.closeTab(tab, mode: .honourUnloadHandlers)
+    if let question = javaScriptDialogs.pending[tab], question.kind == .beforeUnload {
+      engine.respond(to: question.id, accepted: !isAsking, userInput: nil)
+    } else {
+      engine.closeTab(tab, mode: .honourUnloadHandlers)
+    }
   }
+
+  /// A page that stays now would hold up the end of the window or the app.
+  private var isEnding: Bool { isWindowCloseRequested || isAppQuitting }
 
   /// Takes the events of pages that are finishing: nothing else here knows them any more. True when `event` was of one.
   func handleFinishing(_ event: EngineEvent, in slot: EngineWindowSlot) -> Bool {
@@ -46,10 +57,11 @@ extension ShellWindowController {
     switch event {
     case .tabClosed:
       finishingPages[tab] = nil
+      if slot.activeTab == tab { slot.activeTab = nil }
       // Nothing took its place, so the engine picks a tab only now.
       if slot.activeTab == nil, hasPages(in: slot) { expectEngineReactivation(in: slot) }
     case .dialogRequested(let dialog):
-      let stays = dialog.kind == .beforeUnload && page.row != nil && !isWindowCloseRequested && !isAppQuitting
+      let stays = dialog.kind == .beforeUnload && page.row != nil && !isEnding
       if stays { finishingPages[tab]?.stays = true }
       engine.respond(to: dialog.id, accepted: dialog.kind == .beforeUnload && !stays, userInput: nil)
     case .closeCancelled:
@@ -63,6 +75,10 @@ extension ShellWindowController {
       DispatchQueue.main.async { [weak self, weak slot] in
         if let slot { self?.bringBack(tab, in: slot) }
       }
+    case .activeTabChanged:
+      // The engine may bring a page forward to ask, or as the next one. The window stays with the page it shows; where
+      // it shows none of this profile, the page is only noted as the engine's.
+      if slot === frontSlot, let frontPage { activateEngineTab(frontPage) } else { slot.activeTab = tab }
     // What it still showed when it was let go (an alert, a sheet) goes from the lists that hold it.
     case .dialogEnded, .pagePromptEnded, .permissionEnded, .infobarsChanged: return false
     default: break
