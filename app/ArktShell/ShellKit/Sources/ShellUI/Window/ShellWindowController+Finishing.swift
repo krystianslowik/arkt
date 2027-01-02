@@ -18,8 +18,9 @@ struct FinishingPage {
 /// saves then is saved.
 ///
 /// The engine said before that such a page will not ask. If it does (someone typed in between), it stays, no question
-/// shows, and its row comes back with it; not while the window closes or the app quits, which it would hold up. Nothing tells that it will not ask, so waiting for it would mean keeping
-/// every row until its page has closed.
+/// shows, and its row comes back with it. Not while the window closes or the app quits, which that would hold up: then
+/// it leaves. Nothing tells that a page will not ask, so waiting for that would mean keeping every row until its page
+/// has closed.
 extension ShellWindowController {
   func closeWithoutAsking(_ tab: TabID) {
     guard finishingPages[tab] == nil else { return }

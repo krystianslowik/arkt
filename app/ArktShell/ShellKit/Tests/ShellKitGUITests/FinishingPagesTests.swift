@@ -250,7 +250,7 @@ final class FinishingPagesTests: XCTestCase {
         window.activate(node: f.rows[3])
         XCTAssertNotNil(window.engineTab(of: f.rows[3]))
       } else {
-        f.source.archive([f.rows[3]], reason: .auto, at: .now)
+        _ = f.source.archive([f.rows[3]], reason: .auto, at: .now)
       }
       turns()
       let row = try XCTUnwrap(window.nodeByTab[page], "undoes \(undoes)")
