@@ -1170,9 +1170,7 @@ public final class ShellWindowSet {
       (self?.controllers ?? []).filter { $0 !== controller }
     }
     controller.otherWindowsKeepPage = { [weak controller] node in
-      (controller?.otherWindows?() ?? []).contains {
-        $0.pagePlaysMedia(node) || $0.pageHasOpenTools(node) || $0.pageHoldsClose(node)
-      }
+      (controller?.otherWindows?() ?? []).contains { $0.pageIsInUse(node) }
     }
     windows.append(controller)
     controller.peek.onRecoveryPagesChanged = { [weak self] in self?.recordRecoveryPages() }

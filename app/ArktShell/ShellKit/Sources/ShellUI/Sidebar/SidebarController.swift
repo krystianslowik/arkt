@@ -76,8 +76,9 @@ public final class SidebarController {
   public var pinnedNavigatedProvider: (@MainActor (NodeID) -> Bool)?
   /// The address a tab's open page shows, nil without one; the menus' Share goes by it (#362).
   var pageURLProvider: (@MainActor (NodeID) -> URL?)?
-  /// Tabs whose page plays or records (BH-076, #117): a Favorite among them stays loaded past the limit.
-  var nodesInUse: (@MainActor () -> Set<NodeID>)?
+  /// Whether a tab's page plays or records (BH-076, #117), has open Developer Tools (#996) or would ask before it
+  /// closes: such a Favorite stays loaded past the limit.
+  var isPageInUse: (@MainActor (NodeID) -> Bool)?
   /// A row menu's Picture in Picture item (#117), as `SidebarOutlineController` asks.
   var pictureInPictureProvider: (@MainActor (NodeID) -> Bool?)?
   /// A loaded Favorite past the recency limit should unload (BH-049); the window closes its page like the X does.
@@ -1002,7 +1003,7 @@ public final class SidebarController {
   // MARK: Unloading (BH-049)
 
   /// After an activation loaded a Favorite past the recency limit, asks the window to unload the least recently
-  /// used ones. The current tab, visible panes, held closes and pages in use (`nodesInUse`) never unload. Entries
+  /// used ones. The current tab, visible panes, held closes and pages in use (`isPageInUse`) never unload. Entries
   /// that left Favorites since they loaded (dropped on the page, moved into a split) are dropped first, so only
   /// Favorites are ever closed; held closes are already on their way out and do not count toward the limit.
   private func unloadOverflowFavorites() {
@@ -1012,7 +1013,9 @@ public final class SidebarController {
     let counted = favoriteLoadOrder.filter { !closingNodes.contains($0) }
     var exempt = visible
     if let current { exempt.insert(current) }
-    if counted.count > FavoritesUnloadPolicy.maximumLoadedFavorites { exempt.formUnion(nodesInUse?() ?? []) }
+    if counted.count > FavoritesUnloadPolicy.maximumLoadedFavorites {
+      exempt.formUnion(counted.filter { isPageInUse?($0) == true })
+    }
     for id in FavoritesUnloadPolicy.evictions(loadedOrder: counted, exempt: exempt) {
       onFavoriteUnload?(id)
     }
