@@ -113,8 +113,10 @@ Escape is Cancel, so a stray Return never deletes anything.
    under it while it is up (#693, design/extensions `surf-dialog`). The dim sits directly above the page view, under
    everything the shell draws over the page; it fades in with the panel and fades out over 0.10 s whenever the panel
    goes, Reduce Motion included (it never moves).
-   A Today row closed in one window while its page is open in another asks there: that window comes forward, out of the
-   Dock too, and shows the page with its leave-site question. The row goes after Leave; Stay keeps row and page.
+   A Today row closed in one window while its page is open in another asks there: once the page asks, that window comes
+   forward, out of the Dock too, and shows the page with its leave-site question. The row goes after Leave, and the
+   window goes back to the tab and Space it showed before; Stay keeps row and page. A page that does not ask goes
+   unseen.
 3. **App-modal alert** (`NSApp.runModal(for:)` on a centered panel): launch failure before any window exists. Icon is
    the plain app icon at 56 pt, no badge, with the brand clear space kept (decision 5); the title stacks under the
    icon, as in system alerts. Runs from the same run-loop callout `askAfterLaunchFailure` uses

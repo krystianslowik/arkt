@@ -119,9 +119,102 @@ final class CloseRowElsewhereTests: XCTestCase {
   func testTheClosedRowComesBackInTheWindowThatAsked() throws {
     let page = try openBehind(rows[3])
     here.close(node: rows[3])
-    XCTAssertTrue(here.reopenStack.isEmpty)
+    XCTAssertTrue(here.reopenStack.isEmpty, "the page asks: the other window has the close now")
     XCTAssertTrue(engine.answerDialog(page, accept: true))
     XCTAssertEqual(other.reopenStack.archivedNodes, [rows[3]])
+    XCTAssertTrue(here.reopenStack.isEmpty)
+  }
+
+  // MARK: After the question
+
+  /// The question covered what the other window showed: it is back once the page is gone.
+  func testTheOtherWindowGoesBackToItsTab() throws {
+    let page = try openBehind(rows[3])
+    here.close(node: rows[3])
+    XCTAssertTrue(engine.answerDialog(page, accept: true))
+    XCTAssertEqual(other.visibleNodes, [rows[1]])
+    XCTAssertEqual(other.currentNode, rows[1])
+  }
+
+  func testTheOtherWindowGoesBackToItsSpace() throws {
+    let second = try source.addSpace(title: "Two", after: nil)
+    let far = try source.addTab(url: URL(string: "https://example.com/far")!, title: "Far", in: .today(second))
+    let page = try openBehind(rows[3])
+    other.activate(node: far)
+    here.close(node: rows[3])
+    expectAsked(rows[3], page, "another Space")
+    XCTAssertEqual(other.currentSpace, space)
+    XCTAssertTrue(engine.answerDialog(page, accept: true))
+    XCTAssertEqual(other.currentSpace, second)
+    XCTAssertEqual(other.visibleNodes, [far])
+  }
+
+  /// Another tab chosen while the page asks stays.
+  func testATabChosenDuringTheQuestionStays() throws {
+    let page = try openBehind(rows[3])
+    here.close(node: rows[3])
+    other.activate(node: rows[5])
+    XCTAssertTrue(engine.answerDialog(page, accept: true))
+    XCTAssertEqual(other.visibleNodes, [rows[5]])
+  }
+
+  /// The row's neighbor is the tab this window shows: it stays here with its page.
+  func testTheTabShownHereStaysHere() throws {
+    other.activate(node: rows[3])
+    let page = try XCTUnwrap(other.tabsByNode[rows[3]])
+    engine.holdClose(page)
+    for isShownThere in [false, true] {
+      if !isShownThere { other.activate(node: rows[1]) } else { other.activate(node: rows[3]) }
+      here.activate(node: rows[4])
+      let mine = try XCTUnwrap(here.currentTab)
+      here.close(node: rows[3])
+      XCTAssertTrue(engine.answerDialog(page, accept: isShownThere))
+      XCTAssertEqual(here.currentTab, mine, "shown there: \(isShownThere)")
+      XCTAssertEqual(here.tabsByNode[rows[4]], mine)
+    }
+    XCTAssertEqual(today, without(rows[3]))
+    XCTAssertEqual(other.currentNode, rows[5], "the next one that no other window shows")
+  }
+
+  /// The same for a close in the window itself.
+  func testCommandWPassesOverATabAnotherWindowShows() throws {
+    other.activate(node: rows[3])
+    here.activate(node: rows[4])
+    let mine = try XCTUnwrap(here.currentTab)
+    other.closeTab(nil)
+    XCTAssertEqual(today, without(rows[3]))
+    XCTAssertEqual(here.currentTab, mine)
+    XCTAssertEqual(other.currentNode, rows[5])
+  }
+
+  // MARK: Pages that hold a close and do not ask
+
+  /// Most pages hold their close for a moment and go without a question: nobody sees the other window.
+  func testAPageThatHoldsItsCloseAndNeverAsksGoesUnseen() throws {
+    engine.reportsLeaveSiteDialogs = false
+    let pages = try rows[2...4].map { try openBehind($0) }
+    here.closeAll(Array(rows[2...4]))
+    XCTAssertEqual(today, rows, "the pages run their handlers")
+    for page in pages { XCTAssertTrue(engine.answerDialog(page, accept: true)) }
+    XCTAssertEqual(today, without(rows[2], rows[3], rows[4]))
+    XCTAssertTrue(frontWindow === here.window)
+    XCTAssertEqual(other.visibleNodes, [rows[1]])
+    XCTAssertEqual(here.currentNode, rows[0])
+    XCTAssertEqual(here.toasts.current?.text, "Archived 3 tabs")
+    XCTAssertEqual(here.reopenStack.archivedNodes, [rows[2], rows[3], rows[4]], "the Undo is here")
+    XCTAssertTrue(other.reopenStack.isEmpty)
+    XCTAssertTrue(other.parkedTabs.isEmpty, "no copies are left")
+  }
+
+  /// The window goes before its page is done: nothing closed, so there is nothing to reopen.
+  func testAWindowThatGoesBeforeItsPageIsDoneLeavesNothingToReopen() throws {
+    engine.reportsLeaveSiteDialogs = false
+    _ = try openBehind(rows[3])
+    here.close(node: rows[3])
+    XCTAssertEqual(here.reopenStack.archivedNodes, [rows[3]])
+    engine.engineEndWindow(try XCTUnwrap(other.engineWindow), reason: .userClose)
+    XCTAssertEqual(today, rows)
+    XCTAssertTrue(here.reopenStack.isEmpty)
   }
 
   // MARK: Several rows
@@ -138,7 +231,7 @@ final class CloseRowElsewhereTests: XCTestCase {
     here.closeTab(nil)
     expectAsked(rows[3], page, "Cmd-W")
     XCTAssertEqual(today, without(rows[2], rows[4]))
-    XCTAssertEqual(here.toasts.current?.text, "Archived 2 tabs", "the row that waits is not counted")
+    XCTAssertEqual(here.reopenStack.archivedNodes, [rows[2], rows[4]])
     XCTAssertTrue(engine.answerDialog(page, accept: true))
     XCTAssertEqual(today, without(rows[2], rows[3], rows[4]))
   }
@@ -163,7 +256,7 @@ final class CloseRowElsewhereTests: XCTestCase {
     XCTAssertEqual(today, rows)
     XCTAssertTrue(engine.answerDialog(second, accept: true))
     XCTAssertEqual(today, without(rows[4]), "the first row has its own question")
-    other.activate(node: rows[3])
+    XCTAssertEqual(other.visibleNodes, [rows[3]], "and it is shown next")
     XCTAssertNotNil(other.javaScriptDialogs.panel(for: first))
     XCTAssertTrue(engine.answerDialog(first, accept: false))
     XCTAssertEqual(today, without(rows[4]))
@@ -237,7 +330,7 @@ final class CloseRowElsewhereTests: XCTestCase {
     XCTAssertNil(source.node(rows[5]))
     XCTAssertNotNil(source.node(rows[4]))
     XCTAssertFalse(unasked.contains(pane))
-    XCTAssertEqual(here.toasts.current?.text, "Archived 2 tabs")
+    XCTAssertEqual(Set(here.reopenStack.archivedNodes), [rows[3], rows[5]])
     XCTAssertTrue(engine.answerDialog(pane, accept: true))
     XCTAssertNil(source.node(rows[4]))
   }

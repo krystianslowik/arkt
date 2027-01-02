@@ -101,11 +101,21 @@ extension ShellWindowController {
   /// A user close of `node` (Cmd-W, the row's X, a bulk archive) is about to close `pages`: parks a copy of each and
   /// puts the close on the stack. A Today row goes to the Archive; a pinned tab or Favorite keeps its row.
   func rememberClose(of node: NodeID, pages: [NodeID], archived: Bool) {
+    rememberClose(of: node, parked: parkedCopies(of: pages), archived: archived)
+  }
+
+  /// A parked copy of each of `pages` that is open here.
+  func parkedCopies(of pages: [NodeID]) -> [NodeID: TabID] {
     var parked: [NodeID: TabID] = [:]
     for page in pages {
       guard let tab = tabsByNode[page], let copy = park(tab) else { continue }
       parked[page] = copy
     }
+    return parked
+  }
+
+  /// The same with the copies made already.
+  func rememberClose(of node: NodeID, parked: [NodeID: TabID], archived: Bool) {
     let location = sidebar.parent(of: node)
     let order = location.map { reopenStack.order(closing: node, at: $0, rows: sidebar.children(of: $0)) } ?? []
     remember(.node(ClosedNode(node: node, isArchived: archived, location: location, order: order,

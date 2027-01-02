@@ -91,8 +91,8 @@ extension ShellWindowController {
     archiveAsOneUndo { closeEach(ids) }
   }
 
-  /// Closes each bulk target and returns how many Today tabs went to the Archive, without the ones another window has
-  /// to ask about first. Neighboring Today rows without an open page go in one archive call, as each call costs time
+  /// Closes each bulk target and returns how many Today tabs went to the Archive, without the ones that stay for a Peek
+  /// in another window. Neighboring Today rows without an open page go in one archive call, as each call costs time
   /// for the whole sidebar (#1085). A row with an open page, the current tab's among them, closes on its own in its
   /// turn, as its page may hold the close. The order of the closes stays, as Undo shows the row that closed last.
   private func closeEach(_ ids: [NodeID]) -> Int {
@@ -100,7 +100,7 @@ extension ShellWindowController {
     let holdsCurrent = { (node: NodeID) in self.currentNode.map(self.tabs(in: node).contains) ?? false }
     let ordered = targets.filter { !holdsCurrent($0) } + targets.filter(holdsCurrent)
     let archivedTabs = ordered.reduce(0) { count, node in
-      if case .today? = sidebar.section(containing: node), !closesElsewhere(node) { count + tabs(in: node).count }
+      if case .today? = sidebar.section(containing: node), !staysForPeekElsewhere(node) { count + tabs(in: node).count }
       else { count }
     }
     var run: [NodeID] = []
@@ -205,7 +205,7 @@ extension ShellWindowController {
         return
       }
       archiveAsOneUndo {
-        let leaving = below.count { !closesElsewhere($0) }
+        let leaving = below.count { !staysForPeekElsewhere($0) }
         let archived = sidebar.section(containing: id).map { if case .today = $0 { leaving } else { 0 } } ?? 0
         for pane in below.reversed() { close(node: pane) }
         return archived
