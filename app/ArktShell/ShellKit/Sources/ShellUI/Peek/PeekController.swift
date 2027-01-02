@@ -1086,9 +1086,14 @@ public final class PeekController {
     case .tabClosed(let tab, _) where tab == session.tab:
       // The page closed itself: the Peek goes at once, with nothing to reopen.
       teardown(closingTab: false)
-    case .tabClosed(let tab, _) where tab == session.source:
-      // The source went: the Peek goes with it, and both reopen together (#346).
-      teardown(closingTab: true, remember: true, withSource: true)
+    case .tabClosed(let tab, let reason) where tab == session.source:
+      switch reason {
+      case .windowClosing, .appTerminating:
+        teardown(closingTab: false)                             // its tab closes with the window: no copy to reopen
+      case .client, .page, .extension:
+        // The source went: the Peek goes with it, and both reopen together (#346).
+        teardown(closingTab: true, remember: true, withSource: true)
+      }
     case .urlChanged(let tab, let url) where tab == session.tab:
       if let url { self.session?.url = url }
       refreshToolbar()
