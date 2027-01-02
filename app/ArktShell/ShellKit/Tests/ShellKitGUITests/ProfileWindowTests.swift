@@ -715,9 +715,14 @@ final class ProfileWindowTests: XCTestCase {
     let f = try makeFixture()
     let section = board(f)
     section.move([f.homeTabs[0]], toSpace: f.office)
-    f.engine.listenForLeaving(try f.load(f.homeTabs[0]))
+    let page = try f.load(f.homeTabs[0])
+    f.engine.listenForLeaving(page)
+    var modes: [CloseMode] = []
+    f.engine.onClientCall = { if case .closeTab(page, let mode) = $0 { modes.append(mode) } }
     section.undo()
     XCTAssertEqual(f.source.spaceID(containing: f.homeTabs[0]), f.home, "at once")
+    XCTAssertEqual(modes, [.honourUnloadHandlers], "what it saves when it closes is saved")
+    waitUntil("its page closed") { f.engine.snapshot(of: page) == nil }
   }
 
   /// Undo asks nothing about the profile, but a page that asks before it closes does.

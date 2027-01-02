@@ -392,7 +392,7 @@ public final class ProfileMover {
                                           prompts: page.prompts)
         continue
       }
-      engine.closeTab(page.tab, mode: .skipUnloadHandlers)
+      page.window.closeWithoutAsking(page.tab)                  // a page that only listens finishes what it saves
       guard let url = page.url, case .tab(_, let stored, _)? = source.node(page.node), stored != url else { continue }
       addresses[page.node] = url
       // A tab in Today is saved with the address of its page; the usual way reads it from the page.
