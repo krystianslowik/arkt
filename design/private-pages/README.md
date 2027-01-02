@@ -31,6 +31,8 @@ Not picked: A (the Ctrl-Tab switcher lists the pages; keyboard only).
 5. A page **with open Developer Tools is spared too** (maintainer, 2026-12-27, #996), docked or in their own window, as
    by Clear Today: its console would go with it. Wherever this file says "playing sound" about Close Oldest, such a page
    counts the same.
+6. A page that **would ask before it closes is spared too**, and one whose hidden Peek would: that Peek closes with its
+   page without a question. It counts the same as well.
 
 ## The list
 
@@ -78,7 +80,7 @@ for the rows. A page enters the open-order list once, when it becomes a private 
 The 21st page of any kind is refused before it enters either list.
 
 Close Oldest walks the open-order list from the top and closes the first page that is neither the shown page nor
-playing sound nor has open Developer Tools. A muted page that is still playing counts as playing sound. `privateTabs` does not decide it.
+playing sound nor has open Developer Tools nor would ask before it closes. A muted page that is still playing counts as playing sound. `privateTabs` does not decide it.
 
 ## Scrolling and the smallest window
 
@@ -110,7 +112,7 @@ With 20 pages open, a 21st does not open. The window shows the shared toast (sec
 
 Close Oldest closes the page the rules above pick ("Close Oldest") and the toast goes. The refused page does not open.
 
-**No page can be closed for the user.** When every page is shown, playing sound or inspected, there is no Close Oldest. The toast
+**No page can be closed for the user.** When every page is shown, playing sound, inspected or would ask, there is no Close Oldest. The toast
 has no action (padding 14 pt trailing) and reads: "This window has 20 pages open. Close one to open another." The user
 closes a page from its row.
 

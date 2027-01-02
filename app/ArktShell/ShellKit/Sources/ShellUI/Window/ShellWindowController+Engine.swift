@@ -323,12 +323,22 @@ extension ShellWindowController {
   /// Whether closing the page of `node`, or the Peek it keeps hidden, would ask first or is asking now.
   func pageHoldsClose(_ node: NodeID) -> Bool {
     guard let tab = tabsByNode[node] else { return false }
-    return holdsClose(tab) || hiddenPeekHoldsClose(node)
+    return pageHoldsClose(tab)
+  }
+
+  /// The same for a tab, as a private page has no row.
+  func pageHoldsClose(_ tab: TabID) -> Bool {
+    holdsClose(tab) || hiddenPeekHoldsClose(tab)
   }
 
   /// The same for the hidden Peek alone: it closes with its page, without a question.
   func hiddenPeekHoldsClose(_ node: NodeID) -> Bool {
-    tabsByNode[node].flatMap { peek.hiddenPeeks[$0]?.tab }.map(holdsClose) ?? false
+    guard let tab = tabsByNode[node] else { return false }
+    return hiddenPeekHoldsClose(tab)
+  }
+
+  private func hiddenPeekHoldsClose(_ tab: TabID) -> Bool {
+    peek.hiddenPeeks[tab].map { holdsClose($0.tab) } ?? false
   }
 
   private func holdsClose(_ tab: TabID) -> Bool {
