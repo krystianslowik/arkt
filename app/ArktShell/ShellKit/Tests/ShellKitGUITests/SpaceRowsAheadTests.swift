@@ -80,10 +80,33 @@ final class SpaceRowsAheadTests: XCTestCase {
     CFRunLoopObserverInvalidate(observer)
   }
 
+  private static var busySource: CFRunLoopSource?
+  private static var busyPasses = 0
+
+  /// A source that has work in each of the next passes, as at a launch: the run loop then skips its wait, and with it
+  /// the commit, so a timer could come before the frame.
+  private static func keepRunLoopBusy(passes: Int) {
+    var context = CFRunLoopSourceContext()
+    context.perform = { _ in
+      MainActor.assumeIsolated {
+        guard let source = SpaceRowsAheadTests.busySource else { return }
+        SpaceRowsAheadTests.busyPasses -= 1
+        if SpaceRowsAheadTests.busyPasses > 0 { return CFRunLoopSourceSignal(source) }
+        CFRunLoopSourceInvalidate(source)
+        SpaceRowsAheadTests.busySource = nil
+      }
+    }
+    busyPasses = passes
+    busySource = CFRunLoopSourceCreate(nil, 0, &context)
+    CFRunLoopAddSource(CFRunLoopGetMain(), busySource, .defaultMode)
+    CFRunLoopSourceSignal(busySource)
+  }
+
   func testTheFirstFrameDoesNotWaitForHiddenSpacesAndTheyFollowByThemselves() {
     makeWindow()
     controller.showWindow(nil)
     layout()
+    Self.keepRunLoopBusy(passes: 20)
     var atTheFrame: (shown: Int, built: [Int])?
     turnUntilItWaits { [unowned self] in atTheFrame = (rows(pager.pages[pager.index]), built) }
     XCTAssertGreaterThan(atTheFrame?.shown ?? 0, 0, "the shown Space has its rows")
@@ -177,6 +200,22 @@ final class SpaceRowsAheadTests: XCTestCase {
     XCTAssertNil(delay)
     XCTAssertTrue(ahead.isEmpty)
     XCTAssertEqual(built, (1...8).filter { $0 != pager.index })
+  }
+
+  func testPagesLaidOutBeforeTheirWindowAreBuiltOnceTheyAreInIt() {
+    let pages = SidebarController(source: sidebar).view.pager
+    pages.removeFromSuperview()
+    pages.rowsAhead.timerForTesting = { [unowned self] in delay = $0 }
+    pages.frame = NSRect(x: 0, y: 0, width: 190, height: 600)
+    pages.layoutSubtreeIfNeeded()
+    XCTAssertFalse(pages.rowsAhead.isEmpty)
+    XCTAssertNil(delay, "nobody can see them yet")
+    let window = NSWindow(contentRect: pages.frame, styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView?.addSubview(pages)
+    XCTAssertEqual(delay, 0)
+    pages.removeFromSuperview()
+    window.close()
   }
 
   func testAClosedWindowBuildsNothingMore() {

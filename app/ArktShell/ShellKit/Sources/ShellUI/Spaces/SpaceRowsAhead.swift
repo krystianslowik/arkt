@@ -79,6 +79,12 @@ final class SpaceRowsAhead {
     if waiting.isEmpty { stop() } else { setTimer(0) }
   }
 
+  /// Tests: builds every page that waits, now.
+  func finishForTesting() {
+    while let (page, _) = nearest { build(page) }
+    stop()
+  }
+
   private var canBuild: Bool { pager.map { $0.window != nil && !$0.isInteracting } ?? false }
 
   private func build(_ page: Int) {
