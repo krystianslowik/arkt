@@ -70,13 +70,16 @@ final class SpaceRowsAheadTests: XCTestCase {
   /// Turns the run loop and runs `body` where it would wait: Core Animation has committed by then. The loop itself ends
   /// a little later and can fire a timer on the way.
   private func turnUntilItWaits(_ body: @escaping () -> Void) {
+    var isOver = false
     let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false,
                                                       CFIndex.max) { _, _ in
       body()
+      isOver = true
       CFRunLoopStop(CFRunLoopGetMain())
     }
     CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .defaultMode)
-    CFRunLoopRunInMode(.defaultMode, 10, false)
+    // More than once: a stop that an earlier test left behind ends the first one at its start.
+    for _ in 0..<10 where !isOver { CFRunLoopRunInMode(.defaultMode, 10, false) }
     CFRunLoopObserverInvalidate(observer)
   }
 
@@ -106,6 +109,7 @@ final class SpaceRowsAheadTests: XCTestCase {
     makeWindow()
     controller.showWindow(nil)
     layout()
+    CFRunLoopStop(CFRunLoopGetMain())                      // as an earlier test can leave it
     Self.keepRunLoopBusy(passes: 20)
     var atTheFrame: (shown: Int, built: [Int])?
     turnUntilItWaits { [unowned self] in atTheFrame = (rows(pager.pages[pager.index]), built) }
