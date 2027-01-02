@@ -37,15 +37,19 @@ final class ZzComeForwardTests: XCTestCase {
     makeAnotherAppActive()                             // whoever was in front is again
   }
 
-  func testARowOfALittleArktWindow() throws {
+  func testARowOfALittleArktWindow() throws { try checkARow(hidingArkt: false) }
+
+  /// A test of its own, so that Arkt was not in front just before. An app that gets the front back after a moment can
+  /// raise its window once more, later, above Arkt's; nothing outside that app tells when it is done.
+  func testARowOfALittleArktWindowWhileArktIsHidden() throws { try checkARow(hidingArkt: true) }
+
+  private func checkARow(hidingArkt: Bool) throws {
     _ = set.openWindow()
     let first = try openLittle("One")
     _ = try openLittle("Two")
-    for isHidden in [false, true] {
-      makeAnotherAppActive(hidingArkt: isHidden)
-      try choose("One")
-      expectInFront(first.window, "hidden before: \(isHidden)")
-    }
+    makeAnotherAppActive(hidingArkt: hidingArkt)
+    try choose("One")
+    expectInFront(first.window)
   }
 
   func testShowAll() throws {
@@ -134,7 +138,7 @@ final class ZzComeForwardTests: XCTestCase {
   /// Hiding Arkt makes macOS activate the app behind it. Arkt's windows then show again without taking that back.
   private func makeAnotherAppActive(hidingArkt: Bool = false) {
     NSApp.hide(nil)
-    wait("another app is active") { !NSRunningApplication.current.isActive && NSApp.isHidden }
+    wait("another app is in front") { NSApp.isHidden && ScreenFront.isAnotherApp() }
     appInFront = NSWorkspace.shared.frontmostApplication?.processIdentifier
     guard !hidingArkt else { return }
     NSApp.unhideWithoutActivation()
@@ -143,11 +147,10 @@ final class ZzComeForwardTests: XCTestCase {
     XCTAssertFalse(NSRunningApplication.current.isActive, "showing again does not make Arkt active")
   }
 
-  private func expectInFront(_ window: NSWindow, _ what: String = "") {
-    wait("Arkt is active \(what)") { NSRunningApplication.current.isActive }
+  private func expectInFront(_ window: NSWindow) {
+    wait("Arkt is active") { NSRunningApplication.current.isActive }
     guard !comes({ frontWindow() == window.windowNumber }) else { return }
-    // Now and then a window stayed behind the app that was active before, although Arkt was active and ordering it
-    // front again did not help. What is said here tells which step does.
+    // What is said here tells which step helps.
     let before = "\(windowsFrontToBack()); active \(NSApp.isActive), key \(window.isKeyWindow), "
       + "macOS has Arkt in front \(NSWorkspace.shared.frontmostApplication == .current)"
     let steps: [(String, () -> Void)] = [
@@ -159,26 +162,20 @@ final class ZzComeForwardTests: XCTestCase {
       step.1()
       return comes { frontWindow() == window.windowNumber }
     }
-    XCTFail("the window is in front \(what): window \(window.windowNumber) behind \(before); "
+    XCTFail("the window is in front: window \(window.windowNumber) behind \(before); "
       + "what helped: \(helped?.0 ?? "nothing")")
   }
 
   /// The ordinary windows on screen, as "owner number". Other apps are not named: they are those of whoever runs this.
   private func windowsFrontToBack() -> [String] {
-    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-    return (list as? [[String: Any]] ?? []).filter { $0[kCGWindowLayer as String] as? Int == 0 }.map {
-      let owner = $0[kCGWindowOwnerPID as String] as? pid_t
-      let name = owner == ProcessInfo.processInfo.processIdentifier ? "Arkt"
-        : owner == appInFront ? "the app in front" : "another app"
-      return "\(name) \($0[kCGWindowNumber as String] as? Int ?? 0)"
+    ScreenFront.windows().map {
+      let name = $0.owner == ProcessInfo.processInfo.processIdentifier ? "Arkt"
+        : $0.owner == appInFront ? "the app in front" : "another app"
+      return "\(name) \($0.number)"
     }
   }
 
-  private func frontWindow() -> Int? {
-    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-    let front = (list as? [[String: Any]])?.first { $0[kCGWindowLayer as String] as? Int == 0 }
-    return front?[kCGWindowNumber as String] as? Int
-  }
+  private func frontWindow() -> Int? { ScreenFront.windows().first?.number }
 
   /// The window server answers from outside and ends no run loop turn, so this looks again every 20 ms.
   private func comes(_ done: () -> Bool) -> Bool {

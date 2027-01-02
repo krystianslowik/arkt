@@ -259,38 +259,42 @@ final class LittleArktLookupBarTests: XCTestCase {
 
   /// macOS itself makes Arkt the active app for a result, with the result's window in front: from a bar over another
   /// app, whether Arkt's windows were showing or hidden. Nothing stands in for the activation here.
-  func testMacOSBringsArktForwardForAResult() throws {
+  func testMacOSBringsArktForwardForAResult() { checkAResultComesForward(hidingArkt: false) }
+
+  /// On its own for the reason given in `ZzComeForwardTests`: Arkt was not in front just before.
+  func testMacOSBringsHiddenArktForwardForAResult() { checkAResultComesForward(hidingArkt: true) }
+
+  private func checkAResultComesForward(hidingArkt: Bool) {
     func wait(_ what: String, until done: () -> Bool) {
       for _ in 0..<200 where !done() { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02)) }
       XCTAssertTrue(done(), what)
     }
-    func frontWindow() -> Int? {
-      let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-      let front = (list as? [[String: Any]])?.first { $0[kCGWindowLayer as String] as? Int == 0 }
-      return front?[kCGWindowNumber as String] as? Int
-    }
-    defer { NSApp.unhideWithoutActivation() }
-    for isHidden in [false, true] {
-      let window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 300, height: 200), styleMask: [.titled],
-                            backing: .buffered, defer: false)
-      window.isReleasedWhenClosed = false
-      defer { window.close() }
+    func makeAnotherAppActive() {
       NSApp.hide(nil)
-      wait("another app is active") { !NSRunningApplication.current.isActive && NSApp.isHidden }
-      if !isHidden {
-        NSApp.unhideWithoutActivation()
-        wait("Arkt shows again") { !NSApp.isHidden }
-      }
-      let bar = makeBar()
-      bar.onOpen = { _ in window.makeKeyAndOrderFront(nil) }
-      bar.show(on: nil)
-      XCTAssertFalse(NSRunningApplication.current.isActive, "the bar alone does not bring Arkt forward")
-      bar.setQueryForTesting("atlas.example/three-days")
-      bar.commit()
-      wait("Arkt is active") { NSRunningApplication.current.isActive }
-      wait("the window is in front") { frontWindow() == window.windowNumber }
-      XCTAssertFalse(NSApp.isHidden)
+      wait("another app is in front") { NSApp.isHidden && ScreenFront.isAnotherApp() }
     }
+    let window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 300, height: 200), styleMask: [.titled],
+                          backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    defer {
+      window.close()
+      makeAnotherAppActive()                           // whoever was in front is again
+      NSApp.unhideWithoutActivation()
+    }
+    makeAnotherAppActive()
+    if !hidingArkt {
+      NSApp.unhideWithoutActivation()
+      wait("Arkt shows again") { !NSApp.isHidden }
+    }
+    let bar = makeBar()
+    bar.onOpen = { _ in window.makeKeyAndOrderFront(nil) }
+    bar.show(on: nil)
+    XCTAssertFalse(NSRunningApplication.current.isActive, "the bar alone does not bring Arkt forward")
+    bar.setQueryForTesting("atlas.example/three-days")
+    bar.commit()
+    wait("Arkt is active") { NSRunningApplication.current.isActive }
+    wait("the window is in front") { ScreenFront.windows().first?.number == window.windowNumber }
+    XCTAssertFalse(NSApp.isHidden)
   }
 
   /// The panel is on every desktop, so over another app it goes when the desktop changes. Opened in Arkt it stays.
