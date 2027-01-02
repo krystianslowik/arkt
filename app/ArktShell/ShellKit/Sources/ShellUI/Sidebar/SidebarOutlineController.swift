@@ -1111,10 +1111,8 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     refreshRow(of: existing)
     // The proxy keeps its element and reads the new fields when asked; tell clients that cached them (#297).
     // A favicon-only reload over-posts, which costs the client one attribute read.
-    if KNPOST {
     outlineView.axProxyRows.post(.titleChanged, forRow: row)
     outlineView.axProxyRows.post(.valueChanged, forRow: row)
-    }
     if let container = source.parent(of: id)?.containerNode, case .split? = source.node(container),
        let splitItem = items[container] {
       // The split being renamed waits like any renamed row: a reload would replace its cell and commit the field.
@@ -1130,7 +1128,7 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
   /// without a cell needs nothing, as its cell reads the current state when it is made.
   private func refreshRow(of item: OutlineItem) {
     let row = outlineView.row(forItem: item)
-    guard row >= 0, KNRELOAD || outlineView.view(atColumn: 0, row: row, makeIfNecessary: false) != nil else { return }
+    guard row >= 0, outlineView.view(atColumn: 0, row: row, makeIfNecessary: false) != nil else { return }
     guard outlineView.isHiddenOrHasHiddenAncestor else {
       outlineView.reloadItem(item, reloadChildren: false)
       return
@@ -2192,7 +2190,3 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     }
   }
 }
-
-// TEMPORARY, measuring only.
-let KNPOST = ProcessInfo.processInfo.environment["KN_POST"] != "0"
-let KNRELOAD = ProcessInfo.processInfo.environment["KN_RELOAD"] == "1"
