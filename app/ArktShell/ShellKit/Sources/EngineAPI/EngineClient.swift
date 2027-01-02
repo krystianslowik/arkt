@@ -67,9 +67,13 @@ public struct TabSnapshot: Equatable, Sendable {
   public var isActive: Bool
   /// A held close is pending: the tab stays listed until `.tabClosed` or `.closeCancelled` (contract rule 16).
   public var isClosing: Bool
-  /// A close with `.honourUnloadHandlers` would be held now (the page has a `beforeunload` handler). Auto-archive
-  /// skips such a tab (Decision 11).
+  /// A close with `.honourUnloadHandlers` would be held now, be it only for the moment the page's handlers run
+  /// (`beforeunload`, `pagehide`, `unload`), as on most pages with analytics.
   public var wouldHoldClose: Bool
+  /// The close could show a leave-site question: a frame has a `beforeunload` handler and the user has used that frame.
+  /// Never true without `wouldHoldClose`. The handler decides only when it runs, so true is not a promise to ask.
+  /// Auto-archive and Clear leave such a tab alone (Decision 11).
+  public var mayAskBeforeClosing: Bool
   /// The page is playing sound now (contract rule 17). Chromium keeps it true for a muted page that plays, so a
   /// muted tab can be audible; the shell shows the muted state first.
   public var isAudible: Bool
@@ -91,13 +95,15 @@ public struct TabSnapshot: Equatable, Sendable {
   public init(id: TabID, url: URL? = nil, title: String = "", faviconData: Data? = nil, isLoading: Bool = false,
               canGoBack: Bool = false, canGoForward: Bool = false, window: EngineWindowID? = nil,
               opener: TabID? = nil, origin: TabOrigin = .client, isActive: Bool = false, isClosing: Bool = false,
-              wouldHoldClose: Bool = false, isAudible: Bool = false, isMuted: Bool = false,
+              wouldHoldClose: Bool = false, mayAskBeforeClosing: Bool? = nil,
+              isAudible: Bool = false, isMuted: Bool = false,
               crash: TabTerminationStatus? = nil, zoom: TabZoom = .default, isTabFullscreen: Bool = false,
               mediaUse: TabMediaUse = [], playback: TabPlayback = .none) {
     self.id = id; self.url = url; self.title = title; self.faviconData = faviconData; self.isLoading = isLoading
     self.canGoBack = canGoBack; self.canGoForward = canGoForward
     self.window = window; self.opener = opener; self.origin = origin; self.isActive = isActive
     self.isClosing = isClosing; self.wouldHoldClose = wouldHoldClose
+    self.mayAskBeforeClosing = mayAskBeforeClosing ?? wouldHoldClose    // not known: it may
     self.isAudible = isAudible; self.isMuted = isMuted
     self.crash = crash; self.zoom = zoom; self.isTabFullscreen = isTabFullscreen
     self.mediaUse = mediaUse; self.playback = playback

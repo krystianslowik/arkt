@@ -254,6 +254,7 @@ public final class ChromiumEngine: EngineClient, EngineExtensions, EngineDownloa
     var snapshot = record.snapshot
     snapshot.isClosing = record.lifecycle == .closeHeld || record.handle.isClosing
     snapshot.wouldHoldClose = record.handle.wouldHoldClose
+    snapshot.mayAskBeforeClosing = snapshot.wouldHoldClose    // the facade cannot tell the two apart yet
     return snapshot
   }
 

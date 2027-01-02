@@ -777,7 +777,7 @@ public final class PeekController {
     let closed = ClosedPeek(parked: shell.park(hidden.tab), sourceNode: hidden.sourceNode, url: url,
                             linkOffset: hidden.linkOffset)
     shell.rememberClosedPeek(closed, withSource: withSource)
-    shell.engine.closeTab(hidden.tab, mode: .skipUnloadHandlers)
+    shell.closeWithoutAsking(hidden.tab)
     dropObservationIfIdle()
     onRecoveryPagesChanged?()
   }

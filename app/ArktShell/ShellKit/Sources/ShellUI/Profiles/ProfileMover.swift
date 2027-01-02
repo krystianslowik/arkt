@@ -204,7 +204,7 @@ public final class ProfileMover {
   func askBeforeClosing(_ tabs: [NodeID], answered: @escaping @MainActor (Bool) -> Void) -> Bool {
     for window in windows() where !window.isPrivateWindow && !window.isClosed {
       for node in tabs {
-        guard let tab = window.engineTab(of: node), engine.snapshot(of: tab)?.wouldHoldClose == true else { continue }
+        guard let tab = window.engineTab(of: node), engine.snapshot(of: tab)?.mayAskBeforeClosing == true else { continue }
         let url = window.liveURL(of: node)
         window.activate(node: node)
         window.window?.makeKeyAndOrderFront(nil)

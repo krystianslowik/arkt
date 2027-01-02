@@ -572,6 +572,18 @@ final class EngineTabRoutingTests: XCTestCase {
     XCTAssertEqual(harness.controller.nodesHoldingClose, [world.today[0], world.panes[1], world.split])
   }
 
+  /// A page that only wants to know that it closes, as analytics do, asks nothing: auto-archive takes it.
+  func testATabThatOnlyListensForItsEndIsNoneOfThem() throws {
+    let world = try EngineWorld.make()
+    let harness = EngineHarnessWindow(world.sidebar)
+    harness.controller.activate(node: world.today[0])
+    let tab = try XCTUnwrap(harness.controller.engineTab(of: world.today[0]))
+    harness.engine.listenForLeaving(tab)
+    XCTAssertEqual(harness.controller.nodesHoldingClose, [])
+    harness.engine.closeTab(tab)
+    XCTAssertEqual(harness.controller.nodesHoldingClose, [world.today[0]], "while it closes it is left alone")
+  }
+
   /// A row removed by something other than Cmd-W (auto-archive, Delete Space) closes its page without a prompt, so no
   /// live tab is left without a row.
   func testARemovedRowClosesItsPageWithoutAPrompt() throws {
@@ -586,6 +598,53 @@ final class EngineTabRoutingTests: XCTestCase {
 
     XCTAssertNil(harness.engine.snapshot(of: tab), "closed, not held")
     XCTAssertNil(harness.controller.engineTab(of: world.today[0]))
+  }
+
+  /// A page that only listens for its end closes with its handlers running, so what it saves then is saved. One that
+  /// may ask, one without handlers and an inspected one close at once.
+  func testARemovedRowLetsAPageThatOnlyListensFinish() async throws {
+    let world = try EngineWorld.make()
+    let harness = EngineHarnessWindow(world.sidebar)
+    for node in world.today[0...3] { harness.controller.activate(node: node) }
+    let tabs = try world.today[0...3].map { try XCTUnwrap(harness.controller.engineTab(of: $0)) }
+    harness.engine.listenForLeaving(tabs[0])
+    harness.engine.holdClose(tabs[1])
+    harness.engine.listenForLeaving(tabs[2])
+    harness.engine.dockTools(of: tabs[2], .right)
+    var modes: [TabID: [CloseMode]] = [:]
+    harness.engine.onClientCall = { if case .closeTab(let tab, let mode) = $0 { modes[tab, default: []].append(mode) } }
+
+    harness.source.archive(Array(world.today[0...3]), reason: .auto, at: EngineWorld.now)
+
+    XCTAssertEqual(modes[tabs[0]], [.honourUnloadHandlers], "asked once")
+    for tab in tabs[1...] { XCTAssertEqual(modes[tab], [.skipUnloadHandlers]) }
+    XCTAssertEqual(harness.engine.snapshot(of: tabs[0])?.isClosing, true, "its handlers run")
+    let end = Date(timeIntervalSinceNow: 5)
+    while harness.engine.snapshot(of: tabs[0]) != nil, Date() < end { await Task.yield() }
+    XCTAssertNil(harness.engine.snapshot(of: tabs[0]))
+    XCTAssertTrue(harness.controller.closingWithoutAsking.isEmpty)
+    XCTAssertNil(harness.controller.engineTab(of: world.today[0]))
+  }
+
+  /// The page got something to lose between the answer and the close: no question for a row that is gone.
+  func testARemovedRowsPageThatAsksAfterAllIsToldToLeave() throws {
+    let world = try EngineWorld.make()
+    let harness = EngineHarnessWindow(world.sidebar)
+    harness.engine.reportsLeaveSiteDialogs = true
+    harness.controller.activate(node: world.today[0])
+    harness.controller.activate(node: world.today[1])
+    let tab = try XCTUnwrap(harness.controller.engineTab(of: world.today[0]))
+    harness.engine.listenForLeaving(tab)
+    harness.engine.onClientCall = { [engine = harness.engine] in
+      if $0 == .closeTab(tab, .honourUnloadHandlers) { engine.holdClose(tab) }
+    }
+
+    harness.source.archive([world.today[0]], reason: .auto, at: EngineWorld.now)
+
+    XCTAssertNil(harness.engine.snapshot(of: tab))
+    XCTAssertEqual(harness.engine.dialogAnswers.map(\.accepted), [true])
+    XCTAssertNil(harness.controller.javaScriptDialogs.pending[tab])
+    XCTAssertTrue(harness.controller.closingWithoutAsking.isEmpty)
   }
 
   /// A row removed while its prompt is up (Delete Space, an import merge): cancelling the prompt closes the page, so

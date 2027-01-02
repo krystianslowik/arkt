@@ -100,6 +100,9 @@ final class FakeEngineContractTests: XCTestCase {
   func testSkipUnloadHandlersNeverHolds() async throws {
     try await notApplicable { try await EngineContract.skipUnloadHandlersNeverHolds(harness) }
   }
+  func testAPageThatOnlyListensClosesWithoutAsking() async throws {
+    try await notApplicable { try await EngineContract.aPageThatOnlyListensClosesWithoutAsking(harness) }
+  }
   func testCancelledWindowCloseKeepsTheWindow() async throws {
     try await notApplicable { try await EngineContract.cancelledWindowCloseKeepsTheWindow(harness) }
   }

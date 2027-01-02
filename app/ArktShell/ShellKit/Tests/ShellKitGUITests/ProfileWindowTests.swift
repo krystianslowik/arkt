@@ -447,6 +447,17 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(f.window.engineTab(of: f.homeTabs[0]), pages.home, "nothing has closed")
   }
 
+  func testAPageAtTheBackThatOnlyListensStaysThere() throws {
+    let f = try makeFixture()
+    let pages = try loadBoth(f)
+    f.engine.listenForLeaving(pages.office)
+    f.engine.holdClose(pages.home)
+    f.window.window?.performClose(nil)
+    XCTAssertEqual(f.window.currentTab, pages.home, "the one that asks is asked first")
+    XCTAssertTrue(f.engine.answerDialog(pages.home, accept: true))
+    XCTAssertTrue(f.window.isClosed)
+  }
+
   func testLeaveOnAHeldPageClosesTheOtherToo() throws {
     let f = try makeFixture()
     let pages = try loadBoth(f)
@@ -694,6 +705,16 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(f.homeTabs.map { f.source.spaceID(containing: $0) }, [f.office, f.home, f.home], "the newest")
     section.undo()
     XCTAssertEqual(f.source.spaceID(containing: f.homeTabs[0]), f.home)
+  }
+
+  /// A page that only listens for its end has no question, so the Undo waits for nothing.
+  func testUndoDoesNotWaitForAPageThatOnlyListens() throws {
+    let f = try makeFixture()
+    let section = board(f)
+    section.move([f.homeTabs[0]], toSpace: f.office)
+    f.engine.listenForLeaving(try f.load(f.homeTabs[0]))
+    section.undo()
+    XCTAssertEqual(f.source.spaceID(containing: f.homeTabs[0]), f.home, "at once")
   }
 
   /// Undo asks nothing about the profile, but a page that asks before it closes does.

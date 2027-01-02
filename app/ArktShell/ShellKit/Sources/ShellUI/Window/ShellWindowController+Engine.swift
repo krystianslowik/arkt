@@ -302,6 +302,37 @@ extension ShellWindowController {
     if sidebar.node(node) == nil { engine.closeTab(tab, mode: .skipUnloadHandlers) }
   }
 
+  /// Closes a page that nobody can be asked about: its row is gone, or it is a Peek that goes with its page. One that
+  /// only listens for its end closes in the normal way, so what it saves then is saved; the engine gives its handlers a
+  /// moment and no question comes of it. Any other page, and one under inspection, whose tools could ask, closes at
+  /// once.
+  func closeWithoutAsking(_ tab: TabID) {
+    guard !closingWithoutAsking.contains(tab) else { return }
+    guard let page = engine.snapshot(of: tab), page.wouldHoldClose, !page.mayAskBeforeClosing,
+          !hasOpenTools(tab) else {
+      engine.closeTab(tab, mode: .skipUnloadHandlers)
+      return
+    }
+    closingWithoutAsking.insert(tab)
+    engine.closeTab(tab, mode: .honourUnloadHandlers)
+  }
+
+  /// Keeps the promise of `closeWithoutAsking`: a page that asks after all (it changed in between) is told to leave,
+  /// so its handlers still run. True when `event` was that question.
+  func endedWithoutAsking(_ event: EngineEvent) -> Bool {
+    switch event {
+    case .tabClosed(let tab, _):
+      closingWithoutAsking.remove(tab)
+    case .closeCancelled(let tab) where closingWithoutAsking.remove(tab) != nil:
+      engine.closeTab(tab, mode: .skipUnloadHandlers)
+    case .dialogRequested(let dialog) where closingWithoutAsking.contains(dialog.tab):
+      engine.respond(to: dialog.id, accepted: dialog.kind == .beforeUnload, userInput: nil)
+      return true
+    default: break
+    }
+    return false
+  }
+
   /// One page of a pending archive closed; the node is archived after its last one. False when no archive waited
   /// for `tab`.
   func pendingArchiveTabClosed(_ tab: TabID) -> Bool {
@@ -342,11 +373,11 @@ extension ShellWindowController {
   }
 
   private func holdsClose(_ tab: TabID) -> Bool {
-    engine.snapshot(of: tab).map { $0.wouldHoldClose || $0.isClosing } ?? false
+    engine.snapshot(of: tab).map { $0.mayAskBeforeClosing || $0.isClosing } ?? false
   }
 
   /// Nodes auto-archive must skip this pass (Decision 11): a tab whose close, or that of the Peek it keeps hidden,
-  /// would be held by a leave-site prompt, or is held now, and the split it is a pane of. The next pass tries again.
+  /// may show a leave-site prompt, or is held now, and the split it is a pane of. The next pass tries again.
   public var nodesHoldingClose: Set<NodeID> {
     var result: Set<NodeID> = []
     for node in tabsByNode.keys where pageHoldsClose(node) {

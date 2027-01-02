@@ -481,8 +481,9 @@ final class LittleArktArchiveTests: XCTestCase {
     let (audible, _, audibleTab) = try openPopup(engine, set)
     let (holding, _, holdingTab) = try openPopup(engine, set)
     let (calling, _, callingTab) = try openPopup(engine, set)
-    let (idle, _, _) = try openPopup(engine, set)
+    let (idle, _, idleTab) = try openPopup(engine, set)
     set.littleArktIsInUse = { $0 === inUse }
+    engine.listenForLeaving(idleTab)                            // it wants to know that it closes, it does not ask
     engine.setAudible(audibleTab, true)
     engine.holdClose(holdingTab)
     engine.setMediaUse(callingTab, .microphone)                 // #117: a quiet call

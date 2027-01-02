@@ -147,6 +147,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// The saved back and forward lists (#612); nil when the engine cannot restore them.
   public weak var tabHistories: (any TabHistoryKeeping)?
   var nodeByTab: [TabID: NodeID] = [:]
+  /// Pages on their way out without a question, their handlers still running (`closeWithoutAsking`).
+  var closingWithoutAsking: Set<TabID> = []
   /// A blank or incognito window (#487): its pages have no sidebar rows, so nothing it opens reaches the shared
   /// sidebar.
   var isPrivateWindow = false
@@ -792,8 +794,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
 
   /// Engine tabs of nodes the sidebar no longer holds are closed; `.tabClosed` then drops the mappings. Runs inside
   /// change delivery, so it must not mutate the sidebar (closing a tab does not). The row is already gone (auto-archive,
-  /// Delete Space, an import merge), so nothing could show a leave-site prompt for it: these closes skip
-  /// `beforeunload` and never hold, and no live tab outlives its row (week-3 Decision 11).
+  /// Delete Space, an import merge), so nothing could show a leave-site prompt for it: these closes never
+  /// ask (`closeWithoutAsking`), and no live tab outlives its row (week-3 Decision 11).
   /// The handoff placeholder's row is gone (#356): the card shows nothing rather than "Move here" for a row that no
   /// longer exists.
   private func dropPlaceholderOfRemovedRow() {
@@ -803,7 +805,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   }
 
   private func closeEngineTabsOfRemovedNodes() {
-    for (node, tab) in tabsByNode where sidebar.node(node) == nil { engine.closeTab(tab, mode: .skipUnloadHandlers) }
+    for (node, tab) in tabsByNode where sidebar.node(node) == nil { closeWithoutAsking(tab) }
   }
 
   // MARK: Command bar
@@ -1031,6 +1033,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     pageLoading.handle(event)                                       // #649: before the map, as a private page has no row
     boosts?.handle(event)                                           // #645
     capture.handle(event)                                           // #646
+    if endedWithoutAsking(event) { return }
     switch event {
     case .closeCancelled:                                           // #883: before the map, as a Peek's page has no row
       lifecycle.send(.closeCancelled)
