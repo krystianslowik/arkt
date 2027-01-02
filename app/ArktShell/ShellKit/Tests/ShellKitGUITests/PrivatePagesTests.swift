@@ -358,6 +358,36 @@ final class PrivatePagesTests: XCTestCase {
     window.window?.performClose(nil)
   }
 
+  /// A page that would ask before it closes is spared, and one whose hidden Peek would: that Peek closes with its page
+  /// without a question. With nothing else left the toast has no action.
+  func testCloseOldestSparesAPageThatWouldAsk() throws {
+    let f = try makeFixture()
+    let window = try privateWindow(f)
+    let source = try XCTUnwrap(window.currentTab)
+    window.peek.open(EngineWorld.url("peek"), from: source)
+    let peek = try XCTUnwrap(window.peek.session).tab
+    fill(window, to: 20)
+    let order = window.privatePageOrder.pages
+    XCTAssertEqual(window.peek.hiddenPeeks[source]?.tab, peek)
+    XCTAssertEqual(window.privatePageToCloseOldest, source)
+    f.engine.holdClose(peek)
+    XCTAssertEqual(window.privatePageToCloseOldest, order[1], "its hidden Peek would ask")
+    f.engine.holdClose(order[1])
+    window.openPrivately(EngineWorld.url("refused"), inNewPage: true)
+    window.toasts.performActionForTesting()
+    XCTAssertNil(f.engine.snapshot(of: order[2]), "the oldest page that would not ask closes")
+    for tab in [source, peek, order[1]] { XCTAssertEqual(f.engine.snapshot(of: tab)?.isClosing, false) }
+
+    fill(window, to: 20)
+    let shown = try XCTUnwrap(window.currentTab)
+    for tab in window.privatePageOrder.pages where tab != shown { f.engine.holdClose(tab) }
+    XCTAssertNil(window.privatePageToCloseOldest)
+    window.openPrivately(EngineWorld.url("refused-again"), inNewPage: true)
+    XCTAssertNotNil(window.toasts.current)
+    XCTAssertNil(window.toasts.current?.actionTitle)
+    window.close()
+  }
+
   /// #117: a page on a call is spared like one that plays, also in a hidden Peek; a quiet call makes no sound.
   func testCloseOldestSparesAPageThatUsesTheMicrophone() throws {
     let f = try makeFixture()
