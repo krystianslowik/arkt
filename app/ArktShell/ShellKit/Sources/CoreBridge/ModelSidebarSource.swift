@@ -45,6 +45,7 @@ public final class ModelSidebarSource: SidebarSource {
   }
 
   public func node(_ id: UUID) -> SidebarNodeInfo? { sidebar.nodes[id].map(BridgeMapping.nodeInfo) }
+  public func contains(_ id: UUID) -> Bool { sidebar.nodes.index(forKey: id) != nil }   // copies no node
 
   public func nodeIcon(_ id: UUID) -> SpaceIconInfo? { BridgeMapping.icon(sidebar.nodes[id]?.customIcon) }
 
@@ -72,13 +73,11 @@ public final class ModelSidebarSource: SidebarSource {
   @discardableResult
   public func addTab(url: URL, title: String, in location: SidebarLocation, at index: Int? = nil) throws -> UUID {
     let (createdAt, place) = try (now(), self.place(location))
-    let add = { (sidebar: inout SidebarModel.Sidebar) in
-      try sidebar.addTab(
+    return try changeRows(of: [place]) {                     // makes no profile: `place(_:)` refuses an unknown one
+      try $0.addTab(
         url: url, title: title, lastActiveAt: createdAt, in: place, at: index,
         createdAt: createdAt)
     }
-    if case .favorites = place { return try mutate(add) }   // can add a profile
-    return try changeRows(of: [place], add)
   }
 
   @discardableResult

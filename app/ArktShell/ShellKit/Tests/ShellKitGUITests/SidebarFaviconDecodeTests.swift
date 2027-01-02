@@ -91,9 +91,9 @@ final class SidebarFaviconDecodeTests: XCTestCase {
     XCTAssertEqual(try shown(controller, tab)?.size, NSSize(width: 16, height: 16))
   }
 
-  /// A start sets the icons of every tab: a row that is not on screen costs no row reload, VoiceOver is still told, and
-  /// the row has its icon when it is scrolled to.
-  func testARowOutOfViewIsNotReloadedAndHasItsIconWhenItAppears() async throws {
+  /// A start sets the icons of every tab, and pages change their titles all the time: a row takes them in the cell it
+  /// has. One that is not on screen costs nothing, VoiceOver is still told, and it has its icon when it is scrolled to.
+  func testARowKeepsItsCellAndOneOutOfViewHasItsIconWhenItAppears() async throws {
     let sidebar = StubSidebar.sample()
     let space = sidebar.spaceOrder[0]
     let url = try XCTUnwrap(URL(string: "https://a.example/"))
@@ -110,10 +110,17 @@ final class SidebarFaviconDecodeTests: XCTestCase {
     let near = try XCTUnwrap(tabs.first(where: isBuilt)), far = try XCTUnwrap(tabs.last)
     XCTAssertFalse(isBuilt(far), "fixture: out of view")
     outline.axProxyRows.postedNotificationsForTesting = []
-    let before = outline.itemReloadsForTesting
+    func cell(_ id: NodeID) -> SidebarTabCellView? {
+      outline.view(atColumn: 0, row: rows.row(for: id), makeIfNecessary: false) as? SidebarTabCellView
+    }
+    let before = outline.itemReloadsForTesting, built = try XCTUnwrap(cell(near))
     controller.setFavicons([near: png(8), far: png(16)])
     await controller.settleFaviconDecodes()
-    XCTAssertEqual(outline.itemReloadsForTesting - before, 1, "only the row with a view")
+    XCTAssertEqual(try shown(controller, near)?.size, NSSize(width: 8, height: 8))
+    sidebar.updateTab(near, url: nil, title: "New title")
+    XCTAssertEqual(built.titleField.stringValue, "New title")
+    XCTAssertIdentical(cell(near), built)
+    XCTAssertEqual(outline.itemReloadsForTesting - before, 0)
     let farRow = rows.row(for: far)
     let posted = (outline.axProxyRows.postedNotificationsForTesting ?? []).filter { $0.1 == farRow }.map(\.0)
     XCTAssertEqual(posted, [.titleChanged, .valueChanged])

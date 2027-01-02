@@ -99,7 +99,7 @@ struct NarrowSidebarChangeTests {
     if let folder = folders.randomElement(using: &random) { places.append(.folder(folder)) }
     if let split = splits.randomElement(using: &random) { places.append(.split(split)) }
     places.append(.today(UUID()))                           // refused
-    places.append(.favorites(profile: "new\(step)"))        // makes the profile
+    places.append(.favorites(profile: "new\(step)"))        // refused: there is no such profile
     let place = places.randomElement(using: &random)!
     let index = Int.random(in: -1...6, using: &random)
     var expected = sidebar

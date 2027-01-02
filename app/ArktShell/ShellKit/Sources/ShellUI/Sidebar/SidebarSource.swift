@@ -193,6 +193,8 @@ public protocol SidebarSource: AnyObject {
   func profileName(_ id: String) -> String?
   func children(of location: SidebarLocation) -> [NodeID]
   func node(_ id: NodeID) -> SidebarNodeInfo?
+  /// Whether `node(_:)` knows `id`, for questions about all rows at once. Default: asks that.
+  func contains(_ id: NodeID) -> Bool
   /// The name a split was given (#787), which its row shows instead of the pane titles; nil for a split without one,
   /// a node that is not a split, and an unknown id. A change to it is reported as `.node(id)`.
   func splitTitle(_ id: NodeID) -> String?
@@ -339,9 +341,7 @@ public final class SidebarHub<Event> {
 
 extension SidebarSource {
   public func setTheme(_ id: SpaceID, to theme: SpaceThemeInfo?) { setTheme(id, to: theme, keeping: nil) }
-
-  /// Whether `id` is in the sidebar: every node has a place. Asks less than `node(_:)`, for questions about all rows.
-  func contains(_ id: NodeID) -> Bool { parent(of: id) != nil }
+  public func contains(_ id: NodeID) -> Bool { node(id) != nil }
 
   /// The user picks a theme from a menu, nil for the default. A theme they made is not lost by it: the Space keeps it.
   func pickTheme(_ id: SpaceID, _ theme: SpaceThemeInfo?) {
