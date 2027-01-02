@@ -13,7 +13,7 @@ import XCTest
 /// `StartSpeedTests` of ArktCore: only the app links both.
 ///
 /// Only the first window of a process costs what a start costs, so read the numbers with one test in a process
-/// (`first=yes`). Nothing is held under a limit.
+/// (`first=yes`). Only the instructions of `testRealistic` have a limit.
 @MainActor
 final class StartSpeedTests: XCTestCase {
   private static var isFirst = true
@@ -122,6 +122,8 @@ final class StartSpeedTests: XCTestCase {
     attachment.lifetime = .keepAlways
     add(attachment)
 
+    if data == .realistic, !rests { checkLimit(name, meter, first: first) }
+
     XCTAssertTrue(committed, "a frame was committed")
     XCTAssertTrue(window.isVisible)
     XCTAssertEqual(controller.currentSpace, space, "the saved Space is back")
@@ -129,6 +131,28 @@ final class StartSpeedTests: XCTestCase {
     XCTAssertEqual(source.spaceOrder.count, loaded.spaceOrder.count)
     XCTAssertEqual(stored.count, data.tabCount + data.favoriteCount)
     XCTAssertEqual(sidebar.favicons.count, stored.count, "every icon was decoded")
+  }
+
+  /// The main thread's instructions until the first frame, in a debug build: about 1,720 million, and 2,310 with the
+  /// rows of every Space built before it. A later window of the process runs half of that, so it is only printed.
+  private func checkLimit(_ name: String, _ meter: PhaseMeter, first: Bool) {
+    let limit = 2000.0
+    let last = meter.phases.firstIndex { $0.label == "rest-of-frame" } ?? meter.phases.count - 1
+    let own = Double(meter.phases[...last].reduce(0) { $0 + ($1.ownInstructions ?? 0) }) / 1e6
+    let reason: String? = if ThreadInstructions.now() == 0 {
+      "this machine does not count them"
+    } else if !_isDebugAssertConfiguration() {
+      "optimized build"
+    } else if !first {
+      "not the first window of the process"
+    } else {
+      nil
+    }
+    print(String(format: "%@.instructions million own=%.1f limit=%.0f asserted=%@", name, own, limit,
+                 reason.map { "no (\($0))" } ?? "yes"))
+    guard reason == nil else { return }
+    XCTAssertGreaterThan(own, 0, "the instructions were counted")
+    XCTAssertLessThan(own, limit, "the start runs more instructions before the first frame (millions)")
   }
 
   /// Prints the longest passes of the wait before the first move, and of the move.
