@@ -1,0 +1,245 @@
+import AppKit
+@testable import CoreBridge
+import EngineAPI
+import EngineAPITestSupport
+import SidebarModel
+import XCTest
+@testable import ShellUI
+
+/// Closing a Today row whose page is open in another window. A page that would ask before it closes is asked there;
+/// every other one goes with its row, as before.
+@MainActor
+final class CloseRowElsewhereTests: XCTestCase {
+  private var engine: InMemoryEngine!
+  private var source: ModelSidebarSource!
+  private var set: ShellWindowSet!
+  private var space: SpaceID!
+  private var rows: [NodeID] = []
+  private var here: ShellWindowController!, other: ShellWindowController!
+  /// The pages that were closed without a chance to ask.
+  private var unasked: [TabID] = []
+
+  override func setUp() async throws {
+    _ = NSApplication.shared
+    NSApp.setActivationPolicy(.accessory)
+    var sidebar = SidebarModel.Sidebar()
+    space = sidebar.addSpace(title: "Work")
+    rows = try (0..<6).map {
+      try sidebar.addTab(url: URL(string: "https://example.com/\($0)")!, title: "T\($0)", in: .today(space))
+    }
+    engine = InMemoryEngine()
+    engine.reportsLeaveSiteDialogs = true
+    source = ModelSidebarSource(sidebar: sidebar)
+    set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { [engine] in engine!.host(of: $0) })
+    set.configure = { [unowned self] in
+      $0.onArchive = { [unowned self] in source.archive($0, reason: .manual, at: .now) }
+    }
+    (here, other) = (set.openWindow(opensFirstTab: false), set.openWindow(opensFirstTab: false))
+    here.activate(node: rows[0])
+    here.window?.makeKeyAndOrderFront(nil)
+    engine.onClientCall = { [unowned self] in
+      if case .closeTab(let tab, .skipUnloadHandlers) = $0 { unasked.append(tab) }
+    }
+  }
+
+  override func tearDown() async throws {
+    engine.onClientCall = nil
+    set.closeAllForTesting()
+    (here, other, set, source, engine) = (nil, nil, nil, nil, nil)
+  }
+
+  /// Opens `row` in the other window, behind its tab `rows[1]`.
+  private func openBehind(_ row: NodeID, asks: Bool = true) throws -> TabID {
+    other.activate(node: row)
+    let page = try XCTUnwrap(other.tabsByNode[row])
+    if asks { engine.holdClose(page) }
+    other.activate(node: rows[1])
+    XCTAssertFalse(other.visibleNodes.contains(row))
+    return page
+  }
+
+  private var today: [NodeID] { source.children(of: .today(space)) }
+
+  private func without(_ gone: NodeID...) -> [NodeID] { rows.filter { !gone.contains($0) } }
+
+  private func expectAsked(_ row: NodeID, _ page: TabID, _ way: String, line: UInt = #line) {
+    XCTAssertEqual(today.contains(row), true, "\(way): the row waits", line: line)
+    XCTAssertFalse(unasked.contains(page), "\(way): closed without a question", line: line)
+    XCTAssertEqual(engine.snapshot(of: page)?.isClosing, true, "\(way): asked", line: line)
+    XCTAssertEqual(other.visibleNodes, [row], "\(way): the page that asks is shown", line: line)
+    XCTAssertNotNil(other.javaScriptDialogs.pending[page], "\(way): the question", line: line)
+    XCTAssertNotNil(other.javaScriptDialogs.panel(for: page), "\(way): the question is on screen", line: line)
+    XCTAssertTrue(frontWindow === other.window, "\(way): the window comes forward", line: line)
+  }
+
+  /// The frontmost of the two windows.
+  private var frontWindow: NSWindow? {
+    NSApp.orderedWindows.first { $0 === here.window || $0 === other.window }
+  }
+
+  // MARK: Every way to close one row
+
+  func testEveryCloseOfOneRowAsksInTheWindowOfItsPage() throws {
+    let row = rows[3]
+    let page = try openBehind(row)
+    let ways: [(String, @MainActor () throws -> Void)] = [
+      ("the close button", { [here] in here!.sidebarController.onClose?(row) }),
+      ("the menu", { [here] in here!.perform(.archive([row])) }),
+      ("the tab switcher", { [here] in here!.tabSwitcher.onClose(row) }),
+    ]
+    for (way, close) in ways {
+      other.activate(node: rows[1])
+      here.window?.makeKeyAndOrderFront(nil)
+      XCTAssertTrue(frontWindow === here.window)
+      try close()
+      expectAsked(row, page, way)
+
+      XCTAssertTrue(engine.answerDialog(page, accept: false))
+      XCTAssertEqual(today, rows, "\(way): Stay keeps the row")
+      XCTAssertEqual(other.tabsByNode[row], page, "\(way): and its page")
+      XCTAssertEqual(engine.snapshot(of: page)?.isClosing, false)
+      XCTAssertTrue(other.pendingArchives.isEmpty)
+    }
+    here.close(node: row)
+    XCTAssertTrue(engine.answerDialog(page, accept: true))
+    XCTAssertEqual(today, without(row), "Leave archives the row")
+    XCTAssertNil(engine.snapshot(of: page))
+    XCTAssertEqual(here.currentNode, rows[0], "this window stays on its tab")
+  }
+
+  func testAPageWithoutAQuestionGoesAtOnceAndItsWindowStaysBehind() throws {
+    let page = try openBehind(rows[3], asks: false)
+    here.close(node: rows[3])
+    XCTAssertEqual(today, without(rows[3]))
+    XCTAssertNil(engine.snapshot(of: page))
+    XCTAssertEqual(other.visibleNodes, [rows[1]])
+    XCTAssertTrue(frontWindow === here.window)
+  }
+
+  func testTheClosedRowComesBackInTheWindowThatAsked() throws {
+    let page = try openBehind(rows[3])
+    here.close(node: rows[3])
+    XCTAssertTrue(here.reopenStack.isEmpty)
+    XCTAssertTrue(engine.answerDialog(page, accept: true))
+    XCTAssertEqual(other.reopenStack.archivedNodes, [rows[3]])
+  }
+
+  // MARK: Several rows
+
+  /// Cmd-W with several rows selected.
+  func testASelectionAsksForItsPageAndArchivesTheRest() throws {
+    let page = try openBehind(rows[3])
+    let outline = try XCTUnwrap(here.sidebarController.currentPage?.outlineController)
+    for row in [rows[2], rows[3], rows[4]] {
+      outline.handleClick(row: outline.row(for: row), modifiers: .command)
+    }
+    outline.handleClick(row: outline.row(for: rows[0]), modifiers: .command)
+    XCTAssertEqual(here.sidebarController.selectedNodes, [rows[2], rows[3], rows[4]])
+    here.closeTab(nil)
+    expectAsked(rows[3], page, "Cmd-W")
+    XCTAssertEqual(today, without(rows[2], rows[4]))
+    XCTAssertEqual(here.toasts.current?.text, "Archived 2 tabs", "the row that waits is not counted")
+    XCTAssertTrue(engine.answerDialog(page, accept: true))
+    XCTAssertEqual(today, without(rows[2], rows[3], rows[4]))
+  }
+
+  /// The current tab closes too: the tab shown next is not the one that waits, whose page would move here.
+  func testTheNextTabIsNotOneThatWaitsInAnotherWindow() throws {
+    let page = try openBehind(rows[3])
+    here.activate(node: rows[2])
+    here.closeAll([rows[2], rows[3]])
+    expectAsked(rows[3], page, "both")
+    XCTAssertEqual(today, without(rows[2]))
+    XCTAssertEqual(here.currentNode, rows[4])
+  }
+
+  func testTwoClosesQuicklyAfterEachOtherWaitForTheirOwnAnswers() throws {
+    let first = try openBehind(rows[3]), second = try openBehind(rows[4])
+    here.close(node: rows[3])
+    here.close(node: rows[3])                                   // the same row again
+    here.close(node: rows[4])
+    expectAsked(rows[4], second, "the second row")
+    XCTAssertEqual(engine.snapshot(of: first)?.isClosing, true)
+    XCTAssertEqual(today, rows)
+    XCTAssertTrue(engine.answerDialog(second, accept: true))
+    XCTAssertEqual(today, without(rows[4]), "the first row has its own question")
+    other.activate(node: rows[3])
+    XCTAssertNotNil(other.javaScriptDialogs.panel(for: first))
+    XCTAssertTrue(engine.answerDialog(first, accept: false))
+    XCTAssertEqual(today, without(rows[4]))
+    XCTAssertTrue(unasked.allSatisfy { $0 != first && $0 != second })
+  }
+
+  // MARK: The other window
+
+  func testAMinimizedWindowComesBackToAsk() throws {
+    let page = try openBehind(rows[3])
+    let window = try XCTUnwrap(other.window)
+    window.miniaturize(nil)
+    waitUntil("the window is minimized") { window.isMiniaturized }
+    here.close(node: rows[3])
+    waitUntil("the window is back") { !window.isMiniaturized && window.isVisible }
+    waitUntil("the question is on screen") { self.other.javaScriptDialogs.panel(for: page) != nil }
+    expectAsked(rows[3], page, "minimized")
+  }
+
+  /// The window goes while its page asks: nothing waits any more, and the row stays as after any closed window.
+  func testTheWindowClosingMeanwhileLeavesTheRow() throws {
+    let page = try openBehind(rows[3])
+    here.close(node: rows[3])
+    engine.engineEndWindow(try XCTUnwrap(other.engineWindow), reason: .userClose)
+    XCTAssertNil(engine.snapshot(of: page))
+    XCTAssertEqual(today, rows)
+    here.close(node: rows[3])
+    XCTAssertEqual(today, without(rows[3]), "nothing holds the row now")
+  }
+
+  /// The window is being closed already and asks: the row's close joins that question.
+  func testAWindowThatIsAskingAlreadyIsNotAskedTwice() throws {
+    let page = try openBehind(rows[3])
+    other.window?.performClose(nil)
+    XCTAssertEqual(engine.snapshot(of: page)?.isClosing, true)
+    here.close(node: rows[3])
+    expectAsked(rows[3], page, "closing")
+    XCTAssertTrue(engine.answerDialog(page, accept: false))
+    XCTAssertEqual(today, rows)
+    XCTAssertTrue(other.pendingArchives.isEmpty)
+  }
+
+  // MARK: Splits and Peeks
+
+  func testASplitWithAPaneThatWouldAsk() throws {
+    try source.addToSplit(.existing(rows[5]), target: rows[4], at: 1, orientation: .horizontal)
+    guard case .split(let split)? = source.parent(of: rows[4]) else { return XCTFail("no split") }
+    other.activate(node: rows[5])
+    let pane = try XCTUnwrap(other.tabsByNode[rows[5]])
+    engine.holdClose(pane)
+    other.activate(node: rows[1])
+    here.close(node: split)
+    XCTAssertNotNil(source.node(split))
+    XCTAssertFalse(unasked.contains(pane))
+    XCTAssertTrue(other.visibleNodes.contains(rows[5]))
+    XCTAssertTrue(engine.answerDialog(pane, accept: true))
+    XCTAssertNil(source.node(split))
+  }
+
+  /// A Peek closes with its page and has no question of its own: its window shows it, and nothing closes.
+  func testAPeekThatWouldAskIsShownAndKept() throws {
+    for isHidden in [true, false] {
+      let page = try openBehind(rows[3], asks: false)
+      other.activate(node: rows[3])
+      other.peek.open(URL(string: "https://example.com/peek")!, from: page)
+      let peek = try XCTUnwrap(other.peek.session).tab
+      engine.holdClose(peek)
+      if isHidden { other.activate(node: rows[1]) }
+      here.window?.makeKeyAndOrderFront(nil)
+      here.close(node: rows[3])
+      XCTAssertEqual(today, rows)
+      XCTAssertEqual(other.peek.session?.tab, peek, "hidden before: \(isHidden)")
+      XCTAssertEqual(engine.snapshot(of: page)?.isClosing, false)
+      XCTAssertTrue(frontWindow === other.window)
+      XCTAssertFalse(unasked.contains(peek))
+      engine.closeTab(peek, mode: .skipUnloadHandlers)
+    }
+  }
+}

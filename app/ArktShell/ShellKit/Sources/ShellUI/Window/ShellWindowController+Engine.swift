@@ -331,7 +331,7 @@ extension ShellWindowController {
     tabsByNode[node].flatMap { peek.hiddenPeeks[$0]?.tab }.map(holdsClose) ?? false
   }
 
-  private func holdsClose(_ tab: TabID) -> Bool {
+  func holdsClose(_ tab: TabID) -> Bool {
     engine.snapshot(of: tab).map { $0.wouldHoldClose || $0.isClosing } ?? false
   }
 

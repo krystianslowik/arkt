@@ -91,16 +91,17 @@ extension ShellWindowController {
     archiveAsOneUndo { closeEach(ids) }
   }
 
-  /// Closes each bulk target and returns how many Today tabs went to the Archive. Neighboring Today rows without an
-  /// open page go in one archive call, as each call costs time for the whole sidebar (#1085). A row with an open page,
-  /// the current tab's among them, closes on its own in its turn, as its page may hold the close. The order of the
-  /// closes stays, as Undo shows the row that closed last.
+  /// Closes each bulk target and returns how many Today tabs went to the Archive, without the ones another window has
+  /// to ask about first. Neighboring Today rows without an open page go in one archive call, as each call costs time
+  /// for the whole sidebar (#1085). A row with an open page, the current tab's among them, closes on its own in its
+  /// turn, as its page may hold the close. The order of the closes stays, as Undo shows the row that closed last.
   private func closeEach(_ ids: [NodeID]) -> Int {
     let targets = SidebarSelection.bulkTargets(ids, in: sidebar)
     let holdsCurrent = { (node: NodeID) in self.currentNode.map(self.tabs(in: node).contains) ?? false }
     let ordered = targets.filter { !holdsCurrent($0) } + targets.filter(holdsCurrent)
     let archivedTabs = ordered.reduce(0) { count, node in
-      if case .today? = sidebar.section(containing: node) { count + tabs(in: node).count } else { count }
+      if case .today? = sidebar.section(containing: node), !closesElsewhere(node) { count + tabs(in: node).count }
+      else { count }
     }
     var run: [NodeID] = []
     for node in ordered {
@@ -119,7 +120,7 @@ extension ShellWindowController {
   /// A Today row that nothing holds back: `close(node:)` would archive it at once.
   private func isTodayRowWithoutPages(_ node: NodeID) -> Bool {
     guard case .today? = sidebar.section(containing: node), pendingArchives[node] == nil else { return false }
-    return tabs(in: node).allSatisfy { tabsByNode[$0] == nil }
+    return tabs(in: node).allSatisfy { tabsByNode[$0] == nil } && !closesElsewhere(node)
   }
 
   /// Archives rows without open pages in one call.
@@ -204,7 +205,8 @@ extension ShellWindowController {
         return
       }
       archiveAsOneUndo {
-        let archived = sidebar.section(containing: id).map { if case .today = $0 { below.count } else { 0 } } ?? 0
+        let leaving = below.count { !closesElsewhere($0) }
+        let archived = sidebar.section(containing: id).map { if case .today = $0 { leaving } else { 0 } } ?? 0
         for pane in below.reversed() { close(node: pane) }
         return archived
       }

@@ -728,7 +728,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// The pages close first, honouring leave-site prompts (week-3 Decision 11): a Today node is archived only once
   /// every page it shows has closed. While a close is held the row shows its closing state and the page stays
   /// mounted (the prompt is tab-modal on it); a cancelled prompt keeps the tab and nothing is archived. Another close
-  /// of a node already waiting does nothing.
+  /// of a node already waiting does nothing. A Today node whose page would ask in another window closes there
+  /// (`closeElsewhere`).
   public func close(node: NodeID) {
     let tabs: [NodeID]
     switch sidebar.node(node) {
@@ -739,7 +740,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     let open = tabs.compactMap { tabsByNode[$0] }
     switch sidebar.section(containing: node) {
     case .today?:
-      guard pendingArchives[node] == nil else { return }
+      guard pendingArchives[node] == nil, !closeElsewhere(node) else { return }
       rememberClose(of: node, pages: tabs, archived: true)               // BH-074: Cmd-Shift-T brings it back
       let holdsCurrent = currentNode.map(tabs.contains) ?? false
       guard !open.isEmpty else {
@@ -779,9 +780,11 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       guard let location = sidebar.parent(of: current) else { return nil }
       let siblings = sidebar.children(of: location)
       if let index = siblings.firstIndex(of: current) {
-        // A sibling whose own archive waits on its pages (a bulk close, BH-072) is leaving too.
+        // A sibling whose own archive waits on its pages (a bulk close, BH-072), here or in another window, is leaving
+        // too.
+        let windows = [self] + (otherWindows?() ?? [])
         let candidates = (siblings[(index + 1)...] + siblings[..<index].reversed())
-          .filter { pendingArchives[$0] == nil }
+          .filter { sibling in windows.allSatisfy { $0.pendingArchives[sibling] == nil } }
         if let tab = candidates.lazy.compactMap({ self.sidebar.firstTab(at: $0) }).first { return tab }
       }
       guard let container = location.containerNode else { return nil }
