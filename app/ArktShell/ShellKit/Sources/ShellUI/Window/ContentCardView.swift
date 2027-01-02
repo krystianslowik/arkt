@@ -5,7 +5,7 @@ import EngineAPI
 /// page to the continuous-corner radius and draws the hairline border. A CALayer border is composited
 /// above sublayers, so page content never covers the hairline.
 @MainActor
-public final class ContentCardView: NSView, PageControlsHost {
+public final class ContentCardView: NSView, PageControlsHost, LoadingEdgeHost {
   public let clipView = NSView()
   public private(set) var contentView: NSView?
   /// Covers the page inside `clipView` (rounded corners, hairline above it) while set; the first-run empty state.
@@ -69,7 +69,7 @@ public final class ContentCardView: NSView, PageControlsHost {
   /// The link status pill (#114), above the page at a bottom corner; created on first use.
   private(set) var statusPillView: StatusPillView?
   /// The loading line on the card's top edge (#649); created on first use.
-  private(set) var loadingEdge: LoadingEdgeView?
+  var loadingEdge: LoadingEdgeView?
   /// The pointer moved over the card, in the card's coordinates; set with the pill, which it keeps out of the way.
   var onPointerMoved: (@MainActor (CGPoint) -> Void)?
   /// The Peek draws this card on its way into its pane (#563): a layout pass leaves its transform and mask alone.
@@ -401,7 +401,7 @@ public final class ContentCardView: NSView, PageControlsHost {
     layoutZoomPill()
     layoutStatusPill()
     layoutToast()
-    loadingEdge?.place(in: clipView.bounds)
+    layoutLoadingEdge()
     let ring = ShellTokens.splitPaneFocusRingWidth
     paneFocusRing.frame = bounds.insetBy(dx: -ring, dy: -ring)
     // An explicit shadow path avoids an offscreen pass to derive the shadow shape from content alpha.
@@ -563,32 +563,12 @@ public final class ContentCardView: NSView, PageControlsHost {
 
   // MARK: Loading line (#649)
 
-  /// What VoiceOver says when the line appears, and the card's value while it shows.
-  static let loadingLabel = "Loading"
-
-  /// Shows the line on the top edge, inside the card's corners, above the page and the Toolbar.
-  func showLoadingEdge(reduceMotion: Bool) {
-    let edge = loadingEdge ?? LoadingEdgeView()
-    if loadingEdge == nil {
-      clipView.addSubview(edge, positioned: .above, relativeTo: nil)
-      loadingEdge = edge
-      applyLoadingEdgeColor()
-    }
-    edge.place(in: clipView.bounds)
-    edge.show(reduceMotion: reduceMotion)
-  }
-
-  /// Takes the line off at once.
-  func removeLoadingEdge() { loadingEdge?.takeDown() }
-
-  private func applyLoadingEdgeColor() {
-    guard let loadingEdge else { return }
-    let token = increaseContrast() ? ShellTokens.loadingEdgeIncreasedContrast : ShellTokens.loadingEdge
-    loadingEdge.setColor(token.resolve(ThemeFlavor(appearance: effectiveAppearance)).cgColor)
-  }
+  var loadingEdgeClip: NSView { clipView }
+  var loadingEdgeArea: CGRect { clipView.bounds }
+  var loadingEdgeFlavor: ThemeFlavor { ThemeFlavor(appearance: effectiveAppearance) }
 
   public override func accessibilityValue() -> Any? {
-    loadingEdge?.isShown == true ? Self.loadingLabel : super.accessibilityValue()
+    loadingEdgeValue ?? super.accessibilityValue()
   }
 
   public override func mouseMoved(with event: NSEvent) {
