@@ -798,7 +798,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// Engine tabs of nodes the sidebar no longer holds are closed; `.tabClosed` then drops the mappings. Runs inside
   /// change delivery, so it must not mutate the sidebar (closing a tab does not). The row is already gone (auto-archive,
   /// Delete Space, an import merge), so nothing could show a leave-site prompt for it: these closes never
-  /// ask (`closeWithoutAsking`), and for the window no page outlives its row (week-3 Decision 11).
+  /// ask, and for the window no page outlives its row (week-3 Decision 11). One that would lose something comes back
+  /// with a row (`closeWithoutAsking`).
   /// The handoff placeholder's row is gone (#356): the card shows nothing rather than "Move here" for a row that no
   /// longer exists.
   private func dropPlaceholderOfRemovedRow() {
