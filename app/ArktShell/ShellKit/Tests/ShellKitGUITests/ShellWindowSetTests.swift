@@ -276,6 +276,22 @@ final class ShellWindowSetTests: XCTestCase {
     XCTAssertFalse(set.autoArchiveExempt.contains(world.today[1]))
   }
 
+  /// A hidden Peek closes with its source and without a question, so text typed in it spares the source too.
+  func testATabWhoseHiddenPeekWouldHoldItsCloseIsExemptFromAutoArchive() throws {
+    let (set, engine, _, world) = try makeSet()
+    let window = set.openWindow(opensFirstTab: false)
+    window.activate(node: world.panes[0])
+    let source = try XCTUnwrap(window.currentTab)
+    window.peek.open(EngineWorld.url("peek"), from: source)
+    let peek = try XCTUnwrap(window.peek.session).tab
+    window.activate(node: world.today[0])
+    XCTAssertEqual(window.peek.hiddenPeeks[source]?.tab, peek)
+    XCTAssertFalse(set.autoArchiveExempt.contains(world.panes[0]))
+
+    engine.holdClose(peek)
+    XCTAssertTrue(set.autoArchiveExempt.isSuperset(of: [world.panes[0], world.split]))
+  }
+
   /// #117: a page that uses the camera, the microphone or a shared screen is spared like one that plays.
   func testATabOnACallIsExemptFromAutoArchive() throws {
     let (set, engine, _, world) = try makeSet()
@@ -293,5 +309,19 @@ final class ShellWindowSetTests: XCTestCase {
     XCTAssertTrue(set.autoArchiveExempt.contains(world.today[1]), "its video is on screen in its own window")
     engine.setPlayback(call, TabPlayback(state: .paused, pictureInPicture: .available))
     XCTAssertFalse(set.autoArchiveExempt.contains(world.today[1]))
+  }
+
+  /// A pinned tab keeps its own address while its page moves on. Unpinned from another window, the row still takes the
+  /// address of the page, or a relaunch would bring back the old one.
+  func testATabUnpinnedInAnotherWindowKeepsTheAddressOfItsPage() throws {
+    let (set, engine, source, world) = try makeSet()
+    let first = set.openWindow(opensFirstTab: false)
+    first.activate(node: world.pinned)
+    engine.navigate(try XCTUnwrap(first.currentTab), to: EngineWorld.url("moved-on"))
+    let second = set.openWindow(opensFirstTab: false)
+    second.togglePin(of: world.pinned)
+
+    guard case .tab(_, let url, _)? = source.node(world.pinned) else { return XCTFail("the row is gone") }
+    XCTAssertEqual(url, EngineWorld.url("moved-on"))
   }
 }

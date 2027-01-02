@@ -328,12 +328,11 @@ extension ShellWindowController {
     }
   }
 
-  /// Nodes auto-archive must skip this pass (Decision 11): a tab whose close would be held by a leave-site prompt, or
-  /// is held now, and the split it is a pane of. The next pass tries again.
+  /// Nodes auto-archive must skip this pass (Decision 11): a tab whose close, or that of the Peek it keeps hidden,
+  /// would be held by a leave-site prompt, or is held now, and the split it is a pane of. The next pass tries again.
   public var nodesHoldingClose: Set<NodeID> {
     var result: Set<NodeID> = []
-    for (node, tab) in tabsByNode {
-      guard let snapshot = engine.snapshot(of: tab), snapshot.wouldHoldClose || snapshot.isClosing else { continue }
+    for node in tabsByNode.keys where pageHoldsClose(node) {
       result.insert(node)
       if case .split(let split)? = sidebar.parent(of: node) { result.insert(split) }
     }
