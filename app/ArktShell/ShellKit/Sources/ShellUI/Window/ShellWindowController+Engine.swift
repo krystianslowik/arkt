@@ -305,6 +305,7 @@ extension ShellWindowController {
       for index in reportedClears.indices { reportedClears[index].rows.removeAll { $0 == target } }
       for other in pending.tabs { if let node = nodeByTab[other] { sidebarController.setClosing(node, false) } }
     }
+    tellReportedClears()
     if sidebar.node(node) == nil { engine.closeTab(tab, mode: .skipUnloadHandlers) }
   }
 
@@ -324,6 +325,7 @@ extension ShellWindowController {
       archive(target, heldCurrent: pending.heldCurrent && pending.space == currentSpace)
     }
     tellReportedClears()
+    pending.elsewhere?.window?.tellReportedClears()
     return true
   }
 

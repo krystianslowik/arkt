@@ -104,11 +104,7 @@ final class BulkArchiveRunTests: XCTestCase {
     func closeOneByOne(_ nodes: [UUID]) {
       let current = controller.currentNode
       let ordered = nodes.filter { $0 != current } + nodes.filter { $0 == current }
-      controller.archiveAsOneUndo {
-        let archivedTabs = ordered.filter { if case .today? = source.section(containing: $0) { true } else { false } }
-        ordered.forEach { controller.close(node: $0) }
-        return archivedTabs.count
-      }
+      controller.archiveAsOneUndo(ordered) { ordered.forEach { controller.close(node: $0) } }
     }
 
     var outcome: Outcome {

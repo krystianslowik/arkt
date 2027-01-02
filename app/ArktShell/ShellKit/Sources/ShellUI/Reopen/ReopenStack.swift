@@ -313,6 +313,14 @@ public struct ReopenStack: Sendable {
     items.contains { if case .batch(let batch) = $0 { batch.id == id } else { false } }
   }
 
+  /// The rows of batch `id` whose way back is their archive entry; nil when the batch is gone.
+  func archivedNodes(ofBatch id: UUID) -> Set<NodeID>? {
+    for case .batch(let batch) in items where batch.id == id {
+      return Set(batch.nodes.lazy.filter(\.isArchived).map(\.node))
+    }
+    return nil
+  }
+
   /// A parked copy closed on its own (its window closed): its item stays and reopens without history.
   public mutating func forget(parked tab: TabID) {
     items = items.map { item in

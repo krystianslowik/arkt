@@ -232,8 +232,36 @@ final class CloseRowElsewhereTests: XCTestCase {
     expectAsked(rows[3], page, "Cmd-W")
     XCTAssertEqual(today, without(rows[2], rows[4]))
     XCTAssertEqual(here.reopenStack.archivedNodes, [rows[2], rows[4]])
+    XCTAssertEqual(here.toasts.current?.text, "Archived 2 tabs", "what the Undo here brings back")
     XCTAssertTrue(engine.answerDialog(page, accept: true))
     XCTAssertEqual(today, without(rows[2], rows[3], rows[4]))
+    XCTAssertEqual(here.toasts.current?.text, "Archived 2 tabs", "the other window has the third")
+  }
+
+  /// The same in one window: the row that waits is not counted until it is gone.
+  func testTheToastCountsOnlyTheRowsThatWent() throws {
+    here.activate(node: rows[3])
+    let page = try XCTUnwrap(here.tabsByNode[rows[3]])
+    engine.holdClose(page)
+    here.activate(node: rows[0])
+    here.closeAll([rows[2], rows[3], rows[4]])
+    XCTAssertEqual(here.toasts.current?.text, "Archived 2 tabs")
+    XCTAssertTrue(engine.answerDialog(page, accept: true))
+    XCTAssertEqual(here.toasts.current?.text, "Archived 3 tabs", "one Undo brings all three back")
+    XCTAssertEqual(here.reopenStack.items.count, 1)
+    XCTAssertEqual(here.reopenStack.archivedNodes, [rows[2], rows[3], rows[4]])
+  }
+
+  func testTheToastDoesNotCountARowTheUserKeeps() throws {
+    here.activate(node: rows[3])
+    let page = try XCTUnwrap(here.tabsByNode[rows[3]])
+    engine.holdClose(page)
+    here.activate(node: rows[0])
+    here.closeAll([rows[2], rows[3]])
+    XCTAssertNil(here.toasts.current, "one tab went")
+    XCTAssertTrue(engine.answerDialog(page, accept: false))
+    XCTAssertNil(here.toasts.current)
+    XCTAssertTrue(here.reportedClears.isEmpty)
   }
 
   /// The current tab closes too: the tab shown next is not the one that waits, whose page would move here.
