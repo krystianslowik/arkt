@@ -190,6 +190,8 @@ with the Peek over the whole content area.
 - Full screen video inside a Peek goes full screen from the Peek; leaving full screen returns to the Peek.
 - A download started in a Peek goes to the normal Downloads; the Peek stays open.
 - Closing the source tab closes its Peek with it, and both reopen together with Cmd-Shift-T.
+- Closing a Today row whose page is open in another window, with a Peek there that would ask before it closes, closes
+  nothing: that window comes forward and shows the page with its Peek, as a Peek has no question of its own.
 - The source page navigating on its own (a redirect, a timer) does not close the Peek.
 - Very small windows: below a 600 pt wide content card, the controls move inside the card's top-right corner, on the
   page, so the card can use the full width less 24 pt each side. With the Toolbar on they sit 12 pt below its strip.
