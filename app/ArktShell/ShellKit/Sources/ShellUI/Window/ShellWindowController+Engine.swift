@@ -320,10 +320,7 @@ extension ShellWindowController {
       return true
     }
     pendingArchives[target] = nil
-    endCloseFromElsewhere(pending, of: target, isCancelled: false)
-    if sidebar.node(target) != nil, !archiveAndGoBack(target, pending) {   // gone: nothing to archive
-      archive(target, heldCurrent: pending.heldCurrent && pending.space == currentSpace)
-    }
+    finishClose(of: target, pending)
     tellReportedClears()
     pending.elsewhere?.window?.tellReportedClears()
     return true

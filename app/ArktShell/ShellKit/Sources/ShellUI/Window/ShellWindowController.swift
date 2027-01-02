@@ -96,6 +96,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// Archives waiting for their tabs to close (week-3 Decision 11): the node to archive, the tabs still open, and
   /// whether it held the current tab when Cmd-W was pressed.
   var pendingArchives: [NodeID: PendingArchive] = [:]
+  var questionsFromElsewhere = QuestionsFromElsewhere()
   /// Clears from the Library's board that still have something to tell there (#1271).
   var reportedClears: [ReportedClear] = []
   /// A tab came from outside this window's own UI: a link from another app, or a page the engine opened on its own.
@@ -1053,7 +1054,10 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       lifecycle.send(.closeCancelled)
       onRecoveryEligibilityChanged?()
     case .dialogRequested, .dialogEnded:
-      if case .dialogRequested(let dialog) = event { showForLeaveSite(dialog, in: slot) }      // #101
+      if case .dialogRequested(let dialog) = event {
+        if dialog.kind == .beforeUnload { noteShownBeforeQuestion(of: dialog.tab) }
+        showForLeaveSite(dialog, in: slot)                          // #101
+      }
       pagePrompts.makeRoom(for: event)
       javaScriptDialogs.handle(event)                               // #400
       if case .dialogRequested(let dialog) = event { showQuestionOfCloseElsewhere(of: dialog.tab) }

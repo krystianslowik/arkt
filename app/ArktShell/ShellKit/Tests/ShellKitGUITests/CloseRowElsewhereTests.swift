@@ -1,7 +1,7 @@
 import AppKit
 @testable import CoreBridge
 import EngineAPI
-import EngineAPITestSupport
+@testable import EngineAPITestSupport
 import SidebarModel
 import XCTest
 @testable import ShellUI
@@ -149,6 +149,64 @@ final class CloseRowElsewhereTests: XCTestCase {
     XCTAssertEqual(other.visibleNodes, [far])
   }
 
+  /// The page belongs to another profile than the one the other window shows.
+  func testTheOtherWindowGoesBackFromAPageOfAnotherProfile() throws {
+    set.closeAllForTesting()
+    var sidebar = SidebarModel.Sidebar()
+    let work = try sidebar.addProfile(name: "Work")
+    let home = sidebar.addSpace(title: "Home"), office = sidebar.addSpace(title: "Office", profile: work)
+    let near = try (0..<2).map {
+      try sidebar.addTab(url: URL(string: "https://example.com/h\($0)")!, title: "H", in: .today(home))
+    }
+    let far = try (0..<2).map {
+      try sidebar.addTab(url: URL(string: "https://example.com/w\($0)")!, title: "W", in: .today(office))
+    }
+    engine.openProfiles.insert(EngineProfileID(work))
+    source = ModelSidebarSource(sidebar: sidebar)
+    set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { [engine] in engine!.host(of: $0) })
+    set.configure = { [unowned self] in
+      $0.onArchive = { [unowned self] in source.archive($0, reason: .manual, at: .now) }
+    }
+    (here, other) = (set.openWindow(opensFirstTab: false), set.openWindow(opensFirstTab: false))
+    here.activate(node: near[0])
+    other.activate(node: far[0])
+    let page = try XCTUnwrap(other.tabsByNode[far[0]])
+    engine.holdClose(page)
+    other.activate(node: near[1])
+    here.close(node: far[0])
+    XCTAssertEqual(other.visibleNodes, [far[0]])
+    XCTAssertTrue(engine.answerDialog(page, accept: true))
+    XCTAssertEqual(other.currentSpace, home)
+    XCTAssertEqual(other.visibleNodes, [near[1]])
+  }
+
+  /// The user is on the page already when its question comes: a neighbor follows, not an empty card.
+  func testAPageShownBeforeItsQuestionLeavesItsNeighbor() throws {
+    engine.reportsLeaveSiteDialogs = false
+    let page = try openBehind(rows[3])
+    here.close(node: rows[3])
+    other.activate(node: rows[3])
+    other.handle(.dialogRequested(JavaScriptDialog(
+      id: DialogID(), tab: page, kind: .beforeUnload, title: "Leave site?", message: "", defaultPromptText: nil,
+      acceptTitle: "Leave", cancelTitle: "Stay")))
+    XCTAssertTrue(engine.answerDialog(page, accept: true))
+    XCTAssertEqual(other.visibleNodes, [rows[4]])
+  }
+
+  /// The user closed the row there and went to another tab: a close from here shows that question again.
+  func testARowThatAsksInTheOtherWindowAlreadyComesForward() throws {
+    let page = try openBehind(rows[3])
+    other.close(node: rows[3])
+    other.activate(node: rows[1])
+    here.window?.makeKeyAndOrderFront(nil)
+    here.close(node: rows[3])
+    expectAsked(rows[3], page, "asking already")
+    XCTAssertTrue(engine.answerDialog(page, accept: true))
+    XCTAssertEqual(other.visibleNodes, [rows[1]])
+    XCTAssertEqual(other.reopenStack.archivedNodes, [rows[3]])
+    XCTAssertTrue(here.reopenStack.isEmpty)
+  }
+
   /// Another tab chosen while the page asks stays.
   func testATabChosenDuringTheQuestionStays() throws {
     let page = try openBehind(rows[3])
@@ -264,6 +322,18 @@ final class CloseRowElsewhereTests: XCTestCase {
     XCTAssertTrue(here.reportedClears.isEmpty)
   }
 
+  /// Each answer shows the next question; after the last one the window is back on its tab, whatever the order.
+  func testSeveralQuestionsEndOnTheTabShownBeforeTheFirst() throws {
+    for (closed, isReversed) in [([rows[2], rows[3]], false), ([rows[4], rows[5]], true)] {
+      let pages = try closed.map { try openBehind($0) }
+      here.closeAll(closed)
+      for page in isReversed ? pages.reversed() : pages { XCTAssertTrue(engine.answerDialog(page, accept: true)) }
+      XCTAssertEqual(other.visibleNodes, [rows[1]], "the latest first: \(isReversed)")
+      XCTAssertTrue(other.reopenStack.archivedNodes.isSuperset(of: closed))
+    }
+    XCTAssertTrue(here.reopenStack.isEmpty)
+  }
+
   /// The current tab closes too: the tab shown next is not the one that waits, whose page would move here.
   func testTheNextTabIsNotOneThatWaitsInAnotherWindow() throws {
     let page = try openBehind(rows[3])
@@ -342,6 +412,38 @@ final class CloseRowElsewhereTests: XCTestCase {
     XCTAssertTrue(other.visibleNodes.contains(rows[5]))
     XCTAssertTrue(engine.answerDialog(pane, accept: true))
     XCTAssertNil(source.node(split))
+  }
+
+  /// A question keeps one pane's page in the first window while the other window shows the split, so each window has a
+  /// page that would ask. Both ask, one after the other.
+  func testASplitWithAPageInEachWindowAsksInBoth() throws {
+    for answer in [true, false] {
+      let pair = answer ? [rows[2], rows[3]] : [rows[4], rows[5]]
+      try source.addToSplit(.existing(pair[1]), target: pair[0], at: 1, orientation: .horizontal)
+      guard case .split(let split)? = source.parent(of: pair[0]) else { return XCTFail("no split") }
+      here.activate(node: pair[0])
+      let first = try XCTUnwrap(here.tabsByNode[pair[0]]), second = try XCTUnwrap(here.tabsByNode[pair[1]])
+      engine.holdClose(first)
+      engine.holdClose(second)
+      here.close(node: pair[0])
+      other.activate(node: pair[1])
+      XCTAssertTrue(engine.answerDialog(first, accept: false))
+      XCTAssertEqual(here.tabsByNode[pair[0]], first, "fixture")
+      XCTAssertEqual(other.tabsByNode[pair[1]], second, "fixture")
+
+      here.close(node: split)
+      XCTAssertTrue(engine.answerDialog(first, accept: true))
+      XCTAssertNotNil(source.node(split), "the other page asks first")
+      XCTAssertEqual(engine.snapshot(of: second)?.isClosing, true)
+      XCTAssertNotNil(other.javaScriptDialogs.panel(for: second))
+      XCTAssertNotNil(here.currentTab, "this window shows a tab meanwhile")
+      XCTAssertTrue(engine.answerDialog(second, accept: answer))
+      XCTAssertEqual(source.node(split) == nil, answer)
+      XCTAssertEqual(engine.snapshot(of: second) == nil, answer)
+      XCTAssertFalse(unasked.contains(second))
+      XCTAssertEqual(other.reopenStack.archivedNodes.contains(split), answer)
+      XCTAssertFalse(here.reopenStack.archivedNodes.contains(split))
+    }
   }
 
   /// Archive Below on a pane closes the panes below it one by one; the one that waits is not counted.
