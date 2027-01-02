@@ -41,7 +41,7 @@ final class FinishingPagesTests: XCTestCase {
       let work = try sidebar.addProfile(name: "Work")
       workSpaces = (0..<count).map { sidebar.addSpace(title: "Office \($0)", profile: work) }
       below = try sidebar.addTab(url: URL(string: "https://example.com/below")!, title: "B",
-                                 in: .pinned(hasTabBelow ? space : workSpaces[0]))
+                                 in: .pinned(hasTabBelow ? space : workSpaces[count - 1]))
       workTab = try sidebar.addTab(url: URL(string: "https://example.com/w")!, title: "W", in: .today(workSpaces[0]))
       engine.openProfiles.insert(EngineProfileID(work))
       engine.reportsLeaveSiteDialogs = true
@@ -435,12 +435,14 @@ final class FinishingPagesTests: XCTestCase {
     f.set.closeAllForTesting()
   }
 
-  /// The same in a profile at the back, where the window shows nothing of it: it stays in its Space.
+  /// The same in a profile at the back, where the window shows nothing of it: it stays in its Space, also when the page
+  /// has closed and the engine takes the next one there.
   func testAPageBroughtForwardInAProfileAtTheBackIsNotFollowed() throws {
-    let f = try Fixture(workSpaces: 2)
+    let f = try Fixture(workSpaces: 2, hasTabBelow: false)
     f.engine.leavingHandlersHang = true
     let window = f.window()
     let page = try f.page(f.workTab, in: window, listens: true)
+    let next = try f.page(f.below, in: window, listens: false)
     let slot = window.slot(ofTab: page)
     window.activate(node: f.rows[0])
     XCTAssertFalse(slot === window.frontSlot)
@@ -449,7 +451,7 @@ final class FinishingPagesTests: XCTestCase {
     XCTAssertEqual(slot.activeTab, page, "the engine's page there is known")
     f.engine.giveUpOnHandlers(of: page)
     turns()
-    XCTAssertNil(slot.activeTab)
+    XCTAssertEqual(slot.activeTab, next)
     XCTAssertEqual(window.currentNode, f.rows[0])
     f.set.closeAllForTesting()
   }
