@@ -288,10 +288,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   var pasteboard: NSPasteboard = .general
   /// The one-off Copy URL tip (BH-196, #404); the window set hands every window the app's stored one.
   public var copyLinkEducation: CopyLinkEducation = .ephemeral()
-  /// Where the sidebar width and hidden state are saved on change (#331).
+  /// Where the sidebar width and hidden state are saved on change (#331), by the window with `savesSession`.
   let sidebarStateStore: SidebarWindowStateStore
-  /// False for a window that is not the one a relaunch restores: its changes must not overwrite the saved state.
-  var savesSidebarState = true
   /// Where the window's session (frame, Space, tabs) is saved on change (#116).
   let sessionStore: WindowSessionStore
   /// False for a window that is not the one a relaunch restores, and while a quit has written the final state.

@@ -85,7 +85,7 @@ public final class ShellWindowSet {
   private var recoveryTabOrder: [TabID] = []
   private var recoveryRecordingStopped = false
   private var windows: [ShellWindowController] = []
-  /// True once the session's first window adopted the saved sidebar state (#331); later windows keep the defaults.
+  /// True once the first window adopted the saved sidebar state (#331).
   private var adoptedSavedSidebarState = false
   /// The window that restores and saves the session: the first one built, then the one that took over from it.
   private weak var sessionWindow: ShellWindowController?
@@ -726,6 +726,7 @@ public final class ShellWindowSet {
     sessionWindow = next
     next.savesSession = true
     next.saveSession()
+    next.saveSidebarState()                          // #331: the sidebar of the same window
   }
 
   // MARK: Little Arkt (#314)
@@ -1212,13 +1213,11 @@ public final class ShellWindowSet {
     downloads?.attach(to: controller)
     sidebarBanner?.attach(to: controller)
     if let boosts { controller.boosts = WindowBoosts(center: boosts, owner: controller) }
-    // #331: the session's first window is the one a relaunch restores; it opens on the saved sidebar state. Later
-    // windows (New Window, a Dock reopen) keep the defaults.
-    if !adoptedSavedSidebarState {
+    // #331: the first window, and any that saves the session because no normal window is open, opens on the saved
+    // sidebar state. A window next to another keeps the defaults.
+    if !adoptedSavedSidebarState || isRestored {
       adoptedSavedSidebarState = true
       controller.adoptSavedSidebarState()
-    } else {
-      controller.savesSidebarState = false
     }
     return controller
   }
