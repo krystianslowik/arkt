@@ -1,6 +1,7 @@
 import AppKit
 import EngineAPITestSupport
 @testable import Motion
+import SidebarModel
 import XCTest
 @_spi(Smoke) @testable import ShellUI
 
@@ -32,6 +33,7 @@ final class SpaceRowsAheadTests: XCTestCase {
   private func makeWindow() {
     controller = ShellWindowController(engine: InMemoryEngine(), sidebar: sidebar)
     pager.drawAhead.timerForTesting = { _ in }             // it builds rows too, after a second
+    pager.reduceMotionForTesting = false                   // whatever this Mac is set to
     ahead.isMoving = { [unowned self] in moving }
     ahead.hasQueuedInput = { [unowned self] in queuedInput }
   }
@@ -46,8 +48,9 @@ final class SpaceRowsAheadTests: XCTestCase {
 
   /// Shows the window at Space 4, with a timer stepped by hand. Every other page waits, but page 0 has rows
   /// already: it was the shown one when the window was made.
-  private func open() {
+  private func open(sidebarVisible: Bool = true) {
     makeWindow()
+    controller.rootView.sidebarVisible = sidebarVisible
     ahead.stop()
     ahead.timerForTesting = { [unowned self] in delay = $0 }
     controller.sidebarController.showSpace(sidebar.spaceOrder[4])
@@ -186,10 +189,13 @@ final class SpaceRowsAheadTests: XCTestCase {
     layout()
     XCTAssertEqual(built, [], "a change builds nothing by itself")
     ahead.fire()
-    let page = try XCTUnwrap(pager.pages[3] as? SpacePageView)
-    let row = page.outlineController.row(for: pinned)
-    let cell = page.outlineView.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarTabCellView
-    XCTAssertNotNil(cell)
+    XCTAssertTrue(try hasCell(pinned, onPage: 3))
+  }
+
+  private func hasCell(_ tab: NodeID, onPage index: Int) throws -> Bool {
+    let page = try XCTUnwrap(pager.pages[index] as? SpacePageView)
+    let row = page.outlineController.row(for: tab)
+    return page.outlineView.view(atColumn: 0, row: row, makeIfNecessary: false) is SidebarTabCellView
   }
 
   func testSpacesAddedAndDeletedWhileOthersWait() {
@@ -220,6 +226,76 @@ final class SpaceRowsAheadTests: XCTestCase {
     XCTAssertEqual(delay, 0)
     pages.removeFromSuperview()
     window.close()
+  }
+
+  /// AppKit makes no rows under a hidden sidebar: a page built there would be empty and count as done.
+  func testASidebarHiddenRightAfterTheStartBuildsItsSpacesWhenItShows() {
+    open()
+    controller.toggleSidebarVisibility(nil)
+    layout()
+    ahead.fire()
+    XCTAssertNil(delay, "nothing runs while it is hidden")
+    XCTAssertFalse(ahead.isEmpty)
+    controller.toggleSidebarVisibility(nil)
+    XCTAssertEqual(delay, 0)
+    for _ in 0..<8 { ahead.fire() }
+    XCTAssertEqual(built, [1, 2, 3, 5, 6, 7, 8])
+  }
+
+  func testASidebarHiddenSinceTheLastTimeBuildsItsSpacesWhenItShows() {
+    open(sidebarVisible: false)
+    XCTAssertTrue(pager.isHiddenOrHasHiddenAncestor, "fixture")
+    XCTAssertNil(delay)
+    controller.sidebarController.goToSpace(at: 0)          // a switch prepares pages too
+    pager.jump(to: 4)
+    controller.toggleSidebarVisibility(nil)
+    layout()
+    for _ in 0..<9 { ahead.fire() }
+    XCTAssertEqual(built, [1, 2, 3, 5, 6, 7, 8])
+    XCTAssertTrue(ahead.isEmpty)
+  }
+
+  func testRowsChangedUnderAHiddenSidebarAreBuiltWhenItShows() throws {
+    open()
+    for _ in 0..<8 { ahead.fire() }
+    controller.toggleSidebarVisibility(nil)
+    layout()
+    let url = try XCTUnwrap(URL(string: "https://b.example/"))
+    let pinned = sidebar.addTab(url: url, title: "New", in: .pinned(sidebar.spaceOrder[3]))
+    layout()
+    controller.toggleSidebarVisibility(nil)
+    layout()
+    for _ in 0..<8 where delay != nil { ahead.fire() }
+    XCTAssertTrue(try hasCell(pinned, onPage: 3))
+  }
+
+  func testNothingIsBuiltWhileTheSidebarComesOut() {
+    open()
+    controller.toggleSidebarVisibility(nil)
+    moving = true
+    controller.toggleSidebarVisibility(nil)
+    ahead.fire()
+    XCTAssertEqual(built, [])
+    XCTAssertEqual(delay, SpaceRowsAhead.retry)
+    moving = false
+    ahead.fire()
+    XCTAssertEqual(built, [3])
+  }
+
+  /// A width of zero starts the first layout over.
+  func testARowChangedAfterAWidthOfZeroIsBuilt() throws {
+    open()
+    for _ in 0..<8 { ahead.fire() }
+    let frame = pager.frame
+    pager.frame.size.width = 0
+    pager.layoutSubtreeIfNeeded()
+    pager.frame = frame
+    pager.layoutSubtreeIfNeeded()
+    XCTAssertTrue(ahead.isEmpty, "the pages have their rows")
+    let url = try XCTUnwrap(URL(string: "https://b.example/"))
+    let pinned = sidebar.addTab(url: url, title: "New", in: .pinned(sidebar.spaceOrder[3]))
+    layout()
+    XCTAssertTrue(try hasCell(pinned, onPage: 3))
   }
 
   func testAClosedWindowBuildsNothingMore() {

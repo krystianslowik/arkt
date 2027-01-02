@@ -346,7 +346,8 @@ in a batch most of them are only printed.
 
 `StartSpeedTests/testRealistic` limits the main thread's instructions from the loaded sidebar to the first frame
 (`start.window.realistic.instructions`), in a debug build and only for the first window of a process: run the class
-alone.
+alone. Its `AtOnce` tests limit the pass that begins the first swipe or switch after that frame (`firstPassMillion`), in
+any window.
 
 Frame-time gates (no frame over 8.6 ms at 120 Hz: Space pager, split divider and reflow, sidebar reveal, Peek) apply
 this rule through `PacingEnvironment.checkFrameGate`. Every run measures and prints a `<name>.pacing` summary line per

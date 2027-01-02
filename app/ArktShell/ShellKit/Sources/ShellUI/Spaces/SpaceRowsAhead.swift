@@ -10,7 +10,7 @@ import Motion
 ///
 /// The pages a swipe can show (`SpacePagerView.beginTracking`) come first and wait only for input. Those further away
 /// also wait while something moves. A swipe or a switch builds the pages it needs by itself, at once, and this goes on
-/// when the strip rests again.
+/// when the strip rests again. Under a hidden sidebar no page can build its rows: they wait until it shows.
 @MainActor
 final class SpaceRowsAhead {
   /// After input that is not handled yet, or while something moves.
@@ -26,6 +26,8 @@ final class SpaceRowsAhead {
   private var passEnd: CFRunLoopObserver?
   /// `fire()` is under way: a timer or a layout inside its look for input starts nothing.
   private var isFiring = false
+  /// The sidebar just came out: even the nearest page waits for its motion.
+  private var waitsForRest = false
 
   /// Tests: takes the timer's place; gets the delay, or nil when nothing waits. The test calls `fire()`.
   var timerForTesting: (@MainActor (TimeInterval?) -> Void)?
@@ -51,8 +53,8 @@ final class SpaceRowsAhead {
   /// Pages that left the pager: a new page may get the address of one.
   func pagesChanged() { waiting.formIntersection((pager?.pages ?? []).map(ObjectIdentifier.init)) }
 
-  /// The strip rests, the pager came into a window, or pages were added. The first page is built after the frame of
-  /// the run loop pass under way: a timer set now would fire before it.
+  /// The strip rests, the pager came into a window or shows again, or pages were added. The first page is built after
+  /// the frame of the run loop pass under way: a timer set now would fire before it.
   func request() {
     guard timer == nil, passEnd == nil, !isFiring, !waiting.isEmpty, canBuild else { return }
     if let timerForTesting { return timerForTesting(0) }
@@ -74,7 +76,8 @@ final class SpaceRowsAhead {
     defer { isFiring = false }
     let hasInput = hasQueuedInput()
     guard canBuild, let (page, distance) = nearest else { return stop() }        // the strip's rest asks again
-    if hasInput || (distance > Self.reach && isMoving()) { return setTimer(Self.retry) }
+    if hasInput || ((waitsForRest || distance > Self.reach) && isMoving()) { return setTimer(Self.retry) }
+    waitsForRest = false
     build(page)
     if waiting.isEmpty { stop() } else { setTimer(0) }
   }
@@ -85,7 +88,10 @@ final class SpaceRowsAhead {
     stop()
   }
 
-  private var canBuild: Bool { pager.map { $0.window != nil && !$0.isInteracting } ?? false }
+  private var canBuild: Bool {
+    guard let pager else { return false }
+    return pager.window != nil && !pager.isInteracting && !pager.isHiddenOrHasHiddenAncestor
+  }
 
   private func build(_ page: Int) {
     guard let pager else { return }
@@ -113,6 +119,12 @@ final class SpaceRowsAhead {
     }
     RunLoop.main.add(timer, forMode: .default)
     self.timer = timer
+  }
+
+  /// The hidden sidebar shows again.
+  func sidebarShown() {
+    waitsForRest = true
+    request()
   }
 
   /// Nothing more is built until the next `request()`.

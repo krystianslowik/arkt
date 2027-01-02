@@ -197,8 +197,8 @@ public final class SpacePagerView: NSView {
       }
       // First layout (window open): the parked pages build their visible rows right after the first frame, which does
       // not wait for them. A resize builds what is missing here, never in a switch's frames (#297). Pages with rows
-      // already are a cheap check.
-      if isFirst { rowsAhead.add(pages.filter(\.isHidden)) }
+      // already are a cheap check; they stay out of the wait, or a later change of their rows would be missed.
+      if isFirst { rowsAhead.add(pages.filter { $0.isHidden && !preparedPages.contains(ObjectIdentifier($0)) }) }
       for (i, page) in pages.enumerated() where !rowsAhead.contains(page) { preparePageForDisplay(i) }
     }
     prepareChangedPagesAtRest()
@@ -358,6 +358,11 @@ public final class SpacePagerView: NSView {
     guard pages.indices.contains(i), pageWidth > 0 else { return }
     let view = pages[i]
     guard let page = view as? SpacePagerPage, view.isHidden else { return }
+    // Under a hidden sidebar AppKit makes no rows: the page waits until the sidebar shows.
+    guard !isHiddenOrHasHiddenAncestor else {
+      if !preparedPages.contains(ObjectIdentifier(view)) { rowsAhead.add([view]) }
+      return
+    }
     rowsAhead.remove(view)
     guard preparedPages.insert(ObjectIdentifier(view)).inserted else { return }
     if stripGeometryIsStale { syncStripFrame() }
@@ -553,9 +558,10 @@ public final class SpacePagerView: NSView {
     for observer in focusObservers { NotificationCenter.default.removeObserver(observer) }
   }
 
-  /// The hidden sidebar came back: its pages can be drawn again.
+  /// The hidden sidebar came back: its pages can build their rows and be drawn again.
   public override func viewDidUnhide() {
     super.viewDidUnhide()
+    rowsAhead.sidebarShown()
     drawAhead.request()
   }
 

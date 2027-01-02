@@ -13,7 +13,8 @@ import XCTest
 /// `StartSpeedTests` of ArktCore: only the app links both.
 ///
 /// Only the first window of a process costs what a start costs, so read the numbers with one test in a process
-/// (`first=yes`). Only the instructions of `testRealistic` have a limit.
+/// (`first=yes`). Only instructions have a limit: those of `testRealistic`, and those of a first move right
+/// after the first frame.
 @MainActor
 final class StartSpeedTests: XCTestCase {
   private static var isFirst = true
@@ -33,7 +34,19 @@ final class StartSpeedTests: XCTestCase {
   func testSwitchSoon() async throws { try await start(.realistic, then: .next, after: 0.3) }
   func testSwitchToTheFirstSpaceAtOnce() async throws { try await start(.realistic, then: .first, after: 0) }
 
-  private enum FirstMove: String { case swipe, next, first }
+  private enum FirstMove: String {
+    case swipe, next, first
+
+    /// The main thread's instructions in the pass that begins the move right after the first frame, in millions in a
+    /// debug build: a fifth more than measured (249, 212 and 502; a tenth less in a later window of the process).
+    var limit: Double {
+      switch self {
+      case .swipe: 300
+      case .next: 255
+      case .first: 605
+      }
+    }
+  }
 
   private func start(_ data: StartData, rests: Bool = false, then move: FirstMove? = nil, after delay: Double = 0)
     async throws {
@@ -161,6 +174,7 @@ final class StartSpeedTests: XCTestCase {
     let milliseconds = ProcessInfo.processInfo.environment["ARKT_START_DELAY_MS"].flatMap(Double.init)
     let delay = milliseconds.map { $0 / 1000 } ?? delay
     let pager = controller.pager
+    pager.reduceMotionForTesting = false                   // whatever this Mac is set to
     let before = MainThreadBusyProbe(capacity: 4096), probe = MainThreadBusyProbe(capacity: 4096)
     let rows = Self.realizedRows(pager)
     before.start()
@@ -174,6 +188,14 @@ final class StartSpeedTests: XCTestCase {
     let from = pager.index
     let start = ThreadInstructions.now()
     probe.start()
+    // The pass of the move builds the rows it needs and draws them.
+    var firstPass: UInt64?
+    let passEnd = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, false,
+                                                     CFIndex.max) { _, _ in
+      firstPass = UInt64(ThreadInstructions.now() - start)
+    }
+    CFRunLoopAddObserver(CFRunLoopGetMain(), passEnd, .commonModes)
+    defer { CFRunLoopObserverInvalidate(passEnd) }
     switch move {
     case .next: controller.nextSpace(nil)
     case .first: controller.sidebarController.goToSpace(at: 0)
@@ -193,11 +215,14 @@ final class StartSpeedTests: XCTestCase {
     let longest = passes.sorted(by: >).prefix(3).map { String(format: "%.1f", $0) }.joined(separator: ",")
     let waiting = before.spans.map { $0.cpu * 1000 }.filter { $0 > 0.5 }.map { String(format: "%.1f", $0) }
     print(String(format: "start.move kind=%@ delayMs=%.0f firstPassMs=%.1f firstPassEndsMs=%.1f longestMs=%@ "
-                   + "million=%.0f rows=%d,%d,%d",
-                 move.rawValue, delay * 1000, passes.first ?? 0, reached, longest,
+                   + "firstPassMillion=%.1f million=%.0f rows=%d,%d,%d",
+                 move.rawValue, delay * 1000, passes.first ?? 0, reached, longest, Double(firstPass ?? 0) / 1e6,
                  Double(ThreadInstructions.now() - start) / 1e6, rows, rowsBefore, Self.realizedRows(pager))
             + " beforeMs=\(waiting.joined(separator: ","))")
     XCTAssertNotEqual(pager.index, from)
+    guard delay == 0, _isDebugAssertConfiguration(), ThreadInstructions.now() > 0 else { return }
+    let million = Double(try XCTUnwrap(firstPass, "the pass of the move ended")) / 1e6
+    XCTAssertLessThan(million, move.limit, "the first move after a start runs more instructions (millions)")
   }
 
   private static func runMainLoop(for seconds: Double) { CFRunLoopRunInMode(.defaultMode, seconds, false) }
