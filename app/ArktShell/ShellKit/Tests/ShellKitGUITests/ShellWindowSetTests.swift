@@ -310,4 +310,18 @@ final class ShellWindowSetTests: XCTestCase {
     engine.setPlayback(call, TabPlayback(state: .paused, pictureInPicture: .available))
     XCTAssertFalse(set.autoArchiveExempt.contains(world.today[1]))
   }
+
+  /// A pinned tab keeps its own address while its page moves on. Unpinned from another window, the row still takes the
+  /// address of the page, or a relaunch would bring back the old one.
+  func testATabUnpinnedInAnotherWindowKeepsTheAddressOfItsPage() throws {
+    let (set, engine, source, world) = try makeSet()
+    let first = set.openWindow(opensFirstTab: false)
+    first.activate(node: world.pinned)
+    engine.navigate(try XCTUnwrap(first.currentTab), to: EngineWorld.url("moved-on"))
+    let second = set.openWindow(opensFirstTab: false)
+    second.togglePin(of: world.pinned)
+
+    guard case .tab(_, let url, _)? = source.node(world.pinned) else { return XCTFail("the row is gone") }
+    XCTAssertEqual(url, EngineWorld.url("moved-on"))
+  }
 }
