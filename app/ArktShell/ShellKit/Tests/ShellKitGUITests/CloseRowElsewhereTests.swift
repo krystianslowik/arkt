@@ -223,6 +223,25 @@ final class CloseRowElsewhereTests: XCTestCase {
     XCTAssertNil(source.node(split))
   }
 
+  /// Archive Below on a pane closes the panes below it one by one; the one that waits is not counted.
+  func testArchiveBelowInASplitAsksForItsPane() throws {
+    for (index, row) in rows[3...].enumerated() {
+      try source.addToSplit(.existing(row), target: rows[2], at: index + 1, orientation: .horizontal)
+    }
+    other.activate(node: rows[4])
+    let pane = try XCTUnwrap(other.tabsByNode[rows[4]])
+    engine.holdClose(pane)
+    other.activate(node: rows[1])
+    here.perform(.archiveBelow(rows[2]))
+    XCTAssertNil(source.node(rows[3]))
+    XCTAssertNil(source.node(rows[5]))
+    XCTAssertNotNil(source.node(rows[4]))
+    XCTAssertFalse(unasked.contains(pane))
+    XCTAssertEqual(here.toasts.current?.text, "Archived 2 tabs")
+    XCTAssertTrue(engine.answerDialog(pane, accept: true))
+    XCTAssertNil(source.node(rows[4]))
+  }
+
   /// A Peek closes with its page and has no question of its own: its window shows it, and nothing closes.
   func testAPeekThatWouldAskIsShownAndKept() throws {
     for isHidden in [true, false] {

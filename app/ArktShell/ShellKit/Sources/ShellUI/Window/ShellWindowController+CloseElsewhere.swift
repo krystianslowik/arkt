@@ -7,7 +7,7 @@ extension ShellWindowController {
   /// asking now. Nil when no such question waits elsewhere, and while a page of `row` here would ask: this window asks
   /// then.
   private func questionElsewhere(for row: NodeID) -> (window: ShellWindowController, tab: NodeID)? {
-    let tabs = tabs(in: row)
+    let tabs = self.tabs(in: row)
     guard !tabs.contains(where: pageHoldsClose) else { return nil }
     for window in otherWindows?() ?? [] where !window.isPrivateWindow && !window.isClosed {
       // A Peek first: it goes with its page without a question, so its row must not close.
@@ -38,7 +38,7 @@ extension ShellWindowController {
 
   /// Whether the Peek over the page of `node`, open or hidden, would ask before it closes.
   private func peekHoldsClose(_ node: NodeID) -> Bool {
-    if let session = peek.session, session.source == engineTab(of: node) { return holdsClose(session.tab) }
+    if let session = peek.session, session.source == engineTab(of: node) { return pageHoldsClose(session.tab) }
     return hiddenPeekHoldsClose(node)
   }
 }
