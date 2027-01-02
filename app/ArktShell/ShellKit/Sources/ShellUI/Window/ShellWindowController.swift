@@ -151,6 +151,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   var finishingPages: [TabID: FinishingPage] = [:]
   /// Pages that stay without a question if they ask before they close (`closeUnlessItAsks`).
   var quietCloses: Set<TabID> = []
+  var isAppQuitting = false
   /// A blank or incognito window (#487): its pages have no sidebar rows, so nothing it opens reaches the shared
   /// sidebar.
   var isPrivateWindow = false

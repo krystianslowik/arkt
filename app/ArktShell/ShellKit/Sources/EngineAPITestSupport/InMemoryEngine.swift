@@ -923,6 +923,7 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
     if page.mayAskBeforeClosing { return hold(page.id, .tab(reason)) }
     guard page.wouldHoldClose else { return removeTab(page.id, reason: reason) }
     snapshots[page.id]?.isClosing = true
+    if leavingHandlersHang { return }
     Task { if snapshots[page.id] != nil { removeTab(page.id, reason: reason) } }
   }
 
@@ -991,6 +992,14 @@ public final class InMemoryEngine: EngineClient, EngineExtensions, EngineImporti
   /// Test driver: the page registers a `pagehide` handler and no `beforeunload` one, as analytics do: its close is held
   /// for the moment the handler runs and never asks. A window close and a quit run such handlers at once here.
   public func listenForLeaving(_ id: TabID) { snapshots[id]?.wouldHoldClose = true }
+
+  /// Test hook: such a handler does not end on its own, until the engine gives up on it (`giveUpOnHandlers`).
+  public var leavingHandlersHang = false
+
+  /// Test driver: the engine's limit for the handlers of a closing page is over.
+  public func giveUpOnHandlers(of id: TabID) {
+    if snapshots[id]?.isClosing == true { removeTab(id, reason: .client) }
+  }
 
   /// Test driver: answers the tab's leave-site dialog, as the user would in Chromium's own dialog; the shell's panel
   /// answers through `respond(to:)`, which comes here. False when no close is held there. A reported leave-site

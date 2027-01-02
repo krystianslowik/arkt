@@ -18,7 +18,7 @@ struct FinishingPage {
 /// saves then is saved.
 ///
 /// The engine said before that such a page will not ask. If it does (someone typed in between), it stays, no question
-/// shows, and its row comes back with it. Nothing tells that it will not ask, so waiting for it would mean keeping
+/// shows, and its row comes back with it; not while the window closes or the app quits, which it would hold up. Nothing tells that it will not ask, so waiting for it would mean keeping
 /// every row until its page has closed.
 extension ShellWindowController {
   func closeWithoutAsking(_ tab: TabID) {
@@ -48,7 +48,7 @@ extension ShellWindowController {
       // Nothing took its place, so the engine picks a tab only now.
       if slot.activeTab == nil, hasPages(in: slot) { expectEngineReactivation(in: slot) }
     case .dialogRequested(let dialog):
-      let stays = dialog.kind == .beforeUnload && page.row != nil
+      let stays = dialog.kind == .beforeUnload && page.row != nil && !isWindowCloseRequested && !isAppQuitting
       if stays { finishingPages[tab]?.stays = true }
       engine.respond(to: dialog.id, accepted: dialog.kind == .beforeUnload && !stays, userInput: nil)
     case .closeCancelled:
@@ -68,7 +68,8 @@ extension ShellWindowController {
   }
 
   /// The page asked after all: its row comes back from the Archive, and no Undo brings it a second time. Without one to
-  /// have (it was not archived, or an Undo gave it another page) the page gets a Today row of its own.
+  /// have (it was not archived, or an Undo gave it another page) the page gets a Today row of its own, in a Space of
+  /// its profile. With that profile gone it closes.
   private func bringBack(_ tab: TabID, in slot: EngineWindowSlot) {
     guard let page = finishingPages.removeValue(forKey: tab), let row = page.row, !isClosed,
           engine.snapshot(of: tab) != nil else { return }
@@ -105,5 +106,12 @@ extension ShellWindowController {
     default: break
     }
     return false
+  }
+}
+
+extension ShellWindowSet {
+  /// The app began to quit, or the quit was cancelled.
+  public func appQuits(_ quits: Bool) {
+    for window in controllers { window.isAppQuitting = quits }
   }
 }

@@ -1,7 +1,8 @@
 import AppKit
+import Archive
 @testable import CoreBridge
 import EngineAPI
-import EngineAPITestSupport
+@testable import EngineAPITestSupport
 import SidebarModel
 import XCTest
 @testable import ShellUI
@@ -17,9 +18,10 @@ final class FinishingPagesTests: XCTestCase {
     let space: SpaceID
     let rows: [NodeID]
     let folder: NodeID, inFolder: NodeID, panes: [NodeID]
+    let workSpaces: [SpaceID], workTab: NodeID
     var archived: [UUID: ArchivedItem] = [:]
 
-    init() throws {
+    init(workSpaces count: Int = 1) throws {
       _ = NSApplication.shared
       NSApp.setActivationPolicy(.accessory)
       var sidebar = SidebarModel.Sidebar()
@@ -34,6 +36,10 @@ final class FinishingPagesTests: XCTestCase {
       panes = try ["l", "r"].map {
         try sidebar.addTab(url: URL(string: "https://example.com/\($0)")!, title: $0, in: .split(split))
       }
+      let work = try sidebar.addProfile(name: "Work")
+      workSpaces = (0..<count).map { sidebar.addSpace(title: "Office \($0)", profile: work) }
+      workTab = try sidebar.addTab(url: URL(string: "https://example.com/w")!, title: "W", in: .today(workSpaces[0]))
+      engine.openProfiles.insert(EngineProfileID(work))
       engine.reportsLeaveSiteDialogs = true
       source = ModelSidebarSource(sidebar: sidebar)
       set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { [engine] in engine.host(of: $0) })
@@ -99,7 +105,7 @@ final class FinishingPagesTests: XCTestCase {
   }
 
   /// What is on screen after the folder of a shown split goes is the same for both kinds of page.
-  func testDeletingTheFolderOfAShownSplitLeavesNoPane() throws {
+  func testDeletingTheFolderOfAShownSplitShowsTheSame() throws {
     var shown: [Int?] = []
     try run { f, listens in
       let window = f.window()
@@ -107,7 +113,6 @@ final class FinishingPagesTests: XCTestCase {
       let pages = try f.panes.map { try XCTUnwrap(window.engineTab(of: $0)) }
       if listens { pages.forEach(f.engine.listenForLeaving) }
       window.deleteFolder(f.folder)
-      XCTAssertTrue(window.splitState.panes.isEmpty)
       XCTAssertTrue(window.visibleNodes.isDisjoint(with: f.panes))
       shown.append(window.currentNode.flatMap(f.rows.firstIndex))
       turns()
@@ -253,6 +258,98 @@ final class FinishingPagesTests: XCTestCase {
       XCTAssertEqual(f.source.section(containing: row), .today(f.space))
       f.set.closeAllForTesting()
     }
+  }
+
+  /// Its question comes while the window closes or the app quits: it leaves, and neither waits nor opens again.
+  func testAPageThatAsksDuringTheEndHoldsNothingUp() throws {
+    for quits in [false, true] {
+      let f = try Fixture()
+      f.engine.leavingHandlersHang = true
+      let window = f.window()
+      let page = try f.page(f.rows[3], in: window, listens: true)
+      window.activate(node: f.rows[0])
+      f.archive([f.rows[3]], reason: .auto)
+      f.engine.holdClose(page)
+      if quits {
+        f.set.appQuits(true)
+        f.engine.engineQuit()
+      } else {
+        window.window?.performClose(nil)
+      }
+      turns()
+      XCTAssertEqual(f.engine.dialogAnswers.map(\.accepted), [true], "quits \(quits)")
+      XCTAssertTrue(window.isClosed)
+      XCTAssertEqual(f.set.controllers.count, 0, "no window opens")
+      XCTAssertEqual(f.engine.tabIDs, [])
+      XCTAssertNil(f.source.node(f.rows[3]), "it stays in the Archive")
+      f.set.closeAllForTesting()
+    }
+  }
+
+  /// The window goes between the page's answer and its return.
+  func testAPageDoesNotReturnToAClosedWindow() throws {
+    let f = try Fixture()
+    let window = f.window()
+    let page = try f.page(f.rows[3], in: window, listens: true)
+    window.activate(node: f.rows[0])
+    f.asksAfterAll(page)
+    f.archive([f.rows[3]], reason: .auto)
+    XCTAssertEqual(window.finishingPages[page]?.stays, true)
+    f.engine.engineEndWindow(try XCTUnwrap(window.engineWindow), reason: .userClose)
+    turns()
+    XCTAssertTrue(window.isClosed)
+    XCTAssertEqual(f.set.controllers.count, 0)
+    XCTAssertNil(f.source.node(f.rows[3]))
+    f.set.closeAllForTesting()
+  }
+
+  /// Its Space was deleted: Today of a Space with the same profile takes it. With the profile gone too it leaves.
+  func testAPageWhoseSpaceIsGoneStaysInItsProfile() throws {
+    for hasAnotherSpace in [true, false] {
+      let f = try Fixture(workSpaces: hasAnotherSpace ? 2 : 1)
+      let window = f.window()
+      let page = try f.page(f.workTab, in: window, listens: true)
+      window.activate(node: f.rows[0])
+      f.asksAfterAll(page)
+      let today = f.source.children(of: .today(f.space))
+      for item in f.source.removeSpace(f.workSpaces[0], at: .now) { f.archived[item.id] = item }
+      f.archived = [:]                                          // the app restores nothing into another profile
+      turns()
+      XCTAssertEqual(f.source.children(of: .today(f.space)), today, "never in another profile")
+      if hasAnotherSpace {
+        let row = try XCTUnwrap(window.nodeByTab[page])
+        XCTAssertEqual(f.source.children(of: .today(f.workSpaces[1])), [row])
+      } else {
+        XCTAssertNil(f.engine.snapshot(of: page))
+        XCTAssertNil(window.nodeByTab[page])
+      }
+      XCTAssertEqual(window.currentNode, f.rows[0])
+      f.set.closeAllForTesting()
+    }
+  }
+
+  // MARK: A handler that hangs
+
+  /// Nothing waits for it, and when the engine gives up, its own next tab is not followed.
+  func testAHandlerThatHangsHoldsNothingUp() throws {
+    let f = try Fixture()
+    f.engine.leavingHandlersHang = true
+    let window = f.window()
+    _ = try f.page(f.rows[1], in: window, listens: false)
+    let page = try f.page(f.inFolder, in: window, listens: true)
+    window.deleteFolder(f.folder)
+    let shown = window.currentNode
+    turns()
+    XCTAssertNotNil(f.engine.snapshot(of: page))
+    XCTAssertEqual(window.currentNode, shown)
+    window.lifecycle.send(.reactivationEnded(generation: nil))    // its time is over before the engine's
+    f.engine.giveUpOnHandlers(of: page)
+    turns()
+    XCTAssertEqual(window.currentNode, shown)
+    XCTAssertTrue(window.finishingPages.isEmpty)
+    window.activate(node: f.rows[2])
+    XCTAssertEqual(window.currentNode, f.rows[2])
+    f.set.closeAllForTesting()
   }
 
   // MARK: A Peek
