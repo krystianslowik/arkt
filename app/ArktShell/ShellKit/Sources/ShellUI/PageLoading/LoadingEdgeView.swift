@@ -1,8 +1,8 @@
 import AppKit
 
-/// The page loading line on a card's top edge (#649, design/page-loading/README.md, direction A): a 2 pt ink line, 34 %
-/// of the card wide, that sweeps from left to right. Core Animation runs all of it: `container` carries the fade,
-/// `line` the loop, and the main thread does nothing between a start, a resize and an end.
+/// The page loading line on a card's top edge (#649, #1173, design/page-loading/README.md, direction A): a 2 pt ink
+/// line, 34 % of the card wide, that sweeps from left to right. Core Animation runs all of it: `container` carries the
+/// fade, `line` the loop, and the main thread does nothing between a start, a resize and an end.
 ///
 /// With Reduce Motion the line is still, as wide as the card, and breathes in opacity.
 ///
@@ -22,6 +22,8 @@ final class LoadingEdgeView: NSView {
   static let loopFrameRate = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
   static let loopKey = "loop"
   static let fadeKey = "fade"
+  /// What VoiceOver says when the line appears, and the card's value while it shows.
+  static let spoken = "Loading"
 
   let container = CALayer()
   let line = CALayer()

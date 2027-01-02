@@ -5,6 +5,9 @@ The loading indicator on the content card (#649): a 2 pt edge line inside the ca
 `screens/page-loading-<state>-<light|dark>.png` (2x, frozen on one frame of the loop; `loading-rm` is the Reduce
 Motion variant).
 
+The same line shows on the Peek's card and in Little Arkt windows (#1173), see
+[Peek and Little Arkt](#peek-and-little-arkt).
+
 Everyday chrome. No mustard: the indicator sits on the card's edge, and mustard is never a stroke. Picked over
 B (Space glow) and C (orbit on the hairline).
 
@@ -39,6 +42,34 @@ The color is a fixed token pair; it does not follow the Space theme.
 - A navigation that starts while the line is fading restarts the loop without a jump (opacity animates from its
   current value).
 - Background tabs show nothing on the card, and the sidebar row is unchanged (no spinner).
+
+## Peek and Little Arkt
+
+Decided on 2 January 2027 (#1173): a page that loads in a Peek or in a Little Arkt window shows the line of the main
+window, at the top edge of its card. Not picked: B, a circle by the address and around the Peek's Close control, and C,
+the line with the site's name on the empty card.
+
+It is the same view with the same size, colors, timing, motion, Reduce Motion variant and VoiceOver words; only the
+card is another one. Screens of the built result, drawn by `PageLoadingScreenshotTests`:
+`screens/page-loading-<peek|peek-rm|peek-small|little-arkt|little-arkt-rm>-<light|dark>.png`.
+
+| | Peek | Little Arkt |
+|---|---|---|
+| Place | top edge of the Peek's card, over its Toolbar when that shows | top edge of the page's card, below the window's top bar |
+| Corners | clipped by the card's 10 pt corners | the same |
+| Controls | the grabber and the round controls lie above the line or outside the card | the window's buttons, the address and Open in are in the top bar, above the card |
+| Tone | the Peek's light or dark tone, as its card | the window's appearance |
+
+- **Other pages:** each card shows its own page only. The page under a Peek keeps its own line for its own load, under
+  the scrim and silent for VoiceOver. Each Little Arkt window has its own line.
+- **Closing:** the line fades as the card starts to leave, and none comes up on a card that leaves. A Peek that turns
+  back (Reopen, Esc on its way into a tab) has its line again while the page still loads, and it is not announced again.
+- **Open as Tab, Add to Split View:** the line fades on the Peek's card and is on the tab's card at once when the page
+  is there, without a new 150 ms.
+- **Open in from Little Arkt:** the line fades with the small window. The main window counts from the page's arrival, so
+  its line comes 150 ms later, as for every page that changes windows.
+- **After a move** the line is announced again: the page is on another card.
+- **Private windows:** the same. Nothing about a load is stored.
 
 ## Motion
 
