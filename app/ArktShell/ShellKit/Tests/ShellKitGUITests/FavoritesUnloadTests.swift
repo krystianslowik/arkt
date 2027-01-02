@@ -36,6 +36,7 @@ final class FavoritesUnloadTests: XCTestCase {
 
     func activate(_ node: UUID) { controller.activate(node: node) }
     func tab(of node: UUID) -> TabID? { controller.engineTab(of: node) }
+    func loadedIndexes(_ nodes: [UUID]) -> [Int] { nodes.indices.filter { tab(of: nodes[$0]) != nil } }
     func favoritesChildren() -> [UUID] { source.children(of: .favorites(profile: "default")) }
   }
 
@@ -90,6 +91,52 @@ final class FavoritesUnloadTests: XCTestCase {
     for favorite in world.favorites.dropFirst(3) { harness.activate(favorite) }
     let loaded = world.favorites.filter { harness.tab(of: $0) != nil }
     XCTAssertEqual(loaded, world.favorites.prefix(3) + world.favorites.suffix(limit - 3))
+    harness.controller.close()
+  }
+
+  /// A page with open Developer Tools stays loaded (#996), docked, in their own window or on a hidden Peek: they would
+  /// close with their console. The next oldest goes; once the tools are closed, the page is the oldest again.
+  func testAFavoriteWithOpenDeveloperToolsStaysLoaded() throws {
+    let limit = FavoritesUnloadPolicy.maximumLoadedFavorites
+    let world = try Self.makeWorld(favorites: limit + 3)
+    let harness = Harness(world.sidebar)
+    harness.activate(world.favorites[0])
+    let docked = try XCTUnwrap(harness.tab(of: world.favorites[0]))
+    harness.engine.dockTools(of: docked, .right)
+    harness.activate(world.favorites[1])
+    harness.engine.moveToolsToOwnWindow(of: try XCTUnwrap(harness.tab(of: world.favorites[1])))
+    harness.activate(world.favorites[2])
+    let source = try XCTUnwrap(harness.tab(of: world.favorites[2]))
+    harness.controller.peek.open(URL(string: "https://example.com/peek")!, from: source)
+    harness.engine.moveToolsToOwnWindow(of: try XCTUnwrap(harness.controller.peek.session).tab)
+    for favorite in world.favorites[3..<(limit + 2)] { harness.activate(favorite) }
+    XCTAssertEqual(harness.loadedIndexes(world.favorites), Array(0...2) + Array(5..<(limit + 2)))
+
+    harness.engine.undockTools(of: docked)
+    harness.activate(world.favorites[limit + 2])
+    XCTAssertEqual(harness.loadedIndexes(world.favorites), Array(1...2) + Array(5..<(limit + 3)))
+    harness.controller.close()
+  }
+
+  /// A page that would ask before it closes (unsaved text), or whose hidden Peek would, is not asked: the question
+  /// would come from a page the user does not see. The next oldest goes.
+  func testAFavoriteThatWouldAskBeforeClosingIsNotAsked() throws {
+    let limit = FavoritesUnloadPolicy.maximumLoadedFavorites
+    let world = try Self.makeWorld(favorites: limit + 2)
+    let harness = Harness(world.sidebar)
+    harness.activate(world.favorites[0])
+    let unsaved = try XCTUnwrap(harness.tab(of: world.favorites[0]))
+    harness.engine.holdClose(unsaved)
+    harness.activate(world.favorites[1])
+    let source = try XCTUnwrap(harness.tab(of: world.favorites[1]))
+    harness.controller.peek.open(URL(string: "https://example.com/peek")!, from: source)
+    let peek = try XCTUnwrap(harness.controller.peek.session).tab
+    harness.engine.holdClose(peek)
+    for favorite in world.favorites.dropFirst(2) { harness.activate(favorite) }
+    XCTAssertEqual(harness.loadedIndexes(world.favorites), Array(0...1) + Array(4..<(limit + 2)))
+    for page in [unsaved, source, peek] {
+      XCTAssertEqual(harness.engine.snapshot(of: page)?.isClosing, false, "the page is not asked")
+    }
     harness.controller.close()
   }
 

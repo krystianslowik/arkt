@@ -235,13 +235,18 @@ public final class ShellWindowSet {
 
   /// The open windows, in the order they were built (a closed window is never shown again).
   public var controllers: [ShellWindowController] {
+    dropClosedWindows()
+    return windows
+  }
+
+  /// Lets go of every closed window, its views and its observer.
+  private func dropClosedWindows() {
     for closed in windows where closed.isClosed {
       let id = ObjectIdentifier(closed)
       if let observer = mainObservers.removeValue(forKey: id) { NotificationCenter.default.removeObserver(observer) }
       mainOrder.removeAll { $0 == id }
     }
     windows.removeAll { $0.isClosed }
-    return windows
   }
 
   /// The Library's board of Spaces, once it was made (#1271).
@@ -1165,14 +1170,13 @@ public final class ShellWindowSet {
       (self?.controllers ?? []).filter { $0 !== controller }
     }
     controller.otherWindowsKeepPage = { [weak controller] node in
-      (controller?.otherWindows?() ?? []).contains {
-        $0.pagePlaysMedia(node) || $0.pageHasOpenTools(node) || $0.pageHoldsClose(node)
-      }
+      (controller?.otherWindows?() ?? []).contains { $0.pageIsInUse(node) }
     }
     windows.append(controller)
     controller.peek.onRecoveryPagesChanged = { [weak self] in self?.recordRecoveryPages() }
     controller.onRecoveryWindowClosed = { [weak self, weak controller] in
       guard let self else { return }
+      self.dropClosedWindows()                                  // now, not when the list is next read
       self.recordRecoveryPages()
       guard self.recoveryWindow === controller else { return }
       self.recoveryWindow = nil

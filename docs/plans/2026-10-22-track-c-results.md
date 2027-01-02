@@ -3691,3 +3691,13 @@ Section stay as built; F12 stays reserved; the recorder rules and the Reset All 
 - **Edits.** `SpaceThemeInfo` carries the fields through the bridge, so an edit in the theme creator writes them back.
   New colours clear `contentAppearance`, which described the imported ones.
 - **Chrome palette.** `docs/design/theme-palette-comparison.md` compares fixed alphas with a per-theme palette.
+
+## Favorites in use stay loaded (#376, #996) (2027-01-02)
+
+- **Rule.** `ShellWindowController.pageIsInUse(_:)` is true for a page that plays or records, has open Developer Tools,
+  or would ask before it closes, and for one whose hidden Peek does. The unloading of Favorites (BH-049) and a Clear
+  that meets a page of another window both use it. Before, the limit of eight closed a Favorite with open tools, and a
+  Favorite with unsaved text showed its leave-site question from a page that was not on screen.
+- A page that is no longer in use unloads the next time a Favorite is opened past the limit, as the oldest.
+- Not covered: typed text in a page that does not ask before it closes (the engine does not report it), and running
+  downloads, which none of the rules for closing pages look at.
