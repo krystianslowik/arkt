@@ -383,11 +383,12 @@ final class SidebarOutlineAccessibilityTests: XCTestCase {
                  "a row far past the visible rect is not realized up front")
   }
 
-  /// #297: pages realize their visible rows when they are laid out (window open, a new Space), while parked:
-  /// a Space switch shows built rows instead of paying the realization cost in its showing frame.
+  /// #297: pages realize their visible rows while parked, right after the window's first frame: a Space switch shows
+  /// built rows instead of paying the realization cost in its showing frame.
   func testBuiltPagesConstructTheirVisibleRowsWhileParked() throws {
     let fixture = try makeFixture()
     let pager = fixture.controller.view.pager
+    pager.rowsAhead.finishForTesting()
     for (index, page) in pager.pages.enumerated() where index != pager.index {
       let page = try XCTUnwrap(page as? SpacePageView)
       XCTAssertTrue(page.isHidden, "page \(index) is parked")

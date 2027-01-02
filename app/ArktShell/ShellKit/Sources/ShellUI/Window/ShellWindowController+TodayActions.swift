@@ -145,6 +145,13 @@ extension ShellWindowController {
     tabsByNode[node].map(playsMedia) ?? false
   }
 
+  /// Whether closing the page of `node` unasked would end something the user has there: media, open Developer Tools, or
+  /// what the page asks about before it closes. Counts the Peek it keeps hidden. The unloading of Favorites and the
+  /// Clear of another window leave such a page alone.
+  func pageIsInUse(_ node: NodeID) -> Bool {
+    pagePlaysMedia(node) || pageHasOpenTools(node) || pageHoldsClose(node)
+  }
+
   /// Whether the page of `tab` plays media, or the Peek it keeps hidden does: closing the page closes that Peek too
   /// (#117). Auto-archive, Clear, Close Oldest and the unloading of Favorites all ask this.
   func playsMedia(_ tab: TabID) -> Bool {

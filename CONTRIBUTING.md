@@ -344,6 +344,11 @@ on a slow core. They also print what the same takes without that, as `<name>.slo
 instructions of the passes (`<name>.instructions`). Those limits hold under any load, on a machine that counts them;
 in a batch most of them are only printed.
 
+`StartSpeedTests/testRealistic` limits the main thread's instructions from the loaded sidebar to the first frame
+(`start.window.realistic.instructions`), in a debug build and only for the first window of a process: run the class
+alone. Its `AtOnce` tests limit the pass that begins the first swipe or switch after that frame (`firstPassMillion`), in
+any window of the process; a later window after other classes may take about a fifth more, which the limits allow for.
+
 Frame-time gates (no frame over 8.6 ms at 120 Hz: Space pager, split divider and reflow, sidebar reveal, Peek) apply
 this rule through `PacingEnvironment.checkFrameGate`. Every run measures and prints a `<name>.pacing` summary line per
 interaction, with `asserted=yes` or `asserted=no`. The test is skipped as NOT-MEASURABLE on a screen below 120 Hz or at
@@ -361,7 +366,7 @@ cd app/ArktShell/ShellKit
 swift build --build-tests
 for c in SpacePager SplitPacing SplitReflowPacing SidebarHide PeekMotionOnScreen PageLoadingPacing SpaceSwipeHitch \
   FolderMotionBudget CommandBarKeystrokeBudget CommandBar SidebarDragDrop ArktMarkMotion ParticleField \
-  ThemeGrainRenderer; do
+  ThemeGrainRenderer StartSpeed; do
   ARKT_PACING_GATE=1 swift test --skip-build --filter "ShellKitGUITests.${c}Tests/" 2>&1 |
     grep -E "asserted=|error:|skipped|Executed [1-9]"
 done
@@ -371,8 +376,9 @@ ARKT_HOST_DISPLAY_GATE=1 swift test -Xswiftc -O --filter theTopDomainCheckCostIs
 
 The switch is needed for the Space switch with the banner, which is skipped without it. The last line builds everything
 again, optimized. Read the lines with `asserted=no` too: a limit was not checked there. These always say it: the
-`slowcore` lines, the web view's split divider (`split-divider-webkit`) and the two frame lines of the page loading line.
-Any other one means the machine was busy or the run was niced; run that class again.
+`slowcore` lines, the web view's split divider (`split-divider-webkit`), the two frame lines of the page loading line
+and the `.phase` lines of `StartSpeedTests`. Any other one means the machine was busy or the run was niced; run that
+class again.
 
 Usual `slowcore` values in ms: first visit to an empty Space 20 to 27, Space switch 6 to 8, with the banner 7 to 9,
 first swipe into an imported Space 5 to 9. They change from run to run, so only a large rise means something.

@@ -77,11 +77,14 @@ public final class SpacePagerView: NSView {
     let pending = pendingHover
     pendingHover.removeAll()
     for entry in pending { entry.scheduler?.flushDeferred(in: self) }
+    rowsAhead.request()
     drawAhead.request()
   }
 
   let strip = NSView(frame: .zero)
   private(set) lazy var drawAhead = SpaceDrawAhead(pager: self)
+  /// Builds the rows of the hidden pages after the window's first frame.
+  private(set) lazy var rowsAhead = SpaceRowsAhead(pager: self)
   private(set) var isDrawingHiddenPage = false
   /// Tests: force the Reduce Motion path on (true) or off (false) whatever the system setting; nil follows it.
   var reduceMotionForTesting: Bool?
@@ -154,6 +157,7 @@ public final class SpacePagerView: NSView {
     preparedPages.formIntersection(newPages.map(ObjectIdentifier.init))
     changedHiddenPages.formIntersection(newPages.map(ObjectIdentifier.init))
     drawAhead.pagesChanged()
+    rowsAhead.pagesChanged()
     needsLayout = true
     jump(to: newIndex)
     // A switch can start before the layout. A page still at its old place, or a new one at 0, could pass for parked
@@ -161,7 +165,7 @@ public final class SpacePagerView: NSView {
     if pageWidth > 0, pageWidth == laidOutWidth { placePages() }
     // A page added mid-session (a new Space) gets its rows now, in this pass; the window-open case has no
     // width yet and is caught by the first layout below (#297).
-    for i in pages.indices { preparePageForDisplay(i) }
+    for (i, page) in pages.enumerated() where !rowsAhead.contains(page) { preparePageForDisplay(i) }
   }
 
   public override func layout() {
@@ -176,6 +180,7 @@ public final class SpacePagerView: NSView {
     }
     placePages()
     if width != laidOutWidth {
+      let isFirst = laidOutWidth == 0
       laidOutWidth = width
       // A resize mid-settle snaps to the target; the spring's distance is stale.
       if driver.isRunning {
@@ -190,9 +195,11 @@ public final class SpacePagerView: NSView {
       } else {
         apply(offset: -CGFloat(index) * width)
       }
-      // First layout (window open) and resizes: the parked pages realize their visible rows here, never in a
-      // switch's frames (#297). Pages with rows already are a cheap check.
-      for i in pages.indices { preparePageForDisplay(i) }
+      // First layout (window open): the parked pages build their visible rows right after the first frame, which does
+      // not wait for them. A resize builds what is missing here, never in a switch's frames (#297). Pages with rows
+      // already are a cheap check; they stay out of the wait, or a later change of their rows would be missed.
+      if isFirst { rowsAhead.add(pages.filter { $0.isHidden && !preparedPages.contains(ObjectIdentifier($0)) }) }
+      for (i, page) in pages.enumerated() where !rowsAhead.contains(page) { preparePageForDisplay(i) }
     }
     prepareChangedPagesAtRest()
     drawAhead.request()
@@ -324,6 +331,7 @@ public final class SpacePagerView: NSView {
   /// asks for no layout and leaves the build to the settle's end, or to the next switch's preparation off its frames.
   public func pageRowsChanged(_ page: NSView) {
     guard page.isHidden, pages.contains(where: { $0 === page }) else { return }
+    guard !rowsAhead.contains(page) else { return }        // it has no rows yet and builds the current ones
     let id = ObjectIdentifier(page)
     preparedPages.remove(id)
     changedHiddenPages.insert(id)
@@ -334,6 +342,7 @@ public final class SpacePagerView: NSView {
 
   /// Builds the visible rows of the hidden pages whose rows changed, when nothing moves.
   private func prepareChangedPagesAtRest() {
+    rowsAhead.request()
     guard !changedHiddenPages.isEmpty, !(isTracking || driver.isRunning) else { return }
     let changed = changedHiddenPages
     changedHiddenPages.removeAll()
@@ -345,10 +354,16 @@ public final class SpacePagerView: NSView {
   /// inside this run of the run loop, so nothing paints and the user sees nothing. Rows built this way survive
   /// being parked again; rows built while the visible rect is empty do not. Goes through no counter: nothing
   /// becomes visible, so `updatePageVisibility`'s churn accounting is untouched.
-  private func preparePageForDisplay(_ i: Int) {
+  func preparePageForDisplay(_ i: Int) {
     guard pages.indices.contains(i), pageWidth > 0 else { return }
     let view = pages[i]
     guard let page = view as? SpacePagerPage, view.isHidden else { return }
+    // Under a hidden sidebar AppKit makes no rows: the page waits until the sidebar shows.
+    guard !isHiddenOrHasHiddenAncestor else {
+      if !preparedPages.contains(ObjectIdentifier(view)) { rowsAhead.add([view]) }
+      return
+    }
+    rowsAhead.remove(view)
     guard preparedPages.insert(ObjectIdentifier(view)).inserted else { return }
     if stripGeometryIsStale { syncStripFrame() }
     let origin = strip.frame.origin
@@ -543,9 +558,10 @@ public final class SpacePagerView: NSView {
     for observer in focusObservers { NotificationCenter.default.removeObserver(observer) }
   }
 
-  /// The hidden sidebar came back: its pages can be drawn again.
+  /// The hidden sidebar came back: its pages can build their rows and be drawn again.
   public override func viewDidUnhide() {
     super.viewDidUnhide()
+    rowsAhead.sidebarShown()
     drawAhead.request()
   }
 
@@ -553,6 +569,7 @@ public final class SpacePagerView: NSView {
   public override func viewDidMoveToWindow() {
     super.viewDidMoveToWindow()
     drawAhead.windowChanged(window)
+    rowsAhead.request()                                    // the first layout can come before the window
     for observer in focusObservers { NotificationCenter.default.removeObserver(observer) }
     focusObservers.removeAll()
     guard let window else { return stopInteraction() }
@@ -591,6 +608,7 @@ public final class SpacePagerView: NSView {
     updatePageVisibility()
     if !changedHiddenPages.isEmpty { needsLayout = true }   // built at rest, in the next layout (#676)
     onRest?()
+    rowsAhead.stop()                                       // a closed window needs no rows; a layout goes on with them
     drawAhead.request()
   }
 
