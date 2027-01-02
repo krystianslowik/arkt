@@ -113,6 +113,8 @@ final class SpaceSwipeHitchTests: XCTestCase {
   /// land in one of them. Both are half more than the most measured in Debug. `usual` limits the median pass, which a
   /// longest one hides, of the frames that follow the fingers and of all others: 0.5 to 0.7 million.
   ///
+  /// The first round is limited by itself, at twice the most measured in Debug (23 and 28).
+  ///
   /// In a batch only `usual` is asserted: work that earlier tests left behind lands in one pass or another.
   private func checkInstructions(_ name: String, _ kinds: [[[Pass]]], usual: Double = 2, moving: Double,
                                  atRest: Double) {
@@ -141,6 +143,8 @@ final class SpaceSwipeHitchTests: XCTestCase {
     guard runsAlone else { return }
     XCTAssertLessThan(longestMoving, moving, "\(name): a pass while the Spaces move runs more instructions (millions)")
     XCTAssertLessThan(longestAtRest, atRest, "\(name): the pass that comes to rest runs more instructions (millions)")
+    XCTAssertLessThan(firstMoving, 45, "\(name): a moving pass of the first round runs more instructions (millions)")
+    XCTAssertLessThan(firstAtRest, 55, "\(name): the first pass at rest runs more instructions (millions)")
   }
 
   private var countsInstructions: Bool { ThreadInstructions.now() > 0 }
