@@ -261,4 +261,38 @@ final class CloseRowElsewhereTests: XCTestCase {
       engine.closeTab(peek, mode: .skipUnloadHandlers)
     }
   }
+
+  /// From there every close works as always: the row can go with its Peek, and once the Peek is closed, from either
+  /// window.
+  func testTheRowOfAShownPeekCanStillBeClosed() throws {
+    let ways: [(String, @MainActor (NodeID) -> Void)] = [
+      ("the close button in front", { [other] in other!.sidebarController.onClose?($0) }),
+      ("the menu in front", { [other] in other!.perform(.archive([$0])) }),
+      ("Cmd-W in front, the Peek first", { [other] _ in
+        other!.closeTab(nil)
+        waitUntil("the Peek is closed") { other!.peek.session == nil }
+        other!.closeTab(nil)
+      }),
+      ("the first window, once the Peek is closed", { [here, other] in
+        other!.closeTab(nil)
+        waitUntil("the Peek is closed") { other!.peek.session == nil }
+        here!.close(node: $0)
+      }),
+    ]
+    for (row, (way, close)) in zip(rows[2...], ways) {
+      let page = try openBehind(row, asks: false)
+      other.activate(node: row)
+      other.peek.open(URL(string: "https://example.com/peek")!, from: page)
+      let peek = try XCTUnwrap(other.peek.session).tab
+      engine.holdClose(peek)
+      other.activate(node: rows[1])
+      here.close(node: row)
+      XCTAssertTrue(today.contains(row), way)
+      XCTAssertEqual(other.peek.session?.tab, peek, "\(way): the hidden Peek is shown")
+      close(row)
+      XCTAssertFalse(today.contains(row), way)
+      XCTAssertNil(engine.snapshot(of: page), way)
+      XCTAssertNil(engine.snapshot(of: peek), way)
+    }
+  }
 }
