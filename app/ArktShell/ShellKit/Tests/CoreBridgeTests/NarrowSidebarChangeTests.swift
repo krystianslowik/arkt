@@ -168,6 +168,24 @@ struct NarrowSidebarChangeTests {
     return nil
   }
 
+  /// Only what comes by itself may be saved later: a title and when a tab was last used.
+  @Test func onlyTitlesAndTimesCanWait() throws {
+    let source = ModelSidebarSource(now: { Date(timeIntervalSince1970: 1) })
+    let space = try source.addSpace(title: "S")
+    let tab = try source.addTab(url: Self.url(1), title: "A", in: .today(space))
+    var (waiting, urgent) = (0, 0)
+    source.onPassingChange = { waiting += 1 }
+    source.onDidChange = { _ in urgent += 1 }
+    source.updateTab(tab, url: nil, title: "B")
+    source.markInactive([tab], at: Date(timeIntervalSince1970: 2))
+    source.updateTab(tab, url: nil, title: "B")
+    #expect((waiting, urgent) == (2, 0))
+    source.updateTab(tab, url: Self.url(2), title: "C")
+    source.renameNode(tab, to: "Mine")
+    source.removeNode(tab)
+    #expect((waiting, urgent) == (2, 3))
+  }
+
   /// A kept copy of the sidebar, as a save under way has, stays as it was.
   @Test func aKeptCopyDoesNotChange() throws {
     let source = ModelSidebarSource()
