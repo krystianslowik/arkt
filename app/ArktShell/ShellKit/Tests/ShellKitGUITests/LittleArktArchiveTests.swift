@@ -481,8 +481,9 @@ final class LittleArktArchiveTests: XCTestCase {
     let (audible, _, audibleTab) = try openPopup(engine, set)
     let (holding, _, holdingTab) = try openPopup(engine, set)
     let (calling, _, callingTab) = try openPopup(engine, set)
-    let (idle, _, _) = try openPopup(engine, set)
+    let (idle, _, idleTab) = try openPopup(engine, set)
     set.littleArktIsInUse = { $0 === inUse }
+    engine.listenForLeaving(idleTab)                            // it wants to know that it closes, it does not ask
     engine.setAudible(audibleTab, true)
     engine.holdClose(holdingTab)
     engine.setMediaUse(callingTab, .microphone)                 // #117: a quiet call
@@ -536,6 +537,27 @@ final class LittleArktArchiveTests: XCTestCase {
     XCTAssertFalse(kept.isClosed)
     XCTAssertEqual(archived.map(\.url), [popupURL])
     XCTAssertEqual(archived.map(\.isIdle), [true])
+  }
+
+  /// Its page asks after all: nobody is there to answer, so the window stays, without a question.
+  func testAnIdleWindowWhosePageAsksAfterAllStays() throws {
+    let (set, engine) = try makeSet()
+    engine.reportsLeaveSiteDialogs = true
+    let (idle, idleWindow, tab) = try openPopup(engine, set)
+    engine.listenForLeaving(tab)
+    XCTAssertEqual(set.littleArktIdleCandidates().map(\.id), [idle.id])
+    engine.onClientCall = { [weak engine] in
+      if case .closeWindow(idleWindow) = $0 { engine?.holdClose(tab) }
+    }
+
+    set.closeIdleLittleArkts([idle.id])
+    idle.finishMotion()
+
+    XCTAssertEqual(engine.dialogAnswers.map(\.accepted), [false])
+    XCTAssertTrue(engine.windowIDs.contains(idleWindow))
+    XCTAssertFalse(idle.isClosed)
+    XCTAssertTrue(archived.isEmpty)
+    XCTAssertTrue(set.littleArktIdleCandidates().isEmpty, "it may ask, so the timer leaves it alone")
   }
 
   // MARK: Reopen Closed Tab (Cmd-Shift-T)

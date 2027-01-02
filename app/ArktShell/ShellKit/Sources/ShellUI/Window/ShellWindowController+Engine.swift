@@ -135,6 +135,10 @@ extension ShellWindowController {
       adoptPrivatePage(tab)
       return
     }
+    if let opener = snapshot.opener, finishingPages[opener] != nil {      // its page is gone for the user
+      engine.closeTab(tab, mode: .skipUnloadHandlers)
+      return
+    }
     if let opener = snapshot.opener, nodeByTab[opener] != nil || opener == peek.session?.tab {
       // Opened by a tab of this window (#345): a `target=_blank` link can become a Peek. Its URL and activation
       // arrive as their own events after the creation, in the same batch, so the window decides one turn later.
@@ -151,7 +155,7 @@ extension ShellWindowController {
   private func placeOpenedTab(_ tab: TabID, in slot: EngineWindowSlot) {
     guard nodeByTab[tab] == nil, peek.session?.tab != tab, let snapshot = engine.snapshot(of: tab),
           snapshot.window != nil, snapshot.window == slot.window else { return }
-    guard !isWindowCloseRequested, !isClosed else {
+    guard !isWindowCloseRequested, !isClosed, snapshot.opener.map({ finishingPages[$0] == nil }) ?? true else {
       engine.closeTab(tab, mode: .skipUnloadHandlers)
       return
     }
@@ -172,7 +176,7 @@ extension ShellWindowController {
     }
   }
 
-  private func addTodayRow(for tab: TabID, snapshot: TabSnapshot, in slot: EngineWindowSlot) {
+  func addTodayRow(for tab: TabID, snapshot: TabSnapshot, in slot: EngineWindowSlot) {
     let url = snapshot.url ?? Self.blankPage
     let title = snapshot.title.isEmpty ? HostDisplay.savedTitle(for: url) : snapshot.title
     let node: NodeID
@@ -348,11 +352,11 @@ extension ShellWindowController {
   }
 
   private func holdsClose(_ tab: TabID) -> Bool {
-    engine.snapshot(of: tab).map { $0.wouldHoldClose || $0.isClosing } ?? false
+    engine.snapshot(of: tab).map { $0.mayAskBeforeClosing || $0.isClosing } ?? false
   }
 
   /// Nodes auto-archive must skip this pass (Decision 11): a tab whose close, or that of the Peek it keeps hidden,
-  /// would be held by a leave-site prompt, or is held now, and the split it is a pane of. The next pass tries again.
+  /// may show a leave-site prompt, or is held now, and the split it is a pane of. The next pass tries again.
   public var nodesHoldingClose: Set<NodeID> {
     var result: Set<NodeID> = []
     for node in tabsByNode.keys where pageHoldsClose(node) {

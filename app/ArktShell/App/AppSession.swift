@@ -835,6 +835,7 @@ final class AppSession {
   /// windows (#1070), then stamps every window's visible tabs (decision 10).
   func prepareForTermination() {
     isTerminating = true
+    windows.appQuits(true)
     autoArchive.stop()  // stop first: no auto-archive pass may run between the sidebar write and the outbox write
     windows.archiveLittleArktsForTermination()        // before the suspension: the recovery list names the entries
     recoveryPages.suspendWrites() // Window teardown can still be cancelled; keep the pre-quit snapshot.
@@ -852,6 +853,7 @@ final class AppSession {
   /// they are stamped again when they stop being visible.
   func terminationCancelled() {
     isTerminating = false
+    windows.appQuits(false)
     littleArktQuit.cancelled()
     finishSessionRecovery(cleanQuit: false)
     windows.resumeSessions()

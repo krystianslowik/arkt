@@ -413,6 +413,7 @@ final class LittleArktMenusTests: XCTestCase {
     }
 
     let little = try openLittle(set, engine, title: "Three")
+    engine.listenForLeaving(try XCTUnwrap(little.shownTab))       // it wants to know, it does not ask
     little.activateApp = { activations += 1 }
     activations = 0
     try perform(set.littleArktMenus, LittleArktCopy.closeAll)

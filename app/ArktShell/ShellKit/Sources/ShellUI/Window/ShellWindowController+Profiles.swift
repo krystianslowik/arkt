@@ -92,7 +92,7 @@ extension ShellWindowController {
     guard let window = slot.window else { return nil }
     let holding = engine.tabIDs.filter {
       guard let snapshot = engine.snapshot(of: $0), snapshot.window == window else { return false }
-      return snapshot.wouldHoldClose
+      return snapshot.mayAskBeforeClosing
     }
     return holding.first { nodeByTab[$0] != nil } ?? holding.first
   }

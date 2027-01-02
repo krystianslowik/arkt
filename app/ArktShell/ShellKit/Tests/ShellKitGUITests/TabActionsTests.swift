@@ -1212,6 +1212,26 @@ final class TabActionsTests: XCTestCase {
     harness.controller.close()
   }
 
+  /// One that only listens for its end goes with its page, its handlers running.
+  func testClearTodayTabsLetsAHiddenPeekThatOnlyListensFinish() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    harness.controller.activate(node: world.today[1])
+    harness.controller.peek.open(Self.url("peek"), from: try XCTUnwrap(harness.tab(world.today[1])))
+    let peek = try XCTUnwrap(harness.controller.peek.session).tab
+    harness.controller.activate(node: world.today[0])
+    harness.engine.listenForLeaving(peek)
+    var modes: [CloseMode] = []
+    harness.engine.onClientCall = { if case .closeTab(peek, let mode) = $0 { modes.append(mode) } }
+
+    harness.controller.clearTodayTabs(nil)
+    harness.controller.settlePendingClear()
+
+    XCTAssertEqual(harness.children(.today(world.work)), [world.today[0]])
+    XCTAssertEqual(modes, [.honourUnloadHandlers])
+    harness.controller.close()
+  }
+
   /// BH-076 through a container: a folder holding a playing tab stays whole, its page never closes.
   func testClearTodayTabsKeepsAFolderHoldingAPlayingTab() throws {
     var world = try Self.makeWorld()

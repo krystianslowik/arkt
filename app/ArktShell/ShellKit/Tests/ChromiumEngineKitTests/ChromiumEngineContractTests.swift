@@ -49,7 +49,7 @@ struct ChromiumEngineContractTests {
         names.insert(String(match.output.1))
       }
     }
-    #expect(names.count == 108)
+    #expect(names.count == 109)
     #expect(names == Set(ContractCheck.allCases.map(\.rawValue)))
     #expect(Set(ContractCheck.allCases.map(\.rule)) == Set(1...45))
     #expect(Set(ContractCheck.chromiumChecks.map(\.rule)) == Set(1...27))
@@ -70,8 +70,11 @@ struct ChromiumEngineContractTests {
     // Rule 43: a site's permissions without a tab join with the engine half of #629.
     // Rule 44: the developer commands on a site join with #630.
     // Rule 45: what a page uses and plays joins with #117.
+    // Rule 16: whether a close may ask joins with the facade's answer; the rest of the rule runs.
+    #expect(ContractCheck.chromiumDeferred.filter { $0.check.rule == 16 }.map(\.check)
+      == [.aPageThatOnlyListensClosesWithoutAsking])
     #expect(Set(ContractCheck.chromiumDeferred.map(\.check.rule))
-      == [28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45])
+      == [16, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 557 }.map(\.check)
       == [.privatePagesNeverReachTheHistory, .clearKeepsPrivateAndNormalDataApart])
     #expect(ContractCheck.chromiumDeferred.filter { $0.issue == 122 }.allSatisfy { $0.check.rule == 31 })

@@ -447,6 +447,20 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(f.window.engineTab(of: f.homeTabs[0]), pages.home, "nothing has closed")
   }
 
+  func testAPageAtTheBackThatOnlyListensStaysThere() throws {
+    let f = try makeFixture()
+    let pages = try loadBoth(f)
+    f.engine.listenForLeaving(pages.office)
+    var shown: [TabID?] = []                                     // at each engine window's close
+    f.engine.onClientCall = { [weak window = f.window] in
+      if case .closeWindow = $0 { shown.append(window?.currentTab) }
+    }
+    f.window.window?.performClose(nil)
+    waitUntil("the window closed") { f.window.isClosed }
+    XCTAssertEqual(shown.count, 2)
+    XCTAssertFalse(shown.contains(pages.office), "there is no question to come forward for")
+  }
+
   func testLeaveOnAHeldPageClosesTheOtherToo() throws {
     let f = try makeFixture()
     let pages = try loadBoth(f)
@@ -694,6 +708,21 @@ final class ProfileWindowTests: XCTestCase {
     XCTAssertEqual(f.homeTabs.map { f.source.spaceID(containing: $0) }, [f.office, f.home, f.home], "the newest")
     section.undo()
     XCTAssertEqual(f.source.spaceID(containing: f.homeTabs[0]), f.home)
+  }
+
+  /// A page that only listens for its end has no question, so the Undo waits for nothing.
+  func testUndoDoesNotWaitForAPageThatOnlyListens() throws {
+    let f = try makeFixture()
+    let section = board(f)
+    section.move([f.homeTabs[0]], toSpace: f.office)
+    let page = try f.load(f.homeTabs[0])
+    f.engine.listenForLeaving(page)
+    var modes: [CloseMode] = []
+    f.engine.onClientCall = { if case .closeTab(page, let mode) = $0 { modes.append(mode) } }
+    section.undo()
+    XCTAssertEqual(f.source.spaceID(containing: f.homeTabs[0]), f.home, "at once")
+    XCTAssertEqual(modes, [.honourUnloadHandlers], "what it saves when it closes is saved")
+    waitUntil("its page closed") { f.engine.snapshot(of: page) == nil }
   }
 
   /// Undo asks nothing about the profile, but a page that asks before it closes does.

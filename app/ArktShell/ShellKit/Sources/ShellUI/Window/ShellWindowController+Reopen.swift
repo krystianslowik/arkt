@@ -243,7 +243,7 @@ extension ShellWindowController {
       parkedTabs.remove(copy)
       if node == closed.node, case .tab? = sidebar.node(page), tabsByNode[page] == nil,
          engine.snapshot(of: copy) != nil, slot(ofTab: copy) === slot(of: engineProfile(of: page)) {
-        adoptParked(copy, as: page)
+        adoptPage(copy, as: page)
       } else {
         engine.closeTab(copy, mode: .skipUnloadHandlers)
       }
@@ -279,6 +279,8 @@ extension ShellWindowController {
     return nodes
   }
 
+  func restoredNode(for closed: ClosedNode) -> NodeID? { restoredNodes(for: [closed])[0] }
+
   /// `restoredNodes` without the way back into a split: a pane lands on top of Today.
   private func restoredRun(_ closed: [ClosedNode]) -> [NodeID?] {
     let missing = closed.filter { $0.isArchived && sidebar.node($0.node) == nil }
@@ -309,7 +311,8 @@ extension ShellWindowController {
     try? sidebar.setSplitWidthFactors(split, SplitLayout.inserting(share: share, at: at, into: factors))
   }
 
-  private func adoptParked(_ tab: TabID, as node: NodeID) {
+  /// `tab`, a page of this window without a row, becomes the page of `node`.
+  func adoptPage(_ tab: TabID, as node: NodeID) {
     tabsByNode[node] = tab
     nodeByTab[tab] = node
     sidebarController.markLoaded(node: node)
