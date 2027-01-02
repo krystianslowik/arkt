@@ -52,6 +52,7 @@ public final class PeekController {
       // #1197: the covered page's question waits. The end of a session refreshes once its page left (`removeOverlay`).
       guard let session, session.tab != oldValue?.tab || session.phase != oldValue?.phase else { return }
       shell.messageCards.refresh()
+      shell.pageLoading.refresh()                               // #1173: its page's line, on the Peek's card
     }
   }
   public private(set) var overlay: PeekOverlayView?
@@ -688,6 +689,7 @@ public final class PeekController {
     overlay?.removeFromSuperview()
     overlay = nil
     shell.messageCards.refresh()
+    shell.pageLoading.refresh()
   }
 
   // MARK: - Across tab and Space switches (#348)

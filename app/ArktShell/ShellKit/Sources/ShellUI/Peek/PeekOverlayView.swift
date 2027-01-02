@@ -278,7 +278,7 @@ public final class PeekScrimView: NSView {
 /// continuous corners with the `cardBorder` hairline. An expand grows `surface`'s mask; the page keeps its size until
 /// it leaves the card. The Toolbar strip sits above the page while the Toolbar is on (#347, BH-151).
 @MainActor
-public final class PeekCardView: NSView, PageControlsHost {
+public final class PeekCardView: NSView, PageControlsHost, LoadingEdgeHost {
   let contact = NSView(frame: .zero)
   let surface = NSView(frame: .zero)
   /// Back, Forward, Reload and the address of the Peek's page; wired by `PeekController`.
@@ -350,7 +350,19 @@ public final class PeekCardView: NSView, PageControlsHost {
     pageOverlayView?.frame = split.contentFrame
     layoutFindBar()
     layoutZoomPill()
+    layoutLoadingEdge()
   }
+
+  // MARK: Loading line (#1173)
+
+  var loadingEdge: LoadingEdgeView?
+  var loadingEdgeClip: NSView { surface }
+  /// The old card while the Peek expands: the line fades where it was, above the page.
+  var loadingEdgeArea: CGRect { expandContent ?? surface.bounds }
+  var loadingEdgeFlavor: ThemeFlavor { flavor }
+  var isAccessibilitySuppressed: Bool { false }
+
+  public override func accessibilityValue() -> Any? { loadingEdgeValue ?? super.accessibilityValue() }
 
   // MARK: Find and zoom
 
@@ -490,6 +502,7 @@ public final class PeekCardView: NSView, PageControlsHost {
                                     : -shadow.contactOffsetY)
     }
     surface.layer?.backgroundColor = ShellTokens.toolbarSurface.resolve(flavor).cgColor
+    applyLoadingEdgeColor()
     if let layer = surface.layer {
       CATransaction.begin()
       CATransaction.setDisableActions(true)

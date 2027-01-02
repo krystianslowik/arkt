@@ -535,6 +535,23 @@ final class PrivateWindowTargetTests: XCTestCase {
     }
   }
 
+  /// A Peek in a private window has the line on its card (#1173).
+  func testAPeekInAPrivateWindowHasItsLoadingLine() throws {
+    let rig = try makeRig()
+    let (window, clock) = try openLoadedPrivate(in: rig)
+    window.peek.animator.drivesDisplayLink = false
+    window.peek.open(privatePage, from: try XCTUnwrap(window.currentTab))
+    window.peek.animator.settleNow()
+    let tab = try XCTUnwrap(window.peek.session).tab
+    let card = try XCTUnwrap(window.peek.overlay).card
+    clock.advance(by: 1)
+    XCTAssertEqual(card.loadingEdge?.isShown, true)
+    XCTAssertFalse(lineIsUp(window), "the page under it has loaded")
+    rig.engine.finishLoad(tab, title: "Loaded")
+    clock.advance(by: 1)
+    XCTAssertEqual(card.loadingEdge?.container.isHidden, true)
+  }
+
   // MARK: Every action of a private window
 
   /// The menu actions of the window, read from the class itself so that a new one is walked too.
