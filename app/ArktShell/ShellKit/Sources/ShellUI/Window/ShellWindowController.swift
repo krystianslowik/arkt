@@ -96,6 +96,7 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// Archives waiting for their tabs to close (week-3 Decision 11): the node to archive, the tabs still open, and
   /// whether it held the current tab when Cmd-W was pressed.
   var pendingArchives: [NodeID: PendingArchive] = [:]
+  var questionsFromElsewhere = QuestionsFromElsewhere()
   /// Clears from the Library's board that still have something to tell there (#1271).
   var reportedClears: [ReportedClear] = []
   /// A tab came from outside this window's own UI: a link from another app, or a page the engine opened on its own.
@@ -733,7 +734,8 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   /// The pages close first, honouring leave-site prompts (week-3 Decision 11): a Today node is archived only once
   /// every page it shows has closed. While a close is held the row shows its closing state and the page stays
   /// mounted (the prompt is tab-modal on it); a cancelled prompt keeps the tab and nothing is archived. Another close
-  /// of a node already waiting does nothing.
+  /// of a node already waiting does nothing. A Today node whose page would hold the close in another window
+  /// closes there (`closeElsewhere`).
   public func close(node: NodeID) {
     let tabs: [NodeID]
     switch sidebar.node(node) {
@@ -744,17 +746,9 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     let open = tabs.compactMap { tabsByNode[$0] }
     switch sidebar.section(containing: node) {
     case .today?:
-      guard pendingArchives[node] == nil else { return }
-      rememberClose(of: node, pages: tabs, archived: true)               // BH-074: Cmd-Shift-T brings it back
-      let holdsCurrent = currentNode.map(tabs.contains) ?? false
-      guard !open.isEmpty else {
-        archive(node, heldCurrent: holdsCurrent)
-        return
-      }
-      // Registered before the first close: an unheld close reports `.tabClosed` before `closeTab` returns.
-      pendingArchives[node] = PendingArchive(tabs: Set(open), heldCurrent: holdsCurrent,
-                                             space: sidebar.spaceID(containing: node))
-      for tab in open { engine.closeTab(tab, mode: .honourUnloadHandlers) }
+      guard pendingArchives[node] == nil, !closeElsewhere(node) else { return }
+      closeToday(node)
+      return
     case .pinned?, .favorites?:
       if !open.isEmpty { rememberClose(of: node, pages: tabs, archived: false) }
       for tab in open {
@@ -763,6 +757,25 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
     default:
       return
     }
+    markHeldCloses(open)
+  }
+
+  /// Closes the Today row `node` here. `askedBy`: the window the user closed it in, when the page is open here only. It
+  /// has the close on its own reopen stack, unless the page asks (`showQuestionOfCloseElsewhere`).
+  func closeToday(_ node: NodeID, askedBy window: ShellWindowController? = nil) {
+    let tabs = self.tabs(in: node), open = tabs.compactMap { tabsByNode[$0] }
+    let parked = parkedCopies(of: tabs)
+    if window == nil { rememberClose(of: node, parked: parked, archived: true) }  // BH-074: Cmd-Shift-T brings it back
+    let holdsCurrent = currentNode.map(tabs.contains) ?? false
+    guard !open.isEmpty else {
+      archive(node, heldCurrent: holdsCurrent)
+      return
+    }
+    // Registered before the first close: an unheld close reports `.tabClosed` before `closeTab` returns.
+    pendingArchives[node] = PendingArchive(tabs: Set(open), heldCurrent: holdsCurrent,
+                                           space: sidebar.spaceID(containing: node),
+                                           elsewhere: window.map { CloseFromElsewhere(window: $0, parked: parked) })
+    for tab in open { engine.closeTab(tab, mode: .honourUnloadHandlers) }
     markHeldCloses(open)
   }
 
@@ -777,17 +790,22 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
   }
 
   /// The tab to show after `node` leaves: the first tab of the nearest sibling below, else above. With no such sibling
-  /// inside a split or folder, the container's siblings are tried; never another section.
+  /// inside a split or folder, the container's siblings are tried; never another section. A tab that another window
+  /// shows is passed over: showing it here would take its page away there (#300).
   func successor(of node: NodeID) -> NodeID? {
+    let shown = otherWindowsVisibleNodes?() ?? []
     var current = node
     for _ in 0..<64 {                       // depth guard against a malformed source
       guard let location = sidebar.parent(of: current) else { return nil }
       let siblings = sidebar.children(of: location)
       if let index = siblings.firstIndex(of: current) {
-        // A sibling whose own archive waits on its pages (a bulk close, BH-072) is leaving too.
+        // A sibling whose own archive waits on its pages (a bulk close, BH-072), here or in another window, is leaving
+        // too.
+        let windows = [self] + (otherWindows?() ?? [])
         let candidates = (siblings[(index + 1)...] + siblings[..<index].reversed())
-          .filter { pendingArchives[$0] == nil }
-        if let tab = candidates.lazy.compactMap({ self.sidebar.firstTab(at: $0) }).first { return tab }
+          .filter { sibling in windows.allSatisfy { $0.pendingArchives[sibling] == nil } }
+        let tabs = candidates.lazy.compactMap { self.sidebar.firstTab(at: $0) }
+        if let tab = tabs.first(where: { !shown.contains($0) }) { return tab }
       }
       guard let container = location.containerNode else { return nil }
       current = container
@@ -1042,9 +1060,16 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       lifecycle.send(.closeCancelled)
       onRecoveryEligibilityChanged?()
     case .dialogRequested, .dialogEnded:
-      if case .dialogRequested(let dialog) = event { showForLeaveSite(dialog, in: slot) }      // #101
+      if case .dialogRequested(let dialog) = event {
+        if dialog.kind == .beforeUnload { noteShownBeforeQuestion(of: dialog.tab) }
+        showForLeaveSite(dialog, in: slot)                          // #101
+      }
       pagePrompts.makeRoom(for: event)
       javaScriptDialogs.handle(event)                               // #400
+      if case .dialogRequested(let dialog) = event, dialog.kind == .beforeUnload {
+        showQuestionOfCloseElsewhere(of: dialog.tab)
+        for window in [self] + (otherWindows?() ?? []) { window.tellReportedClears() }
+      }
       pagePrompts.handle(event)                                     // a sheet waits behind a dialog
       return
     case .pagePromptRequested, .pagePromptChanged, .pagePromptEnded:

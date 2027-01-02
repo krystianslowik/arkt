@@ -113,6 +113,10 @@ Escape is Cancel, so a stray Return never deletes anything.
    under it while it is up (#693, design/extensions `surf-dialog`). The dim sits directly above the page view, under
    everything the shell draws over the page; it fades in with the panel and fades out over 0.10 s whenever the panel
    goes, Reduce Motion included (it never moves).
+   A Today row closed in one window while its page is open in another asks there: once the page asks, that window comes
+   forward, out of the Dock too, and shows the page with its leave-site question. The row goes after Leave, and the
+   window goes back to the tab and Space it showed before; Stay keeps row and page. A page that does not ask goes
+   unseen. Of several questions the next one is shown after each answer.
 3. **App-modal alert** (`NSApp.runModal(for:)` on a centered panel): launch failure before any window exists. Icon is
    the plain app icon at 56 pt, no badge, with the brand clear space kept (decision 5); the title stacks under the
    icon, as in system alerts. Runs from the same run-loop callout `askAfterLaunchFailure` uses
@@ -181,7 +185,7 @@ does today; a transient toast over a persistent one hides it only while it is up
 
 | Toast | Text |
 |---|---|
-| Archive of several tabs (Clear, Archive Below, multi-selection Cmd-W) | Archived 3 tabs (never shown for one tab, decision 3) |
+| Archive of several tabs (Clear, Archive Below, multi-selection Cmd-W) | Archived 3 tabs (never shown for one tab, decision 3; counts what its Undo brings back, so a tab whose page still asks is not in it; shown once no page is on its way out unasked) |
 | Auto-archive (2 or more tabs only) | Auto archived 3 tabs (BH-085, unchanged; the singular form is no longer shown) |
 | Restore | Tab restored to Work / Folder restored to Work / Split View restored to Favorites; action View |
 | Restore failed | Couldn't restore from the Archive. |

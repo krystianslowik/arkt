@@ -9,6 +9,8 @@ struct PendingArchive {
   let heldCurrent: Bool
   /// The Space the close started in; a held close cannot restore a successor in another selected Space.
   let space: SpaceID?
+  /// Set when the user closed the row in another window.
+  var elsewhere: CloseFromElsewhere?
 }
 
 // MARK: - Engine window
@@ -94,7 +96,10 @@ extension ShellWindowController {
       slot.engineWindowClosed()
       if slot === frontSlot { fullScreen.accessChanged(nil) }
       // Its pages are gone, so no archive waits for them any more.
-      pendingArchives = pendingArchives.filter { $0.value.tabs.contains { engine.snapshot(of: $0) != nil } }
+      for (row, pending) in pendingArchives where !pending.tabs.contains(where: { engine.snapshot(of: $0) != nil }) {
+        pendingArchives[row] = nil
+        endCloseFromElsewhere(pending, of: row, isCancelled: true)
+      }
       refreshExtensions()
       switch effect {
       case .closeWindow:
@@ -300,9 +305,11 @@ extension ShellWindowController {
     if splitState.reflowAfterClose?.pane == node { splitState.reflowAfterClose = nil }   // #892: the pane stayed
     for (target, pending) in pendingArchives where pending.tabs.contains(tab) {
       pendingArchives[target] = nil
+      endCloseFromElsewhere(pending, of: target, isCancelled: true)
       for index in reportedClears.indices { reportedClears[index].rows.removeAll { $0 == target } }
       for other in pending.tabs { if let node = nodeByTab[other] { sidebarController.setClosing(node, false) } }
     }
+    tellReportedClears()
     if sidebar.node(node) == nil { engine.closeTab(tab, mode: .skipUnloadHandlers) }
   }
 
@@ -317,10 +324,9 @@ extension ShellWindowController {
       return true
     }
     pendingArchives[target] = nil
-    if sidebar.node(target) != nil {                 // gone: nothing to archive
-      archive(target, heldCurrent: pending.heldCurrent && pending.space == currentSpace)
-    }
+    finishClose(of: target, pending)
     tellReportedClears()
+    pending.elsewhere?.window?.tellReportedClears()
     return true
   }
 

@@ -205,9 +205,8 @@ final class ReopenBatchTests: XCTestCase {
         harness.archived += items
         controller.rememberAutoArchived(items.map(\.id), toast: nil)
       default:                                                    // panes and rows inside folders too
-        controller.archiveAsOneUndo {
+        controller.archiveAsOneUndo(chosen) {
           for id in chosen where isIn(id) { controller.close(node: id) }
-          return chosen.count
         }
       }
       await harness.settle()
@@ -267,9 +266,8 @@ final class ReopenBatchTests: XCTestCase {
         await harness.settle()
       }
       let before = harness.source.sidebar
-      controller.archiveAsOneUndo {
+      controller.archiveAsOneUndo(nodes) {
         for node in nodes { controller.close(node: node) }
-        return nodes.count
       }
       await harness.settle()
       XCTAssertTrue(nodes.allSatisfy { harness.source.node($0) == nil }, "fixture: all closed")
