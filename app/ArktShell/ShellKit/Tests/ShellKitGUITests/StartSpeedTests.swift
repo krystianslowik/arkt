@@ -38,12 +38,13 @@ final class StartSpeedTests: XCTestCase {
     case swipe, next, first
 
     /// The main thread's instructions in the pass that begins the move right after the first frame, in millions in a
-    /// debug build: a fifth more than measured (249, 212 and 502; a tenth less in a later window of the process).
+    /// debug build: a quarter to a third over the most measured in a process with other test classes (295, 256 and 533;
+    /// 237, 192 and 471 with this class alone). Building every Space in the first move takes 743.
     var limit: Double {
       switch self {
-      case .swipe: 300
-      case .next: 255
-      case .first: 605
+      case .swipe: 380
+      case .next: 340
+      case .first: 660
       }
     }
   }
