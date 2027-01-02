@@ -16,6 +16,9 @@ public final class ModelSidebarSource: SidebarSource {
   public var onStructureChange: (@MainActor () -> Void)?
   /// Called once per mutation that changed the value, after the changes were emitted.
   public var onDidChange: (@MainActor (SidebarModel.Sidebar) -> Void)?
+  /// Called instead of `onDidChange` when only titles or the times tabs were last used changed, which come by
+  /// themselves and often. Nil: `onDidChange` gets these too.
+  public var onPassingChange: (@MainActor () -> Void)?
   /// The profile `addSpace(title:)` creates Spaces in.
   public let defaultProfile: String
   private let hub = SidebarChangeHub()
@@ -444,7 +447,10 @@ public final class ModelSidebarSource: SidebarSource {
     }
     guard !changed.isEmpty else { return }
     for change in SidebarDiff.nodeChanges(changed) { hub.emit(change) }
-    onDidChange?(sidebar)
+    let isPassing = changed.allSatisfy { before, node in
+      if case .tab(let old) = before.kind, case .tab(let new) = node.kind { old.url == new.url } else { false }
+    }
+    if isPassing, let onPassingChange { onPassingChange() } else { onDidChange?(sidebar) }
   }
 
   /// Adds or removes tabs without children in `places` and changes nothing else. `body` leaves the value as it was when

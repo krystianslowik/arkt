@@ -22,6 +22,10 @@ public typealias AutosaveSleep = @Sendable (Duration) async throws -> Void
 /// actor, so an older in-flight write can never land after a newer one. A change during a write opens a new window
 /// afterwards. A failed write keeps the newest value and retries after `retryDelays` (the last one repeats).
 ///
+/// What a page brings by itself, a title or when a tab was last used, can wait (`scheduleQuietSave`): every save writes
+/// the whole sidebar. It is written once nothing came for one `quietDelay`, after `quietRounds` of them at the latest,
+/// with the next change that cannot wait, or when the app asks (`saveNow`, the flushes).
+///
 /// `flush()` is for app termination: it waits for a write already in flight (never cancels it), then makes exactly one
 /// attempt with the newest value. It is bounded by `flushTimeout` (default 1 s): past it, `flush` returns false and the
 /// write continues in the background, so a stuck disk can delay quitting by at most that long. `flushBlocking()` is the
@@ -32,6 +36,8 @@ public typealias AutosaveSleep = @Sendable (Duration) async throws -> Void
 @MainActor
 public final class SidebarAutosaver {
   nonisolated public static let defaultDelay: Duration = .milliseconds(500)
+  nonisolated public static let defaultQuietDelay: Duration = .seconds(1)
+  nonisolated public static let quietRounds = 5
   nonisolated public static let defaultRetryDelays: [Duration] = [
     .seconds(1), .seconds(2), .seconds(5), .seconds(15), .seconds(30),
   ]
@@ -39,6 +45,7 @@ public final class SidebarAutosaver {
 
   private let store: any SidebarSaving
   private let delay: Duration
+  private let quietDelay: Duration
   private let retryDelays: [Duration]
   private let flushTimeout: Duration
   private let now: @Sendable () -> Date
@@ -61,6 +68,10 @@ public final class SidebarAutosaver {
 
   /// Gives the newest sidebar. Not the value itself: while a copy is kept, the next change copies every node.
   private var pending: (@MainActor () -> Sidebar)?
+  /// Something in `pending` cannot wait for a quiet time.
+  private var isUrgent = false
+  /// A change came since the quiet round under way began.
+  private var isRestless = false
   private var timer: Task<Void, Never>?
   /// The one write in progress: the debounced write loop or a flush attempt.
   private var writer: Task<Void, Never>?
@@ -95,6 +106,7 @@ public final class SidebarAutosaver {
   public init(
     store: any SidebarSaving,
     delay: Duration = SidebarAutosaver.defaultDelay,
+    quietDelay: Duration = SidebarAutosaver.defaultQuietDelay,
     retryDelays: [Duration] = SidebarAutosaver.defaultRetryDelays,
     flushTimeout: Duration = SidebarAutosaver.defaultFlushTimeout,
     now: @escaping @Sendable () -> Date = { Date() },
@@ -104,6 +116,7 @@ public final class SidebarAutosaver {
     precondition(!retryDelays.isEmpty, "retryDelays must not be empty")
     self.store = store
     self.delay = delay
+    self.quietDelay = quietDelay
     self.retryDelays = retryDelays
     self.flushTimeout = flushTimeout
     self.now = now
@@ -117,7 +130,26 @@ public final class SidebarAutosaver {
   /// As `scheduleSave(_:)`; `newest` is called when the save starts. Call this after every change of what it returns.
   public func scheduleSave(_ newest: @escaping @MainActor () -> Sidebar) {
     pending = newest
+    if !isUrgent, writer == nil {                     // not the rest of a quiet time
+      timer?.cancel()
+      timer = nil
+    }
+    isUrgent = true
     if timer == nil, writer == nil { armTimer() }
+  }
+
+  /// As `scheduleSave(_:)` for a change that can wait for a quiet time: a crash until then loses it.
+  public func scheduleQuietSave(_ newest: @escaping @MainActor () -> Sidebar) {
+    pending = newest
+    isRestless = true
+    if timer == nil, writer == nil { armTimer() }
+  }
+
+  /// Starts to write what waits, without waiting for it: the app goes to the background.
+  public func saveNow() {
+    guard timer != nil else { return }                // nothing waits, or it is being written or tried again
+    timer?.cancel()
+    timerFired()
   }
 
   /// Writes the newest pending sidebar now: cancels the timer and any retry wait, waits for a write in flight, then
@@ -166,6 +198,7 @@ public final class SidebarAutosaver {
     switch BlockingFlush.run(timeout: flushTimeout, { await call.value }) {
     case .success?:
       pending = nil
+      isUrgent = false
       lastError = nil
       consecutiveFailures = 0
       onSaveSucceeded?(number)
@@ -198,10 +231,24 @@ public final class SidebarAutosaver {
   }
 
   private func armTimer() {
+    guard isUrgent else { return armQuietTimer() }
     let (sleep, delay) = (self.sleep, self.delay)
     timer = Task { [weak self] in
       do { try await sleep(delay) } catch { return }  // cancelled by flush
       guard !Task.isCancelled else { return }  // flush cancelled it after the sleep ended
+      self?.timerFired()
+    }
+  }
+
+  private func armQuietTimer() {
+    let (sleep, quietDelay) = (self.sleep, self.quietDelay)
+    timer = Task { [weak self] in
+      for _ in 0..<Self.quietRounds {
+        self?.isRestless = false
+        do { try await sleep(quietDelay) } catch { return }
+        guard !Task.isCancelled else { return }
+        if self?.isRestless != true { break }
+      }
       self?.timerFired()
     }
   }
@@ -221,7 +268,9 @@ public final class SidebarAutosaver {
       return false
     }
     guard let newest = pending else { return true }
+    let wasUrgent = isUrgent
     pending = nil
+    isUrgent = false
     let (call, number) = submitSave(newest(), at: now())
     let result = await call.value
     if case .success = result { onSaveSucceeded?(number) }
@@ -234,6 +283,7 @@ public final class SidebarAutosaver {
       return true
     case .failure(let error):
       if pending == nil { pending = newest }  // keep the newest value, never an older one
+      isUrgent = isUrgent || wasUrgent
       lastError = error
       consecutiveFailures += 1
       return false

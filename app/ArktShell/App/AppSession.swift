@@ -82,6 +82,7 @@ final class AppSession {
   private let boostSaver: BoostSaver
   private var backupTimer: Timer?
   private var changedSinceBackup = false
+  private var saveMoments: SaveMoments?
   /// The latest backup task; the DEBUG smoke phases await it before printing and quitting (E6), so a quick quit
   /// cannot race the launch backup.
   private(set) var lastBackup: Task<Void, Never>?
@@ -177,6 +178,18 @@ final class AppSession {
       autosaver.scheduleSave { [source] in source.sidebar }       // every model change
       changedSinceBackup = true
     }
+    source.onPassingChange = { [weak self] in
+      guard let self else { return }
+      autosaver.scheduleQuietSave { [source] in source.sidebar }  // titles and when a tab was last used
+      changedSinceBackup = true
+    }
+    saveMoments = SaveMoments(
+      onBackground: { [weak self] in self?.saveWhatWaits() },
+      onSleep: { [weak self] in
+        guard let self, needsFlush else { return }
+        faviconWriter?.saveNow()                                  // the next line leaves the icons out
+        _ = flushBlocking()
+      })
     windows.configure = { [weak self] controller in self?.wire(controller) }
     windows.archiveLittleArkt(in: archive)
     // Boosts (#645): only for an engine that applies them.
@@ -887,6 +900,12 @@ final class AppSession {
     _ = await tabLists.value                            // #612: not part of the result
     if sidebar { await archive.flush() }                // #1071: last, as one that fails only stays as a duplicate
     return sidebar && archived && onboardingSaved && thresholdsSaved && boostsSaved && recoverySaved
+  }
+
+  /// Starts to write what waits for a quiet time.
+  private func saveWhatWaits() {
+    autosaver.saveNow()
+    faviconWriter?.saveNow()
   }
 
   /// `flush()` for a quit whose main thread never runs again (#298: Chromium's SIGTERM path blocks the main thread

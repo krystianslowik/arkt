@@ -41,6 +41,89 @@ struct SidebarAutosaverTests {
     #expect(!saver.hasPendingChanges)
   }
 
+  // MARK: Changes that can wait
+
+  private func quietRound(_ change: (() -> Void)? = nil) async {
+    await waitUntil { sleeper.parkedDurations == [.seconds(1)] }
+    change?()
+    sleeper.resumeNext()
+  }
+
+  @Test func aQuietChangeIsSavedAfterOneRoundWithoutAnother() async {
+    let saver = makeAutosaver()
+    let (a, b) = (TestSidebars.make("a"), TestSidebars.make("b"))
+    saver.scheduleQuietSave { a }
+    await quietRound { saver.scheduleQuietSave { b } }
+    await waitUntil { sleeper.parkedCount == 1 }
+    #expect(store.saved.isEmpty && saver.needsFlush)
+    await quietRound()
+    await waitUntil { store.saved.count == 1 }
+    #expect(store.saved == [b])
+    await waitUntil { !saver.needsFlush }
+    #expect(sleeper.parkedCount == 0)
+  }
+
+  @Test func changesThatNeverStopAreSavedAfterFiveRounds() async {
+    let saver = makeAutosaver()
+    var newest = TestSidebars.make("0")
+    saver.scheduleQuietSave { newest }
+    for round in 1...SidebarAutosaver.quietRounds {
+      #expect(store.started == 0)
+      await quietRound {
+        newest = TestSidebars.make("\(round)")
+        saver.scheduleQuietSave { newest }
+      }
+    }
+    await waitUntil { store.saved.count == 1 }
+    #expect(store.saved == [newest])
+  }
+
+  @Test func aChangeThatCannotWaitTakesTheQuietOnesAlong() async {
+    let saver = makeAutosaver()
+    let (a, b, c) = (TestSidebars.make("a"), TestSidebars.make("b"), TestSidebars.make("c"))
+    saver.scheduleQuietSave { a }
+    await waitUntil { sleeper.parkedDurations == [.seconds(1)] }
+    saver.scheduleSave(b)
+    await waitUntil { sleeper.parkedDurations == [.milliseconds(500)] }
+    saver.scheduleQuietSave { c }                       // does not put the save off
+    #expect(sleeper.parkedDurations == [.milliseconds(500)])
+    sleeper.resumeNext()
+    await waitUntil { store.saved.count == 1 }
+    #expect(store.saved == [c])
+    await waitUntil { !saver.needsFlush }
+    saver.scheduleQuietSave { a }                       // waits again
+    await waitUntil { sleeper.parkedDurations == [.seconds(1)] }
+  }
+
+  @Test func saveNowAndBothFlushesWriteWhatWaits() async {
+    let saver = makeAutosaver()
+    saver.saveNow()                                     // nothing waits
+    #expect(!saver.needsFlush)
+    let (a, b, c) = (TestSidebars.make("a"), TestSidebars.make("b"), TestSidebars.make("c"))
+    saver.scheduleQuietSave { a }
+    await waitUntil { sleeper.parkedCount == 1 }
+    saver.saveNow()
+    await waitUntil { store.saved == [a] && !saver.needsFlush }
+    #expect(sleeper.parkedCount == 0)
+    saver.scheduleQuietSave { b }
+    #expect(await saver.flush())
+    saver.scheduleQuietSave { c }
+    #expect(saver.flushBlocking())
+    #expect(store.saved == [a, b, c])
+  }
+
+  @Test func aChangeThatCannotWaitDoesNotWaitAfterAFailedFlushEither() async {
+    let saver = makeAutosaver()
+    store.failNext(1)
+    saver.scheduleSave(TestSidebars.make("a"))
+    #expect(await !saver.flush())
+    await waitUntil { sleeper.parkedCount > 0 }
+    #expect(sleeper.parkedDurations.contains(.milliseconds(500)))
+    #expect(!sleeper.parkedDurations.contains(.seconds(1)))
+  }
+
+  // MARK: The store
+
   @Test func scheduleSaveNeverWaitsForTheStore() async {
     let saver = makeAutosaver()
     store.block()

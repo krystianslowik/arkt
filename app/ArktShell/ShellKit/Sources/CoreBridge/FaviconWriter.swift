@@ -7,7 +7,8 @@ import Foundation
 /// by the store.
 @MainActor
 public final class FaviconWriter {
-  public static let defaultDelay: Duration = .milliseconds(500)
+  /// As long as a title waits at the most (`SidebarAutosaver`). An icon that a crash loses comes again with its page.
+  public static let defaultDelay: Duration = .seconds(5)
 
   /// True while a change is waiting for its batch or a batch is being written.
   public var needsFlush: Bool { !pending.isEmpty || writing > 0 }
@@ -63,6 +64,9 @@ public final class FaviconWriter {
       return loaded.filter { !reported.contains($0.key) }
     }
   }
+
+  /// Starts to write what waits, without waiting for it.
+  public func saveNow() { writeBatch() }
 
   /// Writes what is pending and waits for every batch so far.
   public func flush() async {
