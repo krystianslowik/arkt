@@ -130,6 +130,10 @@ extension ShellWindowController {
       adoptPrivatePage(tab)
       return
     }
+    if let opener = snapshot.opener, finishingPages[opener] != nil {      // its page is gone for the user
+      engine.closeTab(tab, mode: .skipUnloadHandlers)
+      return
+    }
     if let opener = snapshot.opener, nodeByTab[opener] != nil || opener == peek.session?.tab {
       // Opened by a tab of this window (#345): a `target=_blank` link can become a Peek. Its URL and activation
       // arrive as their own events after the creation, in the same batch, so the window decides one turn later.
@@ -146,7 +150,7 @@ extension ShellWindowController {
   private func placeOpenedTab(_ tab: TabID, in slot: EngineWindowSlot) {
     guard nodeByTab[tab] == nil, peek.session?.tab != tab, let snapshot = engine.snapshot(of: tab),
           snapshot.window != nil, snapshot.window == slot.window else { return }
-    guard !isWindowCloseRequested, !isClosed else {
+    guard !isWindowCloseRequested, !isClosed, snapshot.opener.map({ finishingPages[$0] == nil }) ?? true else {
       engine.closeTab(tab, mode: .skipUnloadHandlers)
       return
     }
@@ -167,7 +171,7 @@ extension ShellWindowController {
     }
   }
 
-  private func addTodayRow(for tab: TabID, snapshot: TabSnapshot, in slot: EngineWindowSlot) {
+  func addTodayRow(for tab: TabID, snapshot: TabSnapshot, in slot: EngineWindowSlot) {
     let url = snapshot.url ?? Self.blankPage
     let title = snapshot.title.isEmpty ? HostDisplay.savedTitle(for: url) : snapshot.title
     let node: NodeID
@@ -300,37 +304,6 @@ extension ShellWindowController {
       for other in pending.tabs { if let node = nodeByTab[other] { sidebarController.setClosing(node, false) } }
     }
     if sidebar.node(node) == nil { engine.closeTab(tab, mode: .skipUnloadHandlers) }
-  }
-
-  /// Closes a page that nobody can be asked about: its row is gone, or it is a Peek that goes with its page. One that
-  /// only listens for its end closes in the normal way, so what it saves then is saved; the engine gives its handlers a
-  /// moment and no question comes of it. Any other page, and one under inspection, whose tools could ask, closes at
-  /// once.
-  func closeWithoutAsking(_ tab: TabID) {
-    guard !closingWithoutAsking.contains(tab) else { return }
-    guard let page = engine.snapshot(of: tab), page.wouldHoldClose, !page.mayAskBeforeClosing,
-          !hasOpenTools(tab) else {
-      engine.closeTab(tab, mode: .skipUnloadHandlers)
-      return
-    }
-    closingWithoutAsking.insert(tab)
-    engine.closeTab(tab, mode: .honourUnloadHandlers)
-  }
-
-  /// Keeps the promise of `closeWithoutAsking`: a page that asks after all (it changed in between) is told to leave,
-  /// so its handlers still run. True when `event` was that question.
-  func endedWithoutAsking(_ event: EngineEvent) -> Bool {
-    switch event {
-    case .tabClosed(let tab, _):
-      closingWithoutAsking.remove(tab)
-    case .closeCancelled(let tab) where closingWithoutAsking.remove(tab) != nil:
-      engine.closeTab(tab, mode: .skipUnloadHandlers)
-    case .dialogRequested(let dialog) where closingWithoutAsking.contains(dialog.tab):
-      engine.respond(to: dialog.id, accepted: dialog.kind == .beforeUnload, userInput: nil)
-      return true
-    default: break
-    }
-    return false
   }
 
   /// One page of a pending archive closed; the node is archived after its last one. False when no archive waited

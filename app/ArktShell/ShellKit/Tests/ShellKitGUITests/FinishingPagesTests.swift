@@ -1,0 +1,279 @@
+import AppKit
+@testable import CoreBridge
+import EngineAPI
+import EngineAPITestSupport
+import SidebarModel
+import XCTest
+@testable import ShellUI
+
+/// A page whose row is gone is gone for its window at once, also while its handlers still run. Each situation runs
+/// with a plain page, which closes at once, and with one that only listens for its end: both must look the same.
+@MainActor
+final class FinishingPagesTests: XCTestCase {
+  @MainActor private final class Fixture {
+    let engine = InMemoryEngine()
+    let source: ModelSidebarSource
+    let set: ShellWindowSet
+    let space: SpaceID
+    let rows: [NodeID]
+    let folder: NodeID, inFolder: NodeID, panes: [NodeID]
+    var archived: [UUID: ArchivedItem] = [:]
+
+    init() throws {
+      _ = NSApplication.shared
+      NSApp.setActivationPolicy(.accessory)
+      var sidebar = SidebarModel.Sidebar()
+      let space = sidebar.addSpace(title: "Work")
+      self.space = space
+      rows = try (0..<4).map {
+        try sidebar.addTab(url: URL(string: "https://example.com/\($0)")!, title: "T\($0)", in: .today(space))
+      }
+      folder = try sidebar.addFolder(title: "F", in: .pinned(space))
+      inFolder = try sidebar.addTab(url: URL(string: "https://example.com/f")!, title: "F0", in: .folder(folder))
+      let split = try sidebar.addSplit(orientation: .horizontal, widthFactors: [0.5, 0.5], in: .folder(folder))
+      panes = try ["l", "r"].map {
+        try sidebar.addTab(url: URL(string: "https://example.com/\($0)")!, title: $0, in: .split(split))
+      }
+      engine.reportsLeaveSiteDialogs = true
+      source = ModelSidebarSource(sidebar: sidebar)
+      set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { [engine] in engine.host(of: $0) })
+      set.configure = { [unowned self] window in
+        window.onArchive = { [unowned self] in archive($0, reason: .manual) }
+        window.onReopenArchived = { [unowned self] rows in
+          source.restore(rows, from: archived, fallbackSpace: self.space).mapValues(\.nodeID)
+        }
+      }
+    }
+
+    func archive(_ ids: [NodeID], reason: ArchiveReason) {
+      for item in source.archive(ids, reason: reason, at: .now) { archived[item.id] = item }
+    }
+
+    func window() -> ShellWindowController { set.openWindow(opensFirstTab: false) }
+
+    /// `node`'s page in `window`, which only listens for its end when `listens`.
+    func page(_ node: NodeID, in window: ShellWindowController, listens: Bool) throws -> TabID {
+      window.activate(node: node)
+      let page = try XCTUnwrap(window.engineTab(of: node))
+      if listens { engine.listenForLeaving(page) }
+      return page
+    }
+
+    /// Something gets typed between the answer and the close: the page asks after all.
+    func asksAfterAll(_ page: TabID) {
+      engine.listenForLeaving(page)
+      engine.onClientCall = { [weak engine] in
+        if $0 == .closeTab(page, .honourUnloadHandlers) { engine?.holdClose(page) }
+      }
+    }
+  }
+
+  private func turns() { for _ in 0..<20 { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) } }
+
+  private func run(_ body: (Fixture, Bool) throws -> Void) throws {
+    for listens in [false, true] {
+      let f = try Fixture()
+      try body(f, listens)
+      turns()
+      for window in f.set.controllers { XCTAssertTrue(window.finishingPages.isEmpty) }
+      f.set.closeAllForTesting()
+    }
+  }
+
+  // MARK: The row goes
+
+  func testDeletingTheFolderOfTheShownTabShowsTheNextOne() throws {
+    try run { f, listens in
+      let window = f.window()
+      let page = try f.page(f.inFolder, in: window, listens: listens)
+      window.deleteFolder(f.folder)
+      XCTAssertNotEqual(window.currentTab, page, "listens \(listens)")
+      XCTAssertNil(window.engineTab(of: f.inFolder))
+      XCTAssertEqual(f.engine.snapshot(of: page) != nil, listens, "its handlers run")
+      let shown = window.currentNode
+      turns()
+      XCTAssertEqual(window.currentNode, shown, "its end changes nothing any more")
+      XCTAssertEqual(window.visibleNodes.count, shown == nil ? 0 : 1)
+      XCTAssertNil(f.engine.snapshot(of: page))
+    }
+  }
+
+  /// What is on screen after the folder of a shown split goes is the same for both kinds of page.
+  func testDeletingTheFolderOfAShownSplitLeavesNoPane() throws {
+    var shown: [Int?] = []
+    try run { f, listens in
+      let window = f.window()
+      window.activate(node: f.panes[0])
+      let pages = try f.panes.map { try XCTUnwrap(window.engineTab(of: $0)) }
+      if listens { pages.forEach(f.engine.listenForLeaving) }
+      window.deleteFolder(f.folder)
+      XCTAssertTrue(window.splitState.panes.isEmpty)
+      XCTAssertTrue(window.visibleNodes.isDisjoint(with: f.panes))
+      shown.append(window.currentNode.flatMap(f.rows.firstIndex))
+      turns()
+      for page in pages { XCTAssertNil(f.engine.snapshot(of: page)) }
+      XCTAssertFalse(window.isClosed)
+    }
+    XCTAssertEqual(shown[0], shown[1])
+  }
+
+  // MARK: The row returns at once
+
+  func testARowThatReturnsAtOnceOpensAPageOfItsOwn() throws {
+    try run { f, listens in
+      let window = f.window()
+      let page = try f.page(f.rows[3], in: window, listens: listens)
+      window.activate(node: f.rows[0])
+      f.archive([f.rows[3]], reason: .auto)
+      window.rememberAutoArchived([f.rows[3]], toast: nil)
+      window.reopenClosedTab(nil)
+      window.activate(node: f.rows[3])
+      let fresh = try XCTUnwrap(window.engineTab(of: f.rows[3]))
+      XCTAssertNotEqual(fresh, page)
+      turns()
+      XCTAssertEqual(window.currentTab, fresh, "listens \(listens)")
+      XCTAssertNotNil(f.engine.snapshot(of: fresh))
+      XCTAssertNil(f.engine.snapshot(of: page))
+    }
+  }
+
+  func testARowThatReturnsAtOnceOpensWhenItsPageWasInAnotherWindow() throws {
+    try run { f, listens in
+      let (here, other) = (f.window(), f.window())
+      let page = try f.page(f.rows[3], in: other, listens: listens)
+      other.activate(node: f.rows[1])
+      here.activate(node: f.rows[0])
+      here.close(node: f.rows[3])
+      XCTAssertNil(f.source.node(f.rows[3]))
+      here.reopenClosedTab(nil)
+      turns()
+      XCTAssertEqual(here.currentNode, f.rows[3], "listens \(listens)")
+      XCTAssertNotNil(here.engineTab(of: f.rows[3]))
+      XCTAssertNil(f.engine.snapshot(of: page))
+    }
+  }
+
+  // MARK: While it finishes
+
+  func testAPageItOpensGetsNoRow() throws {
+    let f = try Fixture()
+    let window = f.window()
+    let page = try f.page(f.rows[3], in: window, listens: true)
+    window.activate(node: f.rows[0])
+    f.archive([f.rows[3]], reason: .auto)
+    let rows = f.source.children(of: .today(f.space))
+    let opened = f.engine.engineCreateTab(url: URL(string: "https://example.com/opened")!,
+                                          in: try XCTUnwrap(window.engineWindow), opener: page)
+    turns()
+    XCTAssertNil(f.engine.snapshot(of: opened))
+    XCTAssertEqual(f.source.children(of: .today(f.space)), rows)
+    XCTAssertEqual(window.currentNode, f.rows[0])
+    f.set.closeAllForTesting()
+  }
+
+  func testTheWindowAndTheAppCloseWhileItFinishes() throws {
+    for quits in [false, true] {
+      let f = try Fixture()
+      let window = f.window()
+      _ = try f.page(f.rows[3], in: window, listens: true)
+      window.activate(node: f.rows[0])
+      f.archive([f.rows[3]], reason: .auto)
+      if quits { f.engine.engineQuit() } else { window.window?.performClose(nil) }
+      turns()
+      XCTAssertTrue(window.isClosed, "quits \(quits)")
+      XCTAssertEqual(f.engine.tabIDs, [])
+      f.set.closeAllForTesting()
+    }
+  }
+
+  // MARK: It asks after all
+
+  /// The row was archived by a pass whose Undo belongs to another window: it comes back with its page, and only once.
+  func testAPageThatAsksAfterAllStaysWithItsRow() throws {
+    let f = try Fixture()
+    let (first, window) = (f.window(), f.window())
+    let page = try f.page(f.rows[3], in: window, listens: true)
+    window.activate(node: f.rows[0])
+    f.asksAfterAll(page)
+    f.archive([f.rows[3], f.rows[2]], reason: .auto)
+    first.rememberAutoArchived([f.rows[3], f.rows[2]], toast: nil)
+    turns()
+    XCTAssertEqual(f.engine.dialogAnswers.map(\.accepted), [false])
+    XCTAssertNil(window.javaScriptDialogs.pending[page], "no question")
+    XCTAssertNotNil(f.source.node(f.rows[3]))
+    XCTAssertEqual(window.engineTab(of: f.rows[3]), page)
+    XCTAssertEqual(f.engine.snapshot(of: page)?.isMuted, false)
+    XCTAssertEqual(f.engine.snapshot(of: page)?.isClosing, false)
+    XCTAssertEqual(window.currentNode, f.rows[0], "nothing comes forward")
+    XCTAssertTrue(window.finishingPages.isEmpty)
+
+    first.reopenClosedTab(nil)
+    turns()
+    XCTAssertEqual(Set(f.source.children(of: .today(f.space))), Set(f.rows), "each row once")
+    XCTAssertEqual(window.engineTab(of: f.rows[3]), page)
+    f.set.closeAllForTesting()
+  }
+
+  func testClearKeepsARowWhosePageAsksAfterAll() throws {
+    let f = try Fixture()
+    let window = f.window()
+    let page = try f.page(f.rows[2], in: window, listens: true)
+    f.engine.setMuted(page, muted: true)
+    window.activate(node: f.rows[0])
+    f.asksAfterAll(page)
+    window.clearTodayTabs(nil)
+    window.settlePendingClear()
+    turns()
+    XCTAssertEqual(f.source.children(of: .today(f.space)), [f.rows[0], f.rows[2]])
+    XCTAssertEqual(window.engineTab(of: f.rows[2]), page)
+    XCTAssertEqual(f.engine.snapshot(of: page)?.isMuted, true, "the user muted it")
+    f.set.closeAllForTesting()
+  }
+
+  /// No Archive entry, or an Undo was quicker: the page still has its text, so it gets a row of its own.
+  func testAPageWhoseRowCannotReturnGetsOne() throws {
+    for undoes in [false, true] {
+      let f = try Fixture()
+      let window = f.window()
+      let page = try f.page(f.rows[3], in: window, listens: true)
+      window.activate(node: f.rows[0])
+      f.asksAfterAll(page)
+      if undoes {
+        f.archive([f.rows[3]], reason: .auto)
+        window.rememberAutoArchived([f.rows[3]], toast: nil)
+        window.reopenClosedTab(nil)
+        window.activate(node: f.rows[3])
+        XCTAssertNotNil(window.engineTab(of: f.rows[3]))
+      } else {
+        f.source.archive([f.rows[3]], reason: .auto, at: .now)
+      }
+      turns()
+      let row = try XCTUnwrap(window.nodeByTab[page], "undoes \(undoes)")
+      XCTAssertNotEqual(row, f.rows[3])
+      XCTAssertEqual(f.source.section(containing: row), .today(f.space))
+      f.set.closeAllForTesting()
+    }
+  }
+
+  // MARK: A Peek
+
+  func testAPeekThePersonClosesFinishesAndLeavesAlsoIfItAsks() throws {
+    for asks in [false, true] {
+      let f = try Fixture()
+      let window = f.window()
+      let source = try f.page(f.rows[0], in: window, listens: false)
+      window.peek.open(URL(string: "https://example.com/peek")!, from: source)
+      let peek = try XCTUnwrap(window.peek.session).tab
+      f.engine.listenForLeaving(peek)
+      if asks { f.asksAfterAll(peek) }
+      window.peek.teardown(closingTab: true, remember: true)
+      XCTAssertNil(window.peek.session)
+      XCTAssertEqual(f.engine.snapshot(of: peek) != nil, !asks, "its handlers run")
+      turns()
+      XCTAssertNil(f.engine.snapshot(of: peek))
+      XCTAssertNil(window.javaScriptDialogs.pending[peek])
+      XCTAssertEqual(window.currentTab, source)
+      f.set.closeAllForTesting()
+    }
+  }
+}

@@ -669,7 +669,7 @@ public final class PeekController {
     removeOverlay()
     // First, or the engine picks a neighbour of the closed active tab, and the window follows it there.
     if let current = shell.currentTab { shell.activateEngineTab(current) }
-    if closingTab { shell.engine.closeTab(session.tab, mode: .skipUnloadHandlers) }
+    if closingTab { shell.closeWithoutAsking(session.tab) }   // one that listens can keep its draft
     shell.refreshAddress()
     onRecoveryPagesChanged?()
   }
@@ -1077,7 +1077,7 @@ public final class PeekController {
     observations = [:]
   }
 
-  private func handle(_ event: EngineEvent) {
+  func handle(_ event: EngineEvent) {
     switch event {
     case .urlChanged(let tab, _), .titleChanged(let tab, _):
       if hiddenPeeks.values.contains(where: { $0.tab == tab }) { onRecoveryPagesChanged?() }

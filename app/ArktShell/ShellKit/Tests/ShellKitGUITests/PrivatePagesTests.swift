@@ -388,6 +388,36 @@ final class PrivatePagesTests: XCTestCase {
     window.close()
   }
 
+  /// Pages that only listen for their end keep the action. One that asks after all stays, without a question.
+  func testCloseOldestTakesAPageThatOnlyListens() throws {
+    let f = try makeFixture()
+    f.engine.reportsLeaveSiteDialogs = true
+    let window = try privateWindow(f)
+    fill(window, to: 20)
+    let order = window.privatePageOrder.pages
+    for tab in order { f.engine.listenForLeaving(tab) }
+    XCTAssertEqual(window.privatePageToCloseOldest, order[0])
+    window.openPrivately(EngineWorld.url("refused"), inNewPage: true)
+    XCTAssertNotNil(window.toasts.current?.actionTitle)
+    f.engine.onClientCall = { [weak engine = f.engine] in
+      if $0 == .closeTab(order[0], .honourUnloadHandlers) { engine?.holdClose(order[0]) }
+    }
+    window.toasts.performActionForTesting()
+    XCTAssertEqual(f.engine.snapshot(of: order[0])?.isClosing, false)
+    XCTAssertEqual(f.engine.dialogAnswers.map(\.accepted), [false])
+    XCTAssertNil(window.javaScriptDialogs.pending[order[0]])
+    XCTAssertEqual(window.privatePageToCloseOldest, order[1])
+
+    window.closeOldestPrivatePage()
+    let end = Date(timeIntervalSinceNow: 5)
+    while f.engine.snapshot(of: order[1]) != nil, Date() < end {
+      RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+    }
+    XCTAssertNil(f.engine.snapshot(of: order[1]))
+    XCTAssertTrue(window.quietCloses.isEmpty)
+    window.close()
+  }
+
   /// #117: a page on a call is spared like one that plays, also in a hidden Peek; a quiet call makes no sound.
   func testCloseOldestSparesAPageThatUsesTheMicrophone() throws {
     let f = try makeFixture()

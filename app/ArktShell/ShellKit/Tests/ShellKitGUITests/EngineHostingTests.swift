@@ -619,32 +619,13 @@ final class EngineTabRoutingTests: XCTestCase {
     XCTAssertEqual(modes[tabs[0]], [.honourUnloadHandlers], "asked once")
     for tab in tabs[1...] { XCTAssertEqual(modes[tab], [.skipUnloadHandlers]) }
     XCTAssertEqual(harness.engine.snapshot(of: tabs[0])?.isClosing, true, "its handlers run")
+    XCTAssertEqual(harness.engine.snapshot(of: tabs[0])?.isMuted, true, "no sound without a row")
+    XCTAssertNil(harness.controller.engineTab(of: world.today[0]), "closed for the window")
     let end = Date(timeIntervalSinceNow: 5)
     while harness.engine.snapshot(of: tabs[0]) != nil, Date() < end { await Task.yield() }
     XCTAssertNil(harness.engine.snapshot(of: tabs[0]))
-    XCTAssertTrue(harness.controller.closingWithoutAsking.isEmpty)
+    XCTAssertTrue(harness.controller.finishingPages.isEmpty)
     XCTAssertNil(harness.controller.engineTab(of: world.today[0]))
-  }
-
-  /// The page got something to lose between the answer and the close: no question for a row that is gone.
-  func testARemovedRowsPageThatAsksAfterAllIsToldToLeave() throws {
-    let world = try EngineWorld.make()
-    let harness = EngineHarnessWindow(world.sidebar)
-    harness.engine.reportsLeaveSiteDialogs = true
-    harness.controller.activate(node: world.today[0])
-    harness.controller.activate(node: world.today[1])
-    let tab = try XCTUnwrap(harness.controller.engineTab(of: world.today[0]))
-    harness.engine.listenForLeaving(tab)
-    harness.engine.onClientCall = { [weak engine = harness.engine] in
-      if $0 == .closeTab(tab, .honourUnloadHandlers) { engine?.holdClose(tab) }
-    }
-
-    harness.source.archive([world.today[0]], reason: .auto, at: EngineWorld.now)
-
-    XCTAssertNil(harness.engine.snapshot(of: tab))
-    XCTAssertEqual(harness.engine.dialogAnswers.map(\.accepted), [true])
-    XCTAssertNil(harness.controller.javaScriptDialogs.pending[tab])
-    XCTAssertTrue(harness.controller.closingWithoutAsking.isEmpty)
   }
 
   /// A row removed while its prompt is up (Delete Space, an import merge): cancelling the prompt closes the page, so

@@ -413,6 +413,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       send(.dialogRequested(dialog))
     case .dialogEnded(_, let id) where carriedDialog?.id == id:
       send(.dialogEnded(id))
+    case .dialogRequested(let dialog) where dialog.kind == .beforeUnload && heldCloseIsIdle:
+      engine.respond(to: dialog.id, accepted: false, userInput: nil)     // nobody is here to answer: it stays open
     case .dialogRequested, .dialogEnded:
       pagePrompts.makeRoom(for: event)
       javaScriptDialogs.handle(event)                         // #471
@@ -649,6 +651,11 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
         LittleArktClosedWindow(url: $0, title: page.title, frame: window.frame, isIdle: idle, profile: profile)
       }
     }
+  }
+
+  /// The idle timer asked for the close that is waiting for the page.
+  private var heldCloseIsIdle: Bool {
+    if case .open(_, let held?) = phase { held.isIdle } else { false }
   }
 
   /// The page that is gone if the app quits now (#1070): the one this window still has, or one whose close was asked

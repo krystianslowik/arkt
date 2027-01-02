@@ -236,7 +236,7 @@ extension ShellWindowController {
 
   func closeOldestPrivatePage() {
     guard let oldest = privatePageToCloseOldest else { return }
-    closePrivatePage(oldest)
+    closeUnlessItAsks([oldest]) { closePrivatePage(oldest) }
   }
 
   /// The events of the private pages, which have no row to route them through. The address bar and the Back and
