@@ -1328,6 +1328,22 @@ final class PeekWindowTests: XCTestCase {
     XCTAssertNil(harness.peek.session, "the Peek gives way to the new tab")
     harness.controller.close()
   }
+
+  /// That Peek closed like any other: Reopen Closed Tab brings it back, over its source.
+  func testAPeekThatGaveWayToATodayTabReopens() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    let session = try openPeek(harness, world)
+    let shown = harness.engine.snapshot(of: session.tab)?.url ?? session.url
+    let route = try XCTUnwrap(URL(string: "https://maps.example/route"))
+    _ = harness.engine.simulateLinkActivation(in: session.tab, url: route, modifiers: .shift, disposition: .newWindow)
+    waitUntil("the Peek closes") { harness.peek.session == nil }
+
+    harness.controller.reopenClosed()
+    XCTAssertEqual(harness.peek.session?.url, shown)
+    XCTAssertEqual(harness.controller.currentNode, world.pinned)
+    harness.controller.close()
+  }
 }
 
 // MARK: - Sound of a hidden Peek (#364, #348)

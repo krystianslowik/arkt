@@ -112,7 +112,7 @@ gains a case for `peekGrabber`: at least 3:1 against white and against the dark 
    and the source's Toolbar keeps the source's own address (#347). Copy URL (Cmd-Shift-C) and Copy URL as Markdown act on
    the Peek (KB-013, KB-014, BH-151).
 5. Links inside the Peek navigate inside the Peek. Shift-click inside a Peek opens a new Today tab rather than a
-   Peek on a Peek; there is only ever one Peek per source tab.
+   Peek on a Peek; there is only ever one Peek per source tab. The Peek closes, and Cmd-Shift-T and Cmd-Z reopen it.
 
 ### Close
 

@@ -1040,16 +1040,17 @@ public final class PeekController {
 
   // MARK: - New Today tab (BH-146, Shift-click inside a Peek)
 
+  /// The Peek gives way to the new tab and closes like any other: Reopen Closed Tab brings it back.
   private func openTodayTab(_ url: URL, from source: TabID) {
     if shell.isPrivateWindow {                                // #1203: a private page; past the cap the Peek stays
-      if session != nil, !shell.privatePageOrder.isFull { teardown(closingTab: true) }
+      if session != nil, !shell.privatePageOrder.isFull { teardown(closingTab: true, remember: true) }
       return shell.openPrivately(url, inNewPage: true)
     }
     let node = shell.nodeByTab[source] ?? session.flatMap { shell.nodeByTab[$0.source] }
     guard let space = node.flatMap({ shell.sidebar.spaceID(containing: $0) }) ?? shell.currentSpace else { return }
     shell.beginPageChange()
     defer { shell.endPageChange() }
-    if session != nil { teardown(closingTab: true) }
+    if session != nil { teardown(closingTab: true, remember: true) }
     do {
       let created = try shell.sidebar.addTab(url: url, title: HostDisplay.savedTitle(for: url), in: .today(space),
                                              at: 0)
