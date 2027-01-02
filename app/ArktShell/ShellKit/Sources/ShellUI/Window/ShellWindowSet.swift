@@ -1115,8 +1115,10 @@ public final class ShellWindowSet {
   private func make(opensFirstTab: Bool, origin: SessionWindowOrigin,
                     kind: WindowKind = .regular) -> ShellWindowController {
     // #116: the first main window the shell opens restores the saved frame, Space and tabs and keeps them saved;
-    // when it closes, the next one takes over saving (without restoring again).
-    let isRestored = SessionWindowPolicy.takesSession(origin, ownerIsAlive: sessionWindow.map { !$0.isClosed } ?? false)
+    // when it closes, the next one takes over saving (without restoring again). Never a blank or incognito window:
+    // while it was open, no normal window would save.
+    let isRestored = kind == .regular
+      && SessionWindowPolicy.takesSession(origin, ownerIsAlive: sessionWindow.map { !$0.isClosed } ?? false)
     let session = isRestored && !restoredSession ? sessionStore.load() : nil
     if isRestored { restoredSession = true }
     let controller = ShellWindowController(engine: engine, sidebar: sidebar, toolbarSetting: toolbarSetting,
