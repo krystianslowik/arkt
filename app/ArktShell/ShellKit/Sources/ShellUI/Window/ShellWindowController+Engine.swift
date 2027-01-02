@@ -328,13 +328,6 @@ extension ShellWindowController {
     }
   }
 
-  /// Whether closing the page of `node` unasked would end something the user has there: media, open Developer Tools, or
-  /// what the page asks about before it closes. Counts the Peek it keeps hidden. The unloading of Favorites and the
-  /// Clear of another window leave such a page alone.
-  func pageIsInUse(_ node: NodeID) -> Bool {
-    pagePlaysMedia(node) || pageHasOpenTools(node) || pageHoldsClose(node)
-  }
-
   /// Nodes auto-archive must skip this pass (Decision 11): a tab whose close would be held by a leave-site prompt, or
   /// is held now, and the split it is a pane of. The next pass tries again.
   public var nodesHoldingClose: Set<NodeID> {
