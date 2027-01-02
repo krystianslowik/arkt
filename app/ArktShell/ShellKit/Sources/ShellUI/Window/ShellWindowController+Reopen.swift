@@ -205,7 +205,10 @@ extension ShellWindowController {
       // auto-archive pass leave the current tab, so the user stays where they are and no page loads.
       var reopened = false
       var shown: (node: NodeID, peek: ClosedPeek?)?
-      let rows = Array(batch.nodes.reversed())
+      // A row whose page still asks did not close yet: it keeps an entry of its own, as after a single close.
+      let waiting = batch.nodes.filter { pendingArchives[$0.node] != nil }
+      waiting.forEach { remember(.node($0)) }
+      let rows = Array(batch.nodes.reversed()).filter { !waiting.contains($0) }
       for (closed, node) in zip(rows, restoredNodes(for: rows)) {
         guard let node = mapPages(of: closed, to: node) else { continue }
         reopened = true

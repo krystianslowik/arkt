@@ -1060,7 +1060,10 @@ public final class ShellWindowController: NSWindowController, NSWindowDelegate {
       }
       pagePrompts.makeRoom(for: event)
       javaScriptDialogs.handle(event)                               // #400
-      if case .dialogRequested(let dialog) = event { showQuestionOfCloseElsewhere(of: dialog.tab) }
+      if case .dialogRequested(let dialog) = event, dialog.kind == .beforeUnload {
+        showQuestionOfCloseElsewhere(of: dialog.tab)
+        for window in [self] + (otherWindows?() ?? []) { window.tellReportedClears() }
+      }
       pagePrompts.handle(event)                                     // a sheet waits behind a dialog
       return
     case .pagePromptRequested, .pagePromptChanged, .pagePromptEnded:

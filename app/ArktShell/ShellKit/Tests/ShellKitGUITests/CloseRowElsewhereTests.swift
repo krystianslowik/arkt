@@ -1,4 +1,5 @@
 import AppKit
+import Archive
 @testable import CoreBridge
 import EngineAPI
 @testable import EngineAPITestSupport
@@ -18,6 +19,7 @@ final class CloseRowElsewhereTests: XCTestCase {
   private var here: ShellWindowController!, other: ShellWindowController!
   /// The pages that were closed without a chance to ask.
   private var unasked: [TabID] = []
+  private var archived: [UUID: ArchivedItem] = [:]
 
   override func setUp() async throws {
     _ = NSApplication.shared
@@ -32,7 +34,14 @@ final class CloseRowElsewhereTests: XCTestCase {
     source = ModelSidebarSource(sidebar: sidebar)
     set = ShellWindowSet(engine: engine, sidebar: source, hostLookup: { [engine] in engine!.host(of: $0) })
     set.configure = { [unowned self] in
-      $0.onArchive = { [unowned self] in source.archive($0, reason: .manual, at: .now) }
+      $0.onArchive = { [unowned self] in
+        for item in source.archive($0, reason: .manual, at: .now) { archived[item.id] = item }
+      }
+      $0.onReopenArchived = { [unowned self] in
+        let back = source.restore($0, from: archived, fallbackSpace: space)
+        back.keys.forEach { archived[$0] = nil }
+        return back.mapValues(\.nodeID)
+      }
     }
     (here, other) = (set.openWindow(opensFirstTab: false), set.openWindow(opensFirstTab: false))
     here.activate(node: rows[0])
@@ -253,7 +262,10 @@ final class CloseRowElsewhereTests: XCTestCase {
     let pages = try rows[2...4].map { try openBehind($0) }
     here.closeAll(Array(rows[2...4]))
     XCTAssertEqual(today, rows, "the pages run their handlers")
-    for page in pages { XCTAssertTrue(engine.answerDialog(page, accept: true)) }
+    for page in pages {
+      XCTAssertNil(here.toasts.current, "the toast comes once")
+      XCTAssertTrue(engine.answerDialog(page, accept: true))
+    }
     XCTAssertEqual(today, without(rows[2], rows[3], rows[4]))
     XCTAssertTrue(frontWindow === here.window)
     XCTAssertEqual(other.visibleNodes, [rows[1]])
@@ -294,6 +306,10 @@ final class CloseRowElsewhereTests: XCTestCase {
     XCTAssertTrue(engine.answerDialog(page, accept: true))
     XCTAssertEqual(today, without(rows[2], rows[3], rows[4]))
     XCTAssertEqual(here.toasts.current?.text, "Archived 2 tabs", "the other window has the third")
+    here.toasts.performAction()
+    XCTAssertEqual(today, without(rows[3]))
+    XCTAssertTrue(other.reopenClosed())
+    XCTAssertEqual(Set(today), Set(rows))
   }
 
   /// The same in one window: the row that waits is not counted until it is gone.
@@ -306,8 +322,28 @@ final class CloseRowElsewhereTests: XCTestCase {
     XCTAssertEqual(here.toasts.current?.text, "Archived 2 tabs")
     XCTAssertTrue(engine.answerDialog(page, accept: true))
     XCTAssertEqual(here.toasts.current?.text, "Archived 3 tabs", "one Undo brings all three back")
-    XCTAssertEqual(here.reopenStack.items.count, 1)
-    XCTAssertEqual(here.reopenStack.archivedNodes, [rows[2], rows[3], rows[4]])
+    here.toasts.performAction()
+    XCTAssertEqual(today, rows)
+    XCTAssertTrue(here.reopenStack.isEmpty)
+  }
+
+  /// Undo while one page still asks brings back what the toast said; the row that asks keeps its own way back.
+  func testUndoWhileARowAsksLeavesThatRowItsOwnEntry() throws {
+    here.activate(node: rows[3])
+    let page = try XCTUnwrap(here.tabsByNode[rows[3]])
+    engine.holdClose(page)
+    here.activate(node: rows[0])
+    here.closeAll([rows[2], rows[3], rows[4]])
+    XCTAssertEqual(here.toasts.current?.text, "Archived 2 tabs")
+    here.toasts.performAction()
+    XCTAssertEqual(today, rows)
+    XCTAssertEqual(here.tabsByNode[rows[3]], page)
+    XCTAssertNotNil(here.javaScriptDialogs.pending[page])
+    XCTAssertTrue(engine.answerDialog(page, accept: true))
+    XCTAssertEqual(today, without(rows[3]))
+    XCTAssertTrue(here.reopenClosed())
+    XCTAssertEqual(today, rows)
+    XCTAssertTrue(here.parkedTabs.isEmpty)
   }
 
   func testTheToastDoesNotCountARowTheUserKeeps() throws {

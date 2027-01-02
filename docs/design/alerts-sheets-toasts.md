@@ -185,7 +185,7 @@ does today; a transient toast over a persistent one hides it only while it is up
 
 | Toast | Text |
 |---|---|
-| Archive of several tabs (Clear, Archive Below, multi-selection Cmd-W) | Archived 3 tabs (never shown for one tab, decision 3; counts what its Undo brings back, so a tab whose page still asks is not in it) |
+| Archive of several tabs (Clear, Archive Below, multi-selection Cmd-W) | Archived 3 tabs (never shown for one tab, decision 3; counts what its Undo brings back, so a tab whose page still asks is not in it; shown once no page is on its way out unasked) |
 | Auto-archive (2 or more tabs only) | Auto archived 3 tabs (BH-085, unchanged; the singular form is no longer shown) |
 | Restore | Tab restored to Work / Folder restored to Work / Split View restored to Favorites; action View |
 | Restore failed | Couldn't restore from the Archive. |

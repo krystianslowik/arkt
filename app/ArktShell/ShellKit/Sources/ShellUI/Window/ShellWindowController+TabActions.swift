@@ -92,8 +92,8 @@ extension ShellWindowController {
   }
 
   /// Closes each bulk target. Neighboring Today rows without an open page go in one archive call, as each call costs
-  /// time for the whole sidebar (#1085). A row with an open page, the current tab's among them, closes on its own in its
-  /// turn, as its page may hold the close. The order of the closes stays, as Undo shows the row that closed last.
+  /// time for the whole sidebar (#1085). A row with an open page, the current tab's among them, closes on its own in
+  /// its turn, as its page may hold the close. The order of the closes stays, as Undo shows the row that closed last.
   private func closeEach(_ ids: [NodeID]) {
     let targets = SidebarSelection.bulkTargets(ids, in: sidebar)
     let holdsCurrent = { (node: NodeID) in self.currentNode.map(self.tabs(in: node).contains) ?? false }
@@ -125,9 +125,10 @@ extension ShellWindowController {
   }
 
   /// Runs `body`, which closes `rows`, and makes its closes one reopen batch: Undo on the toast and Cmd-Z bring them
-  /// all back together. "Archived N tabs" with Undo shows only when two or more tabs went (alerts design, decision 3), and
-  /// counts what Undo brings back: a row that waits for its page joins once it is gone, unless its question moved it to
-  /// another window. `tell` takes the place of the toast.
+  /// all back together. "Archived N tabs" with Undo shows only when two or more tabs went (alerts design, decision 3),
+  /// and counts what Undo brings back: a row that waits for its page joins once it is gone, unless its question moved it to
+  /// another window. The toast waits for the pages that close without a question, so it comes once. `tell` takes its
+  /// place.
   func archiveAsOneUndo(_ rows: [NodeID], tell: ReportedClear.Tell? = nil, _ body: () -> Void) {
     let counts = tell == nil ? Dictionary(rows.map { ($0, tabs(in: $0).count) }, uniquingKeysWith: { $1 }) : [:]
     let mark = reopenStack.beginBatch()
@@ -137,12 +138,13 @@ extension ShellWindowController {
     let batched = reopenStack.collapse(since: mark, into: id, holding: current)
     closeParked(reopenStack.endBatch())
     guard batched else { return }
-    reportedClears.append(ReportedClear(batch: id, rows: rows, tell: tell ?? { [weak self] batch, gone in
+    let toast: ReportedClear.Tell = { [weak self] batch, gone in
       let tabs = gone.reduce(0) { $0 + counts[$1, default: 0] }
       guard tabs >= 2 else { return }
       self?.showUndoToast(Toast(text: Self.archivedToastText(count: tabs), kind: .undo, actionTitle: "Undo"),
                           batch: batch)
-    }))
+    }
+    reportedClears.append(ReportedClear(batch: id, rows: rows, waitsForPages: tell == nil, tell: tell ?? toast))
     tellReportedClears()
   }
 
@@ -172,24 +174,36 @@ extension ShellWindowController {
     let batch: UUID
     /// Without the ones whose page the user stayed on.
     var rows: [NodeID]
+    /// Nothing is told while a page is on its way out without having asked.
+    var waitsForPages = false
     let tell: Tell
     var told = 0
   }
 
-  /// After a Clear, and each time a row that waited for its page went.
+  /// After a Clear, and each time a row that waited for its page went, or its page asked.
   func tellReportedClears() {
     for var clear in reportedClears {
       reportedClears.removeAll { $0.batch == clear.batch }
       guard let batch = reopenStack.archivedNodes(ofBatch: clear.batch) else { continue }   // taken back, or fell off
+      let windows = [self] + (otherWindows?() ?? [])
+      let waiting = clear.rows.filter { row in
+        batch.contains(row) && windows.contains { $0.pendingArchives[row] != nil }
+      }
+      if clear.waitsForPages, waiting.contains(where: { row in !windows.contains { $0.asksToLeave(row) } }) {
+        reportedClears.append(clear)
+        continue
+      }
       let gone = clear.rows.filter { batch.contains($0) && sidebar.node($0) == nil }
       let isNews = gone.count > clear.told
       clear.told = gone.count
-      let windows = [self] + (otherWindows?() ?? [])
-      if clear.rows.contains(where: { row in
-        batch.contains(row) && windows.contains { $0.pendingArchives[row] != nil }
-      }) { reportedClears.append(clear) }
+      if !waiting.isEmpty { reportedClears.append(clear) }
       if isNews { clear.tell(clear.batch, gone) }
     }
+  }
+
+  /// Whether the close of `row` waits here for the user's answer.
+  private func asksToLeave(_ row: NodeID) -> Bool {
+    pendingArchives[row]?.tabs.contains { javaScriptDialogs.pending[$0] != nil } ?? false
   }
 
   /// Archive Below (BH-077): the Today rows below `id` (a pane: the panes below it in its split, each archived
