@@ -355,6 +355,43 @@ final class SessionRestoreTests: XCTestCase {
     left.close()
   }
 
+  /// The window that saves has closed during a quit, then a link from another app opens one: the state written at the
+  /// quit stays when the quit goes on. When it is cancelled, the window keeps its link and is what the session saves.
+  func testALinkThatOpensAWindowDuringAQuitLeavesTheSavedSessionAlone() throws {
+    let world = World()
+    let store = try store()
+    let engine = InMemoryEngine()
+    let set = ShellWindowSet(engine: engine, sidebar: world.sidebar,
+                             sidebarStateStore: SidebarWindowStateStore(defaults: defaults), sessionStore: store,
+                             hostLookup: { [weak engine] in engine?.host(of: $0) })
+    set.screens = { [Self.screen] }
+    engine.windowHostProvider = { [unowned set] in set.host(for: $0) }
+    let owner = set.openWindow()
+    owner.activate(node: world.teamDocs)
+    set.saveSessionsForTermination()
+    let atQuit = try XCTUnwrap(store.load())
+    XCTAssertEqual(atQuit.currentTab, world.teamDocs)
+    owner.close()
+
+    let url = try XCTUnwrap(URL(string: "https://example.com/link"))
+    _ = try XCTUnwrap(engine.openEngineWindow(EngineWindowRequest(
+      kind: .startupURL, profile: EngineProfileID("default"), initialURL: url)))
+    let linked = try XCTUnwrap(set.controllers.first)
+    XCTAssertEqual(linked.currentTab.flatMap { engine.snapshot(of: $0)?.url }, url)
+    let link = try XCTUnwrap(linked.currentNode, "the link has a row")
+    linked.rootView.sidebarWidth = 320
+    XCTAssertEqual(store.load(), atQuit, "the quit goes on: the session it wrote stays whole")
+    XCTAssertNil(SidebarWindowStateStore(defaults: defaults).state(), "and so does its sidebar")
+
+    set.resumeSessions()                          // the quit was cancelled
+    XCTAssertEqual(store.load()?.currentTab, link, "saved at once")
+    XCTAssertEqual(SidebarWindowStateStore(defaults: defaults).state()?.width, 320)
+    XCTAssertNotNil(world.sidebar.node(link))
+    linked.activate(node: world.designReview)
+    XCTAssertEqual(store.load()?.currentTab, world.designReview, "and as it changes")
+    linked.close()
+  }
+
   /// A closed window is released at once: another takes the session over although its owner is gone, as the owner closes
   /// and after a quit that was cancelled.
   func testAnotherWindowTakesOverFromAnOwnerThatWasReleased() throws {

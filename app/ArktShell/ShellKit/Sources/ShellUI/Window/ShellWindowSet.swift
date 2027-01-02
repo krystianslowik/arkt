@@ -715,10 +715,14 @@ public final class ShellWindowSet {
     }
   }
 
-  /// The quit was cancelled: saving continues, in another window when the one that saved has closed meanwhile.
+  /// The quit was cancelled: saving continues at once, in another window when the one that saved has closed meanwhile.
   public func resumeSessions() {
     sessionIsFrozen = false
-    sessionWindow?.savesSession = true
+    if let sessionWindow {
+      sessionWindow.savesSession = true
+      sessionWindow.saveSession()
+      sessionWindow.saveSidebarState()
+    }
     handOverSession()
   }
 
@@ -1138,14 +1142,15 @@ public final class ShellWindowSet {
                     kind: WindowKind = .regular) -> ShellWindowController {
     // #116: the first main window the shell opens restores the saved frame, Space and tabs and keeps them saved;
     // when it closes, another takes over saving (without restoring again). Never a blank or incognito window:
-    // while it was open, no normal window would save.
+    // while it was open, no normal window would save. One built during a quit (a link from another app) saves only
+    // when the quit is cancelled (`resumeSessions`): the state written at the quit stays.
     let isRestored = kind == .regular
       && SessionWindowPolicy.takesSession(origin, ownerIsAlive: sessionWindow.map { !$0.isClosed } ?? false)
     let session = isRestored && !restoredSession ? sessionStore.load() : nil
     if isRestored { restoredSession = true }
     let controller = ShellWindowController(engine: engine, sidebar: sidebar, toolbarSetting: toolbarSetting,
                                            sidebarStateStore: sidebarStateStore, sessionStore: sessionStore,
-                                           restoring: session, savesSession: isRestored,
+                                           restoring: session, savesSession: isRestored && !sessionIsFrozen,
                                            commandBarSettings: commandBarSettings, opensFirstTab: opensFirstTab)
     switch kind {
     case .regular: break
