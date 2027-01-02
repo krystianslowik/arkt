@@ -19,9 +19,11 @@ final class FinishingPagesTests: XCTestCase {
     let rows: [NodeID]
     let folder: NodeID, inFolder: NodeID, panes: [NodeID]
     let workSpaces: [SpaceID], workTab: NodeID
+    /// The tab below the folder.
+    let below: NodeID
     var archived: [UUID: ArchivedItem] = [:]
 
-    init(workSpaces count: Int = 1) throws {
+    init(workSpaces count: Int = 1, hasTabBelow: Bool = true) throws {
       _ = NSApplication.shared
       NSApp.setActivationPolicy(.accessory)
       var sidebar = SidebarModel.Sidebar()
@@ -38,6 +40,8 @@ final class FinishingPagesTests: XCTestCase {
       }
       let work = try sidebar.addProfile(name: "Work")
       workSpaces = (0..<count).map { sidebar.addSpace(title: "Office \($0)", profile: work) }
+      below = try sidebar.addTab(url: URL(string: "https://example.com/below")!, title: "B",
+                                 in: .pinned(hasTabBelow ? space : workSpaces[0]))
       workTab = try sidebar.addTab(url: URL(string: "https://example.com/w")!, title: "W", in: .today(workSpaces[0]))
       engine.openProfiles.insert(EngineProfileID(work))
       engine.reportsLeaveSiteDialogs = true
@@ -96,17 +100,15 @@ final class FinishingPagesTests: XCTestCase {
       XCTAssertNotEqual(window.currentTab, page, "listens \(listens)")
       XCTAssertNil(window.engineTab(of: f.inFolder))
       XCTAssertEqual(f.engine.snapshot(of: page) != nil, listens, "its handlers run")
-      let shown = window.currentNode
+      XCTAssertEqual(window.currentNode, f.below)
       turns()
-      XCTAssertEqual(window.currentNode, shown, "its end changes nothing any more")
-      XCTAssertEqual(window.visibleNodes.count, shown == nil ? 0 : 1)
+      XCTAssertEqual(window.currentNode, f.below, "its end changes nothing any more")
+      XCTAssertEqual(window.visibleNodes, [f.below])
       XCTAssertNil(f.engine.snapshot(of: page))
     }
   }
 
-  /// What is on screen after the folder of a shown split goes is the same for both kinds of page.
-  func testDeletingTheFolderOfAShownSplitShowsTheSame() throws {
-    var shown: [Int?] = []
+  func testDeletingTheFolderOfAShownSplitShowsTheNextOne() throws {
     try run { f, listens in
       let window = f.window()
       window.activate(node: f.panes[0])
@@ -114,12 +116,26 @@ final class FinishingPagesTests: XCTestCase {
       if listens { pages.forEach(f.engine.listenForLeaving) }
       window.deleteFolder(f.folder)
       XCTAssertTrue(window.visibleNodes.isDisjoint(with: f.panes))
-      shown.append(window.currentNode.flatMap(f.rows.firstIndex))
+      XCTAssertEqual(window.currentNode, f.below, "listens \(listens)")
       turns()
+      XCTAssertEqual(window.visibleNodes, [f.below])
       for page in pages { XCTAssertNil(f.engine.snapshot(of: page)) }
       XCTAssertFalse(window.isClosed)
     }
-    XCTAssertEqual(shown[0], shown[1])
+  }
+
+  /// What the page asked while it was shown goes with it.
+  func testNothingOfAnAlertIsLeft() throws {
+    try run { f, listens in
+      let window = f.window()
+      let page = try f.page(f.inFolder, in: window, listens: listens)
+      f.engine.raiseDialog(in: page, kind: .alert, message: "Hello")
+      XCTAssertNotNil(window.javaScriptDialogs.pending[page])
+      window.deleteFolder(f.folder)
+      turns()
+      XCTAssertNil(window.javaScriptDialogs.pending[page], "listens \(listens)")
+      XCTAssertEqual(window.currentNode, f.below)
+    }
   }
 
   // MARK: The row returns at once
@@ -148,7 +164,10 @@ final class FinishingPagesTests: XCTestCase {
       let page = try f.page(f.rows[3], in: other, listens: listens)
       other.activate(node: f.rows[1])
       here.activate(node: f.rows[0])
+      var modes: [CloseMode] = []
+      f.engine.onClientCall = { if case .closeTab(page, let mode) = $0 { modes.append(mode) } }
       here.close(node: f.rows[3])
+      XCTAssertEqual(modes, [listens ? .honourUnloadHandlers : .skipUnloadHandlers])
       XCTAssertNil(f.source.node(f.rows[3]))
       here.reopenClosedTab(nil)
       turns()
@@ -332,22 +351,23 @@ final class FinishingPagesTests: XCTestCase {
 
   // MARK: A handler that hangs
 
-  /// Nothing waits for it, and when the engine gives up, its own next tab is not followed.
+  /// Nothing waits for it. With no tab to show next the window stays empty, also when the engine gives up on the page
+  /// and picks a tab of its own.
   func testAHandlerThatHangsHoldsNothingUp() throws {
-    let f = try Fixture()
+    let f = try Fixture(hasTabBelow: false)
     f.engine.leavingHandlersHang = true
     let window = f.window()
     _ = try f.page(f.rows[1], in: window, listens: false)
     let page = try f.page(f.inFolder, in: window, listens: true)
     window.deleteFolder(f.folder)
-    let shown = window.currentNode
+    XCTAssertNil(window.currentNode)
     turns()
     XCTAssertNotNil(f.engine.snapshot(of: page))
-    XCTAssertEqual(window.currentNode, shown)
+    XCTAssertNil(window.currentNode)
     window.lifecycle.send(.reactivationEnded(generation: nil))    // its time is over before the engine's
     f.engine.giveUpOnHandlers(of: page)
     turns()
-    XCTAssertEqual(window.currentNode, shown)
+    XCTAssertNil(window.currentNode)
     XCTAssertTrue(window.finishingPages.isEmpty)
     window.activate(node: f.rows[2])
     XCTAssertEqual(window.currentNode, f.rows[2])

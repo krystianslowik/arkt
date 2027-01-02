@@ -539,6 +539,27 @@ final class LittleArktArchiveTests: XCTestCase {
     XCTAssertEqual(archived.map(\.isIdle), [true])
   }
 
+  /// Its page asks after all: nobody is there to answer, so the window stays, without a question.
+  func testAnIdleWindowWhosePageAsksAfterAllStays() throws {
+    let (set, engine) = try makeSet()
+    engine.reportsLeaveSiteDialogs = true
+    let (idle, idleWindow, tab) = try openPopup(engine, set)
+    engine.listenForLeaving(tab)
+    XCTAssertEqual(set.littleArktIdleCandidates().map(\.id), [idle.id])
+    engine.onClientCall = { [weak engine] in
+      if case .closeWindow(idleWindow) = $0 { engine?.holdClose(tab) }
+    }
+
+    set.closeIdleLittleArkts([idle.id])
+    idle.finishMotion()
+
+    XCTAssertEqual(engine.dialogAnswers.map(\.accepted), [false])
+    XCTAssertTrue(engine.windowIDs.contains(idleWindow))
+    XCTAssertFalse(idle.isClosed)
+    XCTAssertTrue(archived.isEmpty)
+    XCTAssertTrue(set.littleArktIdleCandidates().isEmpty, "it may ask, so the timer leaves it alone")
+  }
+
   // MARK: Reopen Closed Tab (Cmd-Shift-T)
 
   /// Close Little Arkt Windows (#356) is the user's close too: a hidden window (Hide All) closes without the motion

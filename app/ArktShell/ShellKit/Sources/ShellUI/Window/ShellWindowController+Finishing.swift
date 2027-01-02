@@ -63,6 +63,8 @@ extension ShellWindowController {
       DispatchQueue.main.async { [weak self, weak slot] in
         if let slot { self?.bringBack(tab, in: slot) }
       }
+    // What it still showed when it was let go (an alert, a sheet) goes from the lists that hold it.
+    case .dialogEnded, .pagePromptEnded, .permissionEnded, .infobarsChanged: return false
     default: break
     }
     return true
