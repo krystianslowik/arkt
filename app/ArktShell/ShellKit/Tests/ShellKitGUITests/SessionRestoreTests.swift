@@ -355,7 +355,25 @@ final class SessionRestoreTests: XCTestCase {
     left.close()
   }
 
-  /// A private window and one the engine asked for (an extension's popup) do not take the session over either.
+  /// A full-size window that a page opened takes over too, whether the engine names the opener or not.
+  func testAWindowThatAPageOpenedTakesTheSessionOver() throws {
+    for opener in [nil, EngineWindowID()] {
+      let world = World()
+      let store = try store()
+      let set = makeSet(world, store: store)
+      let owner = set.openWindow()
+      owner.activate(node: world.teamDocs)
+      _ = set.host(for: EngineWindowRequest(kind: .reopen, openerWindow: opener, profile: EngineProfileID("default")))
+      let page = try XCTUnwrap(set.controllers.first { $0 !== owner })
+      page.activate(node: world.readingList)
+
+      owner.close()
+      XCTAssertEqual(store.load()?.currentTab, world.readingList, opener == nil ? "no opener" : "opener")
+      page.close()
+    }
+  }
+
+  /// A private window and an extension's window do not take the session over either.
   func testPrivateAndEngineRequestedWindowsDoNotTakeTheSessionOver() throws {
     let world = World()
     let store = try store()
