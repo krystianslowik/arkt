@@ -10,37 +10,11 @@ import XCTest
 /// state drives it on a manual clock, so nothing here waits for time to pass.
 @MainActor
 final class PageLoadingWindowTests: XCTestCase {
-  /// A clock the test moves by hand; timers fire in order as it passes them.
-  @MainActor
-  private final class ManualClock {
-    private(set) var time: TimeInterval = 1_000
-    private var timers: [(id: Int, due: TimeInterval, fire: @MainActor () -> Void)] = []
-    private var nextID = 0
-    var pendingCount: Int { timers.count }
-
-    func schedule(_ delay: TimeInterval, _ fire: @escaping @MainActor () -> Void) -> @MainActor () -> Void {
-      nextID += 1
-      let id = nextID
-      timers.append((id, time + delay, fire))
-      return { [weak self] in self?.timers.removeAll { $0.id == id } }
-    }
-
-    func advance(by seconds: TimeInterval) {
-      let target = time + seconds
-      while let next = timers.filter({ $0.due <= target }).min(by: { $0.due < $1.due }) {
-        timers.removeAll { $0.id == next.id }
-        time = max(time, next.due)
-        next.fire()
-      }
-      time = target
-    }
-  }
-
   private static let page = URL(string: "https://example.com/next")!
 
   private var engine: InMemoryEngine!
   private var controller: ShellWindowController!
-  private var clock: ManualClock!
+  private var clock: LoadingLineClock!
   private var first: NodeID!
   private var second: NodeID!
   private var split: NodeID!
@@ -68,12 +42,11 @@ final class PageLoadingWindowTests: XCTestCase {
                                        sidebar: ModelSidebarSource(sidebar: sidebar, now: { .now }))
     controller.window?.setFrame(NSRect(x: 100, y: 100, width: 1200, height: 800), display: false)
     controller.showWindow(nil)
-    clock = ManualClock()
+    clock = LoadingLineClock()
     spoken = []
     reducesMotion = false
     let presenter = controller.pageLoading
-    presenter.now = { [clock] in clock!.time }
-    presenter.schedule = { [clock] delay, fire in clock!.schedule(delay, fire) }
+    clock.drive(presenter)
     presenter.reduceMotion = { [unowned self] in reducesMotion }
     presenter.announce = { [unowned self] in spoken.append($0) }
   }
@@ -235,8 +208,7 @@ final class PageLoadingWindowTests: XCTestCase {
     let windows = [set.openWindow(opensFirstTab: false), set.openWindow(opensFirstTab: false)]
     defer { for window in windows { window.close() } }
     for window in windows {
-      window.pageLoading.now = { [clock] in clock!.time }
-      window.pageLoading.schedule = { [clock] delay, fire in clock!.schedule(delay, fire) }
+      clock.drive(window.pageLoading)
       window.pageLoading.announce = { _ in }
     }
     windows[0].activate(node: node)

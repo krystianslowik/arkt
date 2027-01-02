@@ -123,6 +123,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
       infobarStrips.refresh()
       capture.refresh()                                                 // #646: the page is on its way out
       messageCards.refresh()
+      pageLoading.refresh()                                             // #1173: the line leaves with the window
     }
   }
   var phaseName: PhaseName { Self.name(of: phase) }
@@ -147,6 +148,8 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   private(set) lazy var pagePrompts = makePagePromptPresenter()
   /// The crashed tab view over the page when its process went away (#683).
   private(set) lazy var crashedTabs = makeCrashedTabPresenter()
+  /// The loading line on the card (#1173); see `+PageLoading`.
+  private(set) lazy var pageLoading = makePageLoadingPresenter()
   /// Capture (#646); see `+Capture`.
   private(set) lazy var capture = makeCapture()
   private let animator = LittleArktAnimator(scene: .rest)
@@ -387,6 +390,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   }
 
   private func handle(_ event: EngineEvent) {
+    defer { pageLoading.handle(event) }                       // #1173: once a closed page is off the card
     capture.handle(event)                                     // #646
     switch event {
     case .tabCreated(let tab) where shownTab == nil, .activeTabChanged(let tab):
@@ -508,6 +512,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
   private func place(_ page: NSView, of tab: TabID) {
     engine.dockedTools?.setDockingAllowed(false, in: tab)
     card.setContent(page)
+    pageLoading.refresh()                                     // #1173
   }
 
   private func mount(_ tab: TabID) {
@@ -588,6 +593,7 @@ public final class LittleArktWindowController: NSResponder, NSWindowDelegate {
     pagePrompts.closeAll()
     infobarStrips.closeAll()
     messageCards.closeAll()
+    pageLoading.closeAll()
     fullScreen.close()                                        // after the cards: its end would bring a waiting one
     send(.windowWillClose)
   }

@@ -1,9 +1,10 @@
 import AppKit
 import EngineAPI
 
-/// Shows the loading line on each card whose page is loading (#649, design/page-loading/README.md): the single card or
-/// a split's panes, each with its own. The engine's snapshot says whether a page loads; `PageLoadingModel` decides when
-/// the line shows and hides, and this presenter feeds it a clock and wakes it at its next deadline.
+/// Shows the loading line on each card whose page is loading (#649, design/page-loading/README.md): the single card,
+/// a split's panes, the open Peek's card and a Little Arkt window's (#1173), each with its own. The engine's
+/// snapshot says whether a page loads; `PageLoadingModel` decides when the line shows and hides, and this presenter
+/// feeds it a clock and wakes it at its next deadline.
 ///
 /// A page that is not on a card shows nothing. A card that gets another page drops the line at once, unless that page
 /// is loading too.
@@ -16,17 +17,21 @@ final class PageLoadingPresenter {
 
   /// A card and the tab whose page it shows.
   struct Placement {
-    let card: ContentCardView
+    let card: any LoadingEdgeHost
     let tab: TabID
+    /// The card is on its way out (a Peek or a Little Arkt window that closes, or whose page moves into a tab): its
+    /// line fades with it, and none comes up. If the card comes back, so does the line while the page still loads.
+    var isLeaving = false
   }
 
   private final class Entry {
-    let card: ContentCardView
+    let card: any LoadingEdgeHost
     let tab: TabID
     var model = PageLoadingModel()
+    var isLeaving = false
     var cancelTimer: (@MainActor () -> Void)?
 
-    init(card: ContentCardView, tab: TabID) {
+    init(card: any LoadingEdgeHost, tab: TabID) {
       self.card = card
       self.tab = tab
     }
@@ -79,8 +84,11 @@ final class PageLoadingPresenter {
     for placement in placements {
       let kept = previous.first { $0.card === placement.card && $0.tab == placement.tab }
       let entry = kept ?? Entry(card: placement.card, tab: placement.tab)
+      entry.isLeaving = placement.isLeaving
       entries.append(entry)
-      if isLoading(placement.tab) {
+      if placement.isLeaving {
+        leave(entry)
+      } else if isLoading(placement.tab) {
         entry.model.loading(since: loadStarts[placement.tab] ?? now(), at: now())
       } else {
         entry.model.finished(at: now())
@@ -90,7 +98,7 @@ final class PageLoadingPresenter {
       entry.cancelTimer?()
       if !entries.contains(where: { $0.card === entry.card }) { entry.card.removeLoadingEdge() }
     }
-    for entry in entries {
+    for entry in entries where !entry.isLeaving {
       apply(entry, isNew: !previous.contains { $0 === entry })
     }
   }
@@ -106,6 +114,14 @@ final class PageLoadingPresenter {
     loadStarts = [:]
   }
 
+  /// The card leaves: nothing more is timed for it, and its line, if it has one, fades.
+  private func leave(_ entry: Entry) {
+    entry.cancelTimer?()
+    entry.cancelTimer = nil
+    entry.model = PageLoadingModel()
+    entry.card.loadingEdge?.fadeOut()
+  }
+
   /// Draws the model's state and arms (or clears) its timer.
   private func apply(_ entry: Entry, isNew: Bool = false) {
     entry.cancelTimer?()
@@ -115,7 +131,7 @@ final class PageLoadingPresenter {
     case .shown, .finishing:
       let appears = isNew || card.loadingEdge?.container.isHidden != false
       card.showLoadingEdge(reduceMotion: reduceMotion())
-      if appears, !card.isAccessibilitySuppressed { announce(ContentCardView.loadingLabel) }
+      if appears, !card.isAccessibilitySuppressed { announce(LoadingEdgeView.spoken) }
     case .fading: card.loadingEdge?.fadeOut()
     case .hidden, .waiting: card.removeLoadingEdge()
     }
