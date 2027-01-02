@@ -601,12 +601,12 @@ final class EngineTabRoutingTests: XCTestCase {
   }
 
   /// A page that only listens for its end closes with its handlers running, so what it saves then is saved. One that
-  /// may ask, one without handlers and an inspected one close at once.
+  /// may ask and an inspected one close at once.
   func testARemovedRowLetsAPageThatOnlyListensFinish() async throws {
     let world = try EngineWorld.make()
     let harness = EngineHarnessWindow(world.sidebar)
-    for node in world.today[0...3] { harness.controller.activate(node: node) }
-    let tabs = try world.today[0...3].map { try XCTUnwrap(harness.controller.engineTab(of: $0)) }
+    for node in world.today { harness.controller.activate(node: node) }
+    let tabs = try world.today.map { try XCTUnwrap(harness.controller.engineTab(of: $0)) }
     harness.engine.listenForLeaving(tabs[0])
     harness.engine.holdClose(tabs[1])
     harness.engine.listenForLeaving(tabs[2])
@@ -614,7 +614,7 @@ final class EngineTabRoutingTests: XCTestCase {
     var modes: [TabID: [CloseMode]] = [:]
     harness.engine.onClientCall = { if case .closeTab(let tab, let mode) = $0 { modes[tab, default: []].append(mode) } }
 
-    harness.source.archive(Array(world.today[0...3]), reason: .auto, at: EngineWorld.now)
+    harness.source.archive(world.today, reason: .auto, at: EngineWorld.now)
 
     XCTAssertEqual(modes[tabs[0]], [.honourUnloadHandlers], "asked once")
     for tab in tabs[1...] { XCTAssertEqual(modes[tab], [.skipUnloadHandlers]) }
@@ -635,8 +635,8 @@ final class EngineTabRoutingTests: XCTestCase {
     harness.controller.activate(node: world.today[1])
     let tab = try XCTUnwrap(harness.controller.engineTab(of: world.today[0]))
     harness.engine.listenForLeaving(tab)
-    harness.engine.onClientCall = { [engine = harness.engine] in
-      if $0 == .closeTab(tab, .honourUnloadHandlers) { engine.holdClose(tab) }
+    harness.engine.onClientCall = { [weak engine = harness.engine] in
+      if $0 == .closeTab(tab, .honourUnloadHandlers) { engine?.holdClose(tab) }
     }
 
     harness.source.archive([world.today[0]], reason: .auto, at: EngineWorld.now)

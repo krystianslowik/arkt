@@ -451,11 +451,14 @@ final class ProfileWindowTests: XCTestCase {
     let f = try makeFixture()
     let pages = try loadBoth(f)
     f.engine.listenForLeaving(pages.office)
-    f.engine.holdClose(pages.home)
+    var shown: [TabID?] = []                                     // at each engine window's close
+    f.engine.onClientCall = { [weak window = f.window] in
+      if case .closeWindow = $0 { shown.append(window?.currentTab) }
+    }
     f.window.window?.performClose(nil)
-    XCTAssertEqual(f.window.currentTab, pages.home, "the one that asks is asked first")
-    XCTAssertTrue(f.engine.answerDialog(pages.home, accept: true))
-    XCTAssertTrue(f.window.isClosed)
+    waitUntil("the window closed") { f.window.isClosed }
+    XCTAssertEqual(shown.count, 2)
+    XCTAssertFalse(shown.contains(pages.office), "there is no question to come forward for")
   }
 
   func testLeaveOnAHeldPageClosesTheOtherToo() throws {
