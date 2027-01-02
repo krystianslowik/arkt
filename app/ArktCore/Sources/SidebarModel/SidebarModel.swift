@@ -463,12 +463,15 @@ public struct Sidebar: Hashable, Sendable {
   }
 
   /// Changes a tab's own fields; nil leaves a field as it is. Throws `.unknownNode` when `id` is not a tab (unknown
-  /// ids and folders or splits alike); the sidebar is unchanged on throw. Never moves the node.
+  /// ids and folders or splits alike); the sidebar is unchanged on throw. Never moves the node. Fields that are already
+  /// so write nothing: a write copies every node when another value shares them.
   public mutating func updateTab(_ id: NodeID, url: URL? = nil, title: String? = nil, lastActiveAt: Date? = nil) throws {
-    guard case .tab(var tab)? = nodes[id]?.kind else { throw SidebarError.unknownNode(id) }
+    guard case .tab(let old)? = nodes[id]?.kind else { throw SidebarError.unknownNode(id) }
+    var tab = old
     if let url { tab.url = url }
     if let title { tab.title = title }
     if let lastActiveAt { tab.lastActiveAt = lastActiveAt }
+    guard tab != old else { return }
     nodes[id]?.kind = .tab(tab)
   }
 

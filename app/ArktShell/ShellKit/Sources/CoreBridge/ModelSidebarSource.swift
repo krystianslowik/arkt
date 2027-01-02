@@ -4,12 +4,16 @@ import ShellUI
 import SidebarModel
 
 /// `SidebarSource` over Arkt's value-type `Sidebar`. The value is the single source of truth; every change goes
-/// through `mutate`, which emits the exact `SidebarChange`s (diffed) and then reports the new value through
-/// `onDidChange` (the app wires it to `SidebarAutosaver.scheduleSave`). Errors from the model are rethrown and leave
-/// the value, the observers and `onDidChange` untouched.
+/// through `mutate` or, for the small frequent ones, through `changeTabs` and `changeRows`. Each emits the exact
+/// `SidebarChange`s (diffed) and then reports the new value through `onDidChange` (the app wires it to
+/// `SidebarAutosaver.scheduleSave`). Errors from the model are rethrown and leave the value, the observers and
+/// `onDidChange` untouched.
 @MainActor
 public final class ModelSidebarSource: SidebarSource {
   public private(set) var sidebar: SidebarModel.Sidebar
+  /// Called before `onDidChange` when more changed than the fields of tabs: a row came, went or moved, or a Space, a
+  /// profile or a name changed.
+  public var onStructureChange: (@MainActor () -> Void)?
   /// Called once per mutation that changed the value, after the changes were emitted.
   public var onDidChange: (@MainActor (SidebarModel.Sidebar) -> Void)?
   /// The profile `addSpace(title:)` creates Spaces in.
@@ -68,11 +72,13 @@ public final class ModelSidebarSource: SidebarSource {
   @discardableResult
   public func addTab(url: URL, title: String, in location: SidebarLocation, at index: Int? = nil) throws -> UUID {
     let (createdAt, place) = try (now(), self.place(location))
-    return try mutate {
-      try $0.addTab(
+    let add = { (sidebar: inout SidebarModel.Sidebar) in
+      try sidebar.addTab(
         url: url, title: title, lastActiveAt: createdAt, in: place, at: index,
         createdAt: createdAt)
     }
+    if case .favorites = place { return try mutate(add) }   // can add a profile
+    return try changeRows(of: [place], add)
   }
 
   @discardableResult
@@ -129,7 +135,7 @@ public final class ModelSidebarSource: SidebarSource {
 
   /// Engine-driven title / URL changes. Unknown or non-tab ids are ignored, like `StubSidebar`.
   public func updateTab(_ id: UUID, url: URL?, title: String?) {
-    _ = try? mutate { try $0.updateTab(id, url: url, title: title) }
+    changeTabs([id]) { try? $0.updateTab(id, url: url, title: title) }
   }
 
   /// Rename (BH-026, #787): the model's `rename`. Unknown ids are ignored, like `StubSidebar`.
@@ -164,7 +170,8 @@ public final class ModelSidebarSource: SidebarSource {
 
   /// D4b contract: stamps tabs that stopped being visible. Non-tabs and unknown ids are skipped.
   public func markInactive(_ ids: some Sequence<UUID>, at date: Date) {
-    mutate { sidebar in
+    let ids = Set(ids)
+    changeTabs(ids) { sidebar in
       for id in ids { try? sidebar.updateTab(id, lastActiveAt: date) }
     }
   }
@@ -322,7 +329,8 @@ public final class ModelSidebarSource: SidebarSource {
 
   /// Removes the node without an Archive entry (`Sidebar.removePane`, which is `remove` for a node outside a split).
   public func removeNode(_ id: UUID) {
-    mutate { $0.removePane(id) }
+    guard let places = placesOfTabs([id]) else { return mutate { $0.removePane(id) } }
+    changeRows(of: places) { $0.removePane(id) }
   }
 
   // MARK: - Archive
@@ -341,14 +349,14 @@ public final class ModelSidebarSource: SidebarSource {
     _ ids: [UUID], reason: ArchiveReason, at date: Date, beforeDidChange: ([ArchivedItem]) -> Void
   ) -> [ArchivedItem] {
     archiving.emit(ids)                            // a name still being typed is saved first, as a change of its own
-    return mutate(
-      { sidebar in
-        ids.enumerated().compactMap { offset, id in
-          let entryDate = date.addingTimeInterval(Double(offset) * Archiver.dateStep)
-          return try? Archiver.archive(id, from: &sidebar, reason: reason, at: entryDate)
-        }
-      },
-      beforeDidChange: beforeDidChange)
+    let archive = { (sidebar: inout SidebarModel.Sidebar) in
+      ids.enumerated().compactMap { offset, id in
+        let entryDate = date.addingTimeInterval(Double(offset) * Archiver.dateStep)
+        return try? Archiver.archive(id, from: &sidebar, reason: reason, at: entryDate)
+      }
+    }
+    guard let places = placesOfTabs(ids) else { return mutate(archive, beforeDidChange: beforeDidChange) }
+    return changeRows(of: places, archive, beforeDidChange: beforeDidChange)
   }
 
   /// Removes Space `id` through `Archiver.removeSpace` (its pinned and Today items are archived) in one mutation, which
@@ -421,6 +429,55 @@ public final class ModelSidebarSource: SidebarSource {
       .map { (location, $0) }
   }
 
+  // MARK: - Narrow changes
+
+  // `mutate` copies and compares every node, which with 2,000 tabs takes longer than all the rest of a tab switch or
+  // a title. The changes that come with every page and every switch say what they touch instead and are made in place.
+  // They report what `mutate` would (`NarrowSidebarChangeTests` compares the two). Everything else uses `mutate`.
+  // Unlike in `mutate`, `body` has `sidebar` itself: it must not read `self.sidebar`.
+
+  /// Changes fields of the tabs `ids` and nothing else.
+  private func changeTabs(_ ids: Set<UUID>, _ body: (inout SidebarModel.Sidebar) -> Void) {
+    let old = ids.compactMap { sidebar.nodes[$0] }
+    body(&sidebar)
+    let changed = old.compactMap { before in
+      sidebar.nodes[before.id].flatMap { $0 == before ? nil : (before, $0) }
+    }
+    guard !changed.isEmpty else { return }
+    for change in SidebarDiff.nodeChanges(changed) { hub.emit(change) }
+    onDidChange?(sidebar)
+  }
+
+  /// Adds or removes tabs without children in `places` and changes nothing else. `body` leaves the value as it was when
+  /// it throws, as all of the model's changes do.
+  private func changeRows<T>(
+    of places: Set<SidebarModel.Location>, _ body: (inout SidebarModel.Sidebar) throws -> T,
+    beforeDidChange: (T) -> Void = { _ in }
+  ) rethrows -> T {
+    let old = places.map { ($0, sidebar.childOrder[$0]) }
+    let result = try body(&sidebar)
+    let changed = old.filter { sidebar.childOrder[$0] != $1 }.map(\.0)
+    guard !changed.isEmpty else { return result }
+    for change in SidebarDiff.structureChanges(of: changed, in: sidebar) { hub.emit(change) }
+    beforeDidChange(result)
+    onStructureChange?()
+    onDidChange?(sidebar)
+    return result
+  }
+
+  /// Where the tabs `ids` are; nil when removing them can change more than these places: a folder takes what is in it
+  /// along, and a split shrinks or goes when a pane leaves. Unknown ids are left out.
+  private func placesOfTabs(_ ids: [UUID]) -> Set<SidebarModel.Location>? {
+    var places: Set<SidebarModel.Location> = []
+    for id in ids {
+      guard let node = sidebar.nodes[id] else { continue }
+      guard case .tab = node.kind else { return nil }
+      if case .split = node.parent { return nil }
+      places.insert(node.parent)
+    }
+    return places
+  }
+
   // MARK: - Mutation
 
   /// Runs `body` on a copy; when it returns and the value changed, stores it, emits the diffed changes and calls
@@ -445,6 +502,7 @@ public final class ModelSidebarSource: SidebarSource {
     for change in SidebarDiff.changes(from: old, to: copy) { hub.emit(change) }
     if old.profiles != copy.profiles { profileChanges.emit(()) }
     beforeDidChange(result)
+    onStructureChange?()
     onDidChange?(sidebar)                          // not `copy`: an observer may have changed it since (#1152)
     return result
   }

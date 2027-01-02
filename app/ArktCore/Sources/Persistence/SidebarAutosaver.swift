@@ -59,7 +59,8 @@ public final class SidebarAutosaver {
   /// The same number can be reported twice when `flushBlocking` waited for a save in flight.
   public var onSaveSucceeded: (@MainActor (_ number: Int) -> Void)?
 
-  private var pending: Sidebar?
+  /// Gives the newest sidebar. Not the value itself: while a copy is kept, the next change copies every node.
+  private var pending: (@MainActor () -> Sidebar)?
   private var timer: Task<Void, Never>?
   /// The one write in progress: the debounced write loop or a flush attempt.
   private var writer: Task<Void, Never>?
@@ -111,8 +112,11 @@ public final class SidebarAutosaver {
   }
 
   /// Records `sidebar` as the newest state. Never blocks and never awaits.
-  public func scheduleSave(_ sidebar: Sidebar) {
-    pending = sidebar
+  public func scheduleSave(_ sidebar: Sidebar) { scheduleSave { sidebar } }
+
+  /// As `scheduleSave(_:)`; `newest` is called when the save starts. Call this after every change of what it returns.
+  public func scheduleSave(_ newest: @escaping @MainActor () -> Sidebar) {
+    pending = newest
     if timer == nil, writer == nil { armTimer() }
   }
 
@@ -152,7 +156,7 @@ public final class SidebarAutosaver {
     timer?.cancel()
     timer = nil
     defer { if pending != nil, timer == nil, writer == nil { armTimer() } }  // a cancelled quit keeps saving
-    guard let sidebar = pending else {
+    guard let sidebar = pending?() else {
       guard let inFlight = storeCall else { return true }
       let saved = BlockingFlush.run(timeout: flushTimeout) { await inFlight.value.isSuccess } ?? false
       if saved { onSaveSucceeded?(submissions) }
@@ -216,9 +220,9 @@ public final class SidebarAutosaver {
       consecutiveFailures += 1
       return false
     }
-    guard let sidebar = pending else { return true }
+    guard let newest = pending else { return true }
     pending = nil
-    let (call, number) = submitSave(sidebar, at: now())
+    let (call, number) = submitSave(newest(), at: now())
     let result = await call.value
     if case .success = result { onSaveSucceeded?(number) }
     // `flushBlocking` submitted a newer value after this one: its outcome is the one that counts.
@@ -229,7 +233,7 @@ public final class SidebarAutosaver {
       consecutiveFailures = 0
       return true
     case .failure(let error):
-      if pending == nil { pending = sidebar }  // keep the newest value, never an older one
+      if pending == nil { pending = newest }  // keep the newest value, never an older one
       lastError = error
       consecutiveFailures += 1
       return false

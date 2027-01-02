@@ -1118,21 +1118,18 @@ public final class SidebarOutlineController: NSObject, NSOutlineViewDataSource, 
     }
   }
 
-  /// Shows an item's current title, favicon and X in its row. On a hidden page the built cell is updated in place: a
-  /// row reload there makes AppKit drop every row of the page a moment later (`_removeRowsBeingAnimatedOff`, while the
-  /// page's visible rect is empty), and the first frame of the next swipe would build them all again (#1027). A row
-  /// without a cell needs nothing, as its cell reads the current state when it is made.
+  /// Shows an item's current title, favicon and X in its row. The built cell is updated in place: `reloadItem` makes
+  /// another cell for every change of a title, and on a hidden page AppKit drops every row a moment later
+  /// (`_removeRowsBeingAnimatedOff`, while the page's visible rect is empty), so that the first frame of the next swipe
+  /// would build them all again (#1027). A row without a cell needs nothing, as its cell reads the current state when
+  /// it is made.
   private func refreshRow(of item: OutlineItem) {
-    guard outlineView.isHiddenOrHasHiddenAncestor else {
-      outlineView.reloadItem(item, reloadChildren: false)
-      return
-    }
     let row = outlineView.row(forItem: item)
     guard row >= 0, let id = item.nodeID,
           let cell = outlineView.view(atColumn: 0, row: row, makeIfNecessary: false) as? SidebarTabCellView
     else { return }
     configure(cell, for: id)
-    // As for a cell a reload adds: a hovered row shows its X, also when the tab only now got one.
+    // A hovered row shows its X, also when the tab only now got one.
     let rowView = outlineView.rowView(atRow: row, makeIfNecessary: false) as? SidebarRowView
     cell.setCloseButtonShown(rowView?.isHovered ?? false, animated: false)
   }

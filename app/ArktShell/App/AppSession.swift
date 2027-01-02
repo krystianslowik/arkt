@@ -167,11 +167,14 @@ final class AppSession {
     self.archiveSettings = archiveSettings
     profiles = ProfilesModel(source: source, archive: archive, times: archiveSettings, engine: engine, windows: windows)
     self.faviconStore = faviconStore
-    source.onDidChange = { [weak self] sidebar in
+    source.onStructureChange = { [weak self] in
       guard let self else { return }
-      autosaver.scheduleSave(sidebar)                 // every model change
-      tabHistories?.sidebarChanged()                  // #612
-      crashCapture.updateRedactions(from: sidebar)    // #129: the names reports must not carry
+      tabHistories?.sidebarChanged()                              // #612
+      crashCapture.updateRedactions(from: source.sidebar)         // #129: the names reports must not carry
+    }
+    source.onDidChange = { [weak self] _ in
+      guard let self else { return }
+      autosaver.scheduleSave { [source] in source.sidebar }       // every model change
       changedSinceBackup = true
     }
     windows.configure = { [weak self] controller in self?.wire(controller) }

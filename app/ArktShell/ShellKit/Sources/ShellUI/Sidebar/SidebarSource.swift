@@ -340,6 +340,9 @@ public final class SidebarHub<Event> {
 extension SidebarSource {
   public func setTheme(_ id: SpaceID, to theme: SpaceThemeInfo?) { setTheme(id, to: theme, keeping: nil) }
 
+  /// Whether `id` is in the sidebar: every node has a place. Asks less than `node(_:)`, for questions about all rows.
+  func contains(_ id: NodeID) -> Bool { parent(of: id) != nil }
+
   /// The user picks a theme from a menu, nil for the default. A theme they made is not lost by it: the Space keeps it.
   func pickTheme(_ id: SpaceID, _ theme: SpaceThemeInfo?) {
     guard let info = space(id) else { return }
