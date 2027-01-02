@@ -35,8 +35,8 @@ struct PrivatePageOrder: Equatable {
   }
 
   /// Close Oldest's pick: the top row that is neither `shown` nor spared, as a page that plays sound (a muted page that
-  /// still plays counts as playing, one that went quiet does not) or has open Developer Tools (#996). Nil when every
-  /// page is one of those; the cap toast then has no action.
+  /// still plays counts as playing, one that went quiet does not), has open Developer Tools (#996) or would ask before
+  /// it closes. Nil when every page is one of those; the cap toast then has no action.
   func oldestClosable(shown: TabID?, isSpared: (TabID) -> Bool) -> TabID? {
     pages.first { $0 != shown && !isSpared($0) }
   }
