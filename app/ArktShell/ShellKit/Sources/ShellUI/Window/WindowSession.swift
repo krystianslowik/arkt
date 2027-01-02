@@ -71,8 +71,9 @@ public enum SessionWindowOrigin: Equatable, Sendable {
   case dragOut
 }
 
-/// The session (frame, Space, tabs) belongs to the main window the shell opens: the first one, and the next one when
-/// that window has closed. A window the engine builds for its own request never owns it.
+/// The session (frame, Space, tabs) belongs to the main window the shell opens: the first one. When that window closes,
+/// another open window takes over, or the next one the shell opens. A window the engine builds for its own request
+/// never owns it.
 enum SessionWindowPolicy {
   static func origin(for request: EngineWindowRequest) -> SessionWindowOrigin {
     request.opensLikeADockReopen ? .dockReopen : .engineRequested
@@ -81,6 +82,10 @@ enum SessionWindowPolicy {
   static func takesSession(_ origin: SessionWindowOrigin, ownerIsAlive: Bool) -> Bool {
     !ownerIsAlive && (origin == .shell || origin == .dockReopen)
   }
+
+  /// Whether an open window can take over from an owner that closed; one dragged out of a sidebar is a main window by
+  /// then.
+  static func canTakeOver(_ origin: SessionWindowOrigin) -> Bool { origin != .engineRequested }
 }
 
 /// The user-defaults side of `WindowSessionState`, injected like `SidebarWindowStateStore`: one JSON value, written
