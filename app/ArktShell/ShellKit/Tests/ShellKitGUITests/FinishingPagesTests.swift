@@ -211,6 +211,8 @@ final class FinishingPagesTests: XCTestCase {
     XCTAssertEqual(f.engine.snapshot(of: page)?.isClosing, false)
     XCTAssertEqual(window.currentNode, f.rows[0], "nothing comes forward")
     XCTAssertTrue(window.finishingPages.isEmpty)
+    XCTAssertNil(first.reopenStack.closedNode(f.rows[3]), "nothing of it to undo")
+    XCTAssertNotNil(first.reopenStack.closedNode(f.rows[2]))
 
     first.reopenClosedTab(nil)
     turns()
