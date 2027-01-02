@@ -304,6 +304,131 @@ final class SessionRestoreTests: XCTestCase {
     next.close()
   }
 
+  /// The owner closes while other normal windows stay open: the one used last saves from then on, at once, so a crash
+  /// or a quit later does not bring back a window closed long ago.
+  func testAnotherOpenWindowSavesTheSessionOnceTheOwnerCloses() throws {
+    let world = World()
+    let store = try store()
+    let set = makeSet(world, store: store)
+    let owner = set.openWindow()
+    let used = set.openWindow(opensFirstTab: false)
+    let other = set.openWindow(opensFirstTab: false)
+    used.activate(node: world.readingList)
+    other.activate(node: world.teamDocs)
+    NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: other.window)
+    NotificationCenter.default.post(name: NSWindow.didBecomeMainNotification, object: used.window)
+    owner.activate(node: world.designReview)
+    XCTAssertEqual(store.load()?.currentTab, world.designReview, "fixture: the owner saves")
+
+    owner.close()
+    XCTAssertEqual(store.load()?.currentTab, world.readingList, "saved as the owner closes")
+    XCTAssertEqual(store.load()?.frame, used.window?.frame)
+    used.activate(node: world.favorite)
+    XCTAssertEqual(store.load()?.currentTab, world.favorite, "and as it changes")
+    other.activate(node: world.designReview)
+    XCTAssertEqual(store.load()?.currentTab, world.favorite, "one window saves")
+
+    used.close()
+    XCTAssertEqual(store.load()?.currentTab, world.designReview, "the last one is next")
+    other.close()
+    XCTAssertEqual(store.load()?.currentTab, world.designReview, "nothing is left to save over it")
+  }
+
+  /// A quit has written the session: the owner closing then hands nothing over. After a cancelled quit the window that
+  /// is left saves.
+  func testAnOwnerThatClosesDuringAQuitHandsTheSessionOverOnlyWhenItIsCancelled() throws {
+    let world = World()
+    let store = try store()
+    let set = makeSet(world, store: store)
+    let owner = set.openWindow()
+    let left = set.openWindow(opensFirstTab: false)
+    left.activate(node: world.readingList)
+    owner.activate(node: world.teamDocs)
+
+    set.saveSessionsForTermination()
+    owner.close()
+    left.activate(node: world.designReview)
+    XCTAssertEqual(store.load()?.currentTab, world.teamDocs, "the state written at the quit stays")
+
+    set.resumeSessions()
+    XCTAssertEqual(store.load()?.currentTab, world.designReview)
+    left.close()
+  }
+
+  /// A closed window is released at once: another takes the session over although its owner is gone, as the owner closes
+  /// and after a quit that was cancelled.
+  func testAnotherWindowTakesOverFromAnOwnerThatWasReleased() throws {
+    for quits in [false, true] {
+      let world = World()
+      let store = try store()
+      let set = makeSet(world, store: store)
+      weak var released: ShellWindowController?
+      try autoreleasepool {
+        let owner = set.openWindow()
+        released = owner
+        let left = set.openWindow(opensFirstTab: false)
+        left.activate(node: world.readingList)
+        owner.activate(node: world.teamDocs)
+        XCTAssertEqual(store.load()?.currentTab, world.teamDocs, "fixture: the owner saves")
+        if quits { set.saveSessionsForTermination() }
+        try XCTUnwrap(owner.window).performClose(nil)
+        waitUntil("the owner closed") { owner.isClosed }
+      }
+      XCTAssertNil(released, "fixture: the owner is released, quits: \(quits)")
+      if quits {
+        XCTAssertEqual(store.load()?.currentTab, world.teamDocs, "the state written at the quit stays")
+        set.resumeSessions()
+      }
+
+      XCTAssertEqual(store.load()?.currentTab, world.readingList, "quits: \(quits)")
+      let left = try XCTUnwrap(set.controllers.first)
+      XCTAssertEqual(set.controllers.count, 1)
+      left.activate(node: world.designReview)
+      XCTAssertEqual(store.load()?.currentTab, world.designReview, "and it saves on, quits: \(quits)")
+      left.close()
+    }
+  }
+
+  /// A full-size window that a page opened takes over too, whether the engine names the opener or not.
+  func testAWindowThatAPageOpenedTakesTheSessionOver() throws {
+    for opener in [nil, EngineWindowID()] {
+      let world = World()
+      let store = try store()
+      let set = makeSet(world, store: store)
+      let owner = set.openWindow()
+      owner.activate(node: world.teamDocs)
+      _ = set.host(for: EngineWindowRequest(kind: .reopen, openerWindow: opener, profile: EngineProfileID("default")))
+      let page = try XCTUnwrap(set.controllers.first { $0 !== owner })
+      page.activate(node: world.readingList)
+
+      owner.close()
+      XCTAssertEqual(store.load()?.currentTab, world.readingList, opener == nil ? "no opener" : "opener")
+      page.close()
+    }
+  }
+
+  /// A private window and an extension's window do not take the session over either.
+  func testPrivateAndEngineRequestedWindowsDoNotTakeTheSessionOver() throws {
+    let world = World()
+    let store = try store()
+    let set = makeSet(world, store: store)
+    let owner = set.openWindow()
+    owner.activate(node: world.teamDocs)
+    let others = [set.openWindow(opensFirstTab: false, kind: .incognito), set.openWindow(opensFirstTab: false, kind: .blank)]
+    _ = set.host(for: EngineWindowRequest(kind: .extension, bounds: CGRect(x: 300, y: 200, width: 500, height: 400),
+                                          profile: EngineProfileID("default")))
+    XCTAssertEqual(set.controllers.count, 4)
+    let atClose = try XCTUnwrap(store.load())
+
+    owner.close()
+    for window in set.controllers {
+      XCTAssertFalse(window.savesSession)
+      window.saveSession()
+    }
+    XCTAssertEqual(store.load(), atClose)
+    others.forEach { $0.close() }
+  }
+
   /// A blank or incognito window opened while no normal window is left does not take the session: the next normal
   /// window saves it, and a cancelled quit does not let the private one write over it.
   func testAPrivateWindowNeverOwnsTheSession() throws {

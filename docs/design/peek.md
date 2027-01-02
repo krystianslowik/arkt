@@ -112,7 +112,7 @@ gains a case for `peekGrabber`: at least 3:1 against white and against the dark 
    and the source's Toolbar keeps the source's own address (#347). Copy URL (Cmd-Shift-C) and Copy URL as Markdown act on
    the Peek (KB-013, KB-014, BH-151).
 5. Links inside the Peek navigate inside the Peek. Shift-click inside a Peek opens a new Today tab rather than a
-   Peek on a Peek; there is only ever one Peek per source tab.
+   Peek on a Peek; there is only ever one Peek per source tab. The Peek closes, and Cmd-Shift-T and Cmd-Z reopen it.
 
 ### Close
 
@@ -181,7 +181,8 @@ with the Peek over the whole content area.
   (pausing it would need the page). PARITY(NEEDS-RUNTIME-CHECK).
 - The source tab closing or archived while its Peek is hidden closes the Peek too; Cmd-Shift-T brings both back
   together. While the hidden page plays, muted as it is, auto-archive, Clear and Close Oldest spare the source, as if it
-  played itself (BH-076, #117). They spare it as well while the hidden page has open Developer Tools (#996). An extension that activates the hidden page shows its source with the Peek over it.
+  played itself (BH-076, #117). They spare it as well while the hidden page has open Developer Tools (#996).
+  Auto-archive and Clear also spare it when the hidden page would ask before it closes. An extension that activates the hidden page shows its source with the Peek over it.
 - Tab Handoff (#300) moving the source's page to another window closes its Peek, shown or hidden, in the window it
   was in, onto that window's reopen stack; the Peek does not move with the page.
 - Window resize while a Peek is open: the Peek frame follows the layout directly, without animation.

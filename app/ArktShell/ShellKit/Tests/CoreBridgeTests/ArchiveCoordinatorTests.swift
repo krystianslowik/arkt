@@ -1265,6 +1265,25 @@ struct ArchiveCoordinatorTests {
     await harness.drain()
   }
 
+  /// A page closed in a Little Arkt window before a Clear does not come back through a reopen; one closed during the
+  /// Clear is still in the archive and does.
+  @Test func aClearedLittleArktPageDoesNotComeBack() async throws {
+    let harness = try Harness(todayTabs: 0)
+    let cleared = harness.coordinator.archiveLittleArkt(url: Self.url, title: "Cleared", reason: .manual)
+    await harness.drain()
+    await harness.store.holdRemoves()
+    let clearing = Task { await harness.coordinator.clear() }
+    await eventually { await harness.store.calls.last == .removeAll }
+    let late = harness.coordinator.archiveLittleArkt(url: Self.url, title: "Late", reason: .manual)
+    await harness.store.releaseRemoves()
+
+    #expect(await clearing.value)
+    await harness.drain()
+    #expect(!harness.coordinator.takeBackLittleArkt(cleared.id))
+    #expect(harness.coordinator.takeBackLittleArkt(late.id))
+    await harness.drain()
+  }
+
   // MARK: - Auto-archive (E5d)
 
   /// Ids of an auto-archive sidebar: Today tabs, pinned tabs, a Favorite and a foldered tab, all in Space "Work"

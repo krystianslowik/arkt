@@ -152,4 +152,59 @@ final class SidebarStatePersistenceTests: XCTestCase {
     first.close()
     second.close()
   }
+
+  /// The window that takes over saving the session (#116) saves its sidebar too, at once and as it changes: a relaunch
+  /// shows one window, not the tab of one with the sidebar of another.
+  func testTheWindowThatTakesOverTheSessionSavesItsSidebar() throws {
+    let store = try store()
+    store.save(width: 300, isVisible: false)
+    let set = ShellWindowSet(engine: InMemoryEngine(), sidebar: StubSidebar.sample(), sidebarStateStore: store)
+    let first = set.openWindow()
+    let second = set.openWindow()
+
+    first.close()
+    XCTAssertEqual(store.state(), SidebarWindowState(width: ShellMetrics.standard.sidebarDefaultWidth, isVisible: true))
+    second.rootView.sidebarWidth = 400
+    XCTAssertEqual(store.state(), SidebarWindowState(width: 400, isVisible: true))
+    second.close()
+  }
+
+  /// With no normal window left, the next one opens on the saved state and saves its changes: closing the last window
+  /// does not forget the width the user chose. A private window saves nothing.
+  func testAWindowOpenedAfterTheLastOneClosedAdoptsTheSavedState() throws {
+    let store = try store()
+    let set = ShellWindowSet(engine: InMemoryEngine(), sidebar: StubSidebar.sample(), sidebarStateStore: store)
+    let first = set.openWindow()
+    first.rootView.sidebarWidth = 300
+    first.toggleSidebarVisibility(nil)
+    first.close()
+    let hidden = set.openWindow(opensFirstTab: false, kind: .incognito)
+    hidden.rootView.sidebarWidth = 350
+
+    let next = set.openWindow()
+    XCTAssertEqual(next.rootView.sidebarWidth, 300)
+    XCTAssertFalse(next.isSidebarVisible)
+    XCTAssertEqual(store.state(), SidebarWindowState(width: 300, isVisible: false))
+    next.rootView.sidebarWidth = 400
+    XCTAssertEqual(store.state(), SidebarWindowState(width: 400, isVisible: false))
+    next.close()
+    hidden.close()
+  }
+
+  /// A private window that opens first does not use the saved state up: the window that restores the session opens on
+  /// it too.
+  func testTheSessionsWindowAdoptsTheSavedStateAfterAPrivateOne() throws {
+    let store = try store()
+    store.save(width: 300, isVisible: false)
+    let set = ShellWindowSet(engine: InMemoryEngine(), sidebar: StubSidebar.sample(), sidebarStateStore: store)
+    let hidden = set.openWindow(opensFirstTab: false, kind: .incognito)
+    hidden.rootView.sidebarWidth = 350
+
+    let first = set.openWindow()
+    XCTAssertEqual(first.rootView.sidebarWidth, 300)
+    XCTAssertFalse(first.isSidebarVisible)
+    XCTAssertEqual(store.state(), SidebarWindowState(width: 300, isVisible: false))
+    first.close()
+    hidden.close()
+  }
 }

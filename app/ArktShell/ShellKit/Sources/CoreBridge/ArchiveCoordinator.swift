@@ -425,7 +425,7 @@ public final class ArchiveCoordinator {
     } while !awaitingSave.isEmpty                             // restored during the save or the flush
     // No `await` before the call is submitted. An item restored while it runs is only in memory until the next sidebar
     // save, about half a second later, as a new tab is.
-    let before = Set(recent)
+    let before = Set(recent), littleArktsBefore = littleArktIDs
     let cleared = await submit { store in
       do {
         try await store.removeAll()
@@ -436,6 +436,7 @@ public final class ArchiveCoordinator {
     }.value
     guard cleared else { return false }
     recent.removeAll { before.contains($0) }
+    littleArktIDs.subtract(littleArktsBefore)
     leaving = [:]                                             // the store counts none of them any more
     return true
   }
