@@ -1067,12 +1067,12 @@ public final class SidebarController {
   /// Drops cached favicons and loaded state of nodes that left the source. O(cached favicons + loaded nodes), on
   /// structure and Space changes only.
   private func pruneRemovedNodes() {
-    for node in favicons.keys where source.node(node) == nil { favicons[node] = nil }
-    faviconLoader.cancel { source.node($0) == nil }
-    loadedNodes = loadedNodes.filter { source.node($0) != nil }
-    audio = audio.filter { source.node($0.key) != nil }
-    mediaUse = mediaUse.filter { source.node($0.key) != nil }
-    favoriteLoadOrder = favoriteLoadOrder.filter { source.node($0) != nil }
+    for node in favicons.keys where !source.contains(node) { favicons[node] = nil }
+    faviconLoader.cancel { !source.contains($0) }
+    loadedNodes = loadedNodes.filter { source.contains($0) }
+    audio = audio.filter { source.contains($0.key) }
+    mediaUse = mediaUse.filter { source.contains($0.key) }
+    favoriteLoadOrder = favoriteLoadOrder.filter { source.contains($0) }
     editPin?.sourceDidChange()                                                       // #363: its node went away
   }
 

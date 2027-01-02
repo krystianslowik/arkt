@@ -172,6 +172,8 @@ public final class MemoryBrowsingHistory: EngineBrowsingHistory {
   }
 
   private var records: [Record] = []
+  /// False: no visit is kept, for a test that measures what the shell costs. Every title looks through all visits.
+  public var keepsVisits = true
   private var icons: [URL: Data] = [:]
   private var observers: [UUID: @MainActor () -> Void] = [:]
   /// What the last query listed, so the pages and the count of one list are worked out once.
@@ -199,6 +201,7 @@ public final class MemoryBrowsingHistory: EngineBrowsingHistory {
   /// A page was visited; `time` nil: now. An address the history does not keep is left out. `isListed` false: a visit
   /// no list shows, as Chromium keeps of a redirect.
   public func record(_ url: URL, title: String = "", at time: Date? = nil, isListed: Bool = true) {
+    guard keepsVisits else { return }
     guard Self.keeps(url) else { return }
     records.append(Record(url: url, title: title, time: time ?? now(), isImported: false, isListed: isListed))
     changed()

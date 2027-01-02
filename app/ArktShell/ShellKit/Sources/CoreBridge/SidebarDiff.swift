@@ -8,12 +8,20 @@ import SidebarModel
 /// order is deterministic.
 enum SidebarDiff {
   static func changes(from old: SidebarModel.Sidebar, to new: SidebarModel.Sidebar) -> [SidebarChange] {
-    var result = spaceChanges(from: old, to: new)
+    spaceChanges(from: old, to: new)
+      + structureChanges(
+        of: Set(old.childOrder.keys).union(new.childOrder.keys).filter { old.childOrder[$0] != new.childOrder[$0] },
+        in: new)
+      + nodeChanges(new.nodes.values.lazy.compactMap { node in old.nodes[node.id].map { ($0, node) } })
+  }
 
+  /// The changes for locations whose children are others now, in delivery order.
+  static func structureChanges(
+    of locations: some Sequence<SidebarModel.Location>, in new: SidebarModel.Sidebar
+  ) -> [SidebarChange] {
     var sections: [SidebarModel.Location] = []
     var containers: [(depth: Int, location: SidebarModel.Location)] = []
-    for location in Set(old.childOrder.keys).union(new.childOrder.keys)
-    where old.childOrder[location] != new.childOrder[location] {
+    for location in locations {
       if let container = location.containerNode {
         guard new.nodes[container] != nil else { continue }  // removed with its parent: rows already gone
         containers.append((depth(of: container, in: new), location))
@@ -24,25 +32,28 @@ enum SidebarDiff {
         sections.append(location)
       }
     }
-    result += sections.sorted { key($0) < key($1) }.map { .structure(BridgeMapping.location($0)) }
-    result += containers
+    return sections.sorted { key($0) < key($1) }.map { .structure(BridgeMapping.location($0)) }
+      + containers
       .map { container -> (order: (Int, Int, String), location: SidebarModel.Location) in
         let key = key(container.location)
         return ((container.depth, key.rank, key.id), container.location)
       }
       .sorted { $0.order < $1.order }
       .map { .structure(BridgeMapping.location($0.location)) }
+  }
 
-    var nodeChanges: [UUID] = []
-    for (id, node) in new.nodes {
-      guard let before = old.nodes[id], before != node else { continue }
+  /// The changes for nodes that are drawn differently now, in delivery order. `nodes`: as they were and as they are.
+  static func nodeChanges(
+    _ nodes: some Sequence<(SidebarModel.Node, SidebarModel.Node)>
+  ) -> [SidebarChange] {
+    var changed: [UUID] = []
+    for (before, node) in nodes where before != node {
       if BridgeMapping.nodeInfo(before) != BridgeMapping.nodeInfo(node)
         || BridgeMapping.splitTitle(before) != BridgeMapping.splitTitle(node) || before.customIcon != node.customIcon {
-        nodeChanges.append(id)
+        changed.append(node.id)
       }
     }
-    result += nodeChanges.sorted { $0.uuidString < $1.uuidString }.map { .node($0) }
-    return result
+    return changed.sorted { $0.uuidString < $1.uuidString }.map { .node($0) }
   }
 
   /// `.spaceMoved` goes to the Spaces outside a longest run that kept its relative order, so a drag reports the one
