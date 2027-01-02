@@ -331,7 +331,7 @@ final class SpacesBoardMenuTests: XCTestCase {
     XCTAssertTrue(try disabled(work).contains("Clear Today Tabs"), "plays in the other window")
   }
 
-  /// Typed text: a row whose page would ask stays, when a Clear cannot ask it (another window, or in a folder).
+  /// A row whose page would ask before it closes stays, when a Clear cannot ask it (another window, or in a folder).
   func testClearFromEveryPlaceLeavesAPageThatWouldAsk() throws {
     keepArchive()
     let spare = try source.addTab(url: Self.url("spare"), title: "Spare", in: .today(work))

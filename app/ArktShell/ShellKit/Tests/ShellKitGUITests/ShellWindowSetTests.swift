@@ -276,7 +276,7 @@ final class ShellWindowSetTests: XCTestCase {
     XCTAssertFalse(set.autoArchiveExempt.contains(world.today[1]))
   }
 
-  /// A hidden Peek closes with its source and without a question, so text typed in it spares the source too.
+  /// A hidden Peek closes with its source and without a question, so one that would ask spares the source too.
   func testATabWhoseHiddenPeekWouldHoldItsCloseIsExemptFromAutoArchive() throws {
     let (set, engine, _, world) = try makeSet()
     let window = set.openWindow(opensFirstTab: false)

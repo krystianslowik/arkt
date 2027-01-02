@@ -85,10 +85,12 @@ public final class ShellWindowSet {
   private var recoveryTabOrder: [TabID] = []
   private var recoveryRecordingStopped = false
   private var windows: [ShellWindowController] = []
-  /// True once the session's first window adopted the saved sidebar state (#331); later windows keep the defaults.
+  /// True once the first window adopted the saved sidebar state (#331).
   private var adoptedSavedSidebarState = false
-  /// The window that restores and saves the session: the first one built.
+  /// The window that restores and saves the session: the first one built, then the one that took over from it.
   private weak var sessionWindow: ShellWindowController?
+  /// A quit has saved the session: no window takes it over, unless the quit is cancelled.
+  private var sessionIsFrozen = false
   /// The saved session was applied (or looked for) once; a window that takes over later only saves.
   private var restoredSession = false
   /// The session window when a saved frame was applied to it: `place` leaves it where it is.
@@ -705,6 +707,7 @@ public final class ShellWindowSet {
   /// A quit started: writes every restored window's final state, then freezes saving, so the tabs the engine closes
   /// while shutting down cannot overwrite it.
   public func saveSessionsForTermination() {
+    sessionIsFrozen = true
     for controller in controllers {
       controller.settlePendingClear()                // #413: a Clear mid-exit is saved archived
       controller.saveSession()
@@ -712,9 +715,23 @@ public final class ShellWindowSet {
     }
   }
 
-  /// The quit was cancelled: saving continues.
+  /// The quit was cancelled: saving continues, in another window when the one that saved has closed meanwhile.
   public func resumeSessions() {
+    sessionIsFrozen = false
     sessionWindow?.savesSession = true
+    handOverSession()
+  }
+
+  /// The window that saves the session has closed: the open window used last takes over and saves at once, so what a
+  /// relaunch restores does not stay that of a window closed long ago. A window on its way out is the last choice.
+  private func handOverSession() {
+    guard !sessionIsFrozen, sessionWindow?.isClosed != false else { return }
+    let open = controllers.filter { $0.canTakeOverSession && !$0.isPrivateWindow }
+    guard let next = mostRecent(of: open.filter { !$0.isWindowCloseRequested }) ?? mostRecent(of: open) else { return }
+    sessionWindow = next
+    next.savesSession = true
+    next.saveSession()
+    next.saveSidebarState()                          // #331: the sidebar of the same window
   }
 
   // MARK: Little Arkt (#314)
@@ -1120,7 +1137,7 @@ public final class ShellWindowSet {
   private func make(opensFirstTab: Bool, origin: SessionWindowOrigin,
                     kind: WindowKind = .regular) -> ShellWindowController {
     // #116: the first main window the shell opens restores the saved frame, Space and tabs and keeps them saved;
-    // when it closes, the next one takes over saving (without restoring again). Never a blank or incognito window:
+    // when it closes, another takes over saving (without restoring again). Never a blank or incognito window:
     // while it was open, no normal window would save.
     let isRestored = kind == .regular
       && SessionWindowPolicy.takesSession(origin, ownerIsAlive: sessionWindow.map { !$0.isClosed } ?? false)
@@ -1140,6 +1157,7 @@ public final class ShellWindowSet {
     controller.capture.folder = captureFolder
     controller.incognitoClose = incognitoClose
     if isRestored { sessionWindow = controller }
+    controller.canTakeOverSession = SessionWindowPolicy.canTakeOver(origin)
     if let session, controller.applySavedFrame(session, screens: screens()) { restoredFrameWindow = controller }
     controller.profileMover = profileMover                                              // #101
     controller.onNewWindow = { [weak self] in self?.openWindow(opensFirstTab: false) }
@@ -1177,6 +1195,7 @@ public final class ShellWindowSet {
     controller.onRecoveryWindowClosed = { [weak self, weak controller] in
       guard let self else { return }
       self.dropClosedWindows()                                  // now, not when the list is next read
+      self.handOverSession()                                                            // #116
       self.recordRecoveryPages()
       guard self.recoveryWindow === controller else { return }
       self.recoveryWindow = nil
@@ -1198,13 +1217,11 @@ public final class ShellWindowSet {
     downloads?.attach(to: controller)
     sidebarBanner?.attach(to: controller)
     if let boosts { controller.boosts = WindowBoosts(center: boosts, owner: controller) }
-    // #331: the session's first window is the one a relaunch restores; it opens on the saved sidebar state. Later
-    // windows (New Window, a Dock reopen) keep the defaults.
-    if !adoptedSavedSidebarState {
+    // #331: the first window, and any that saves the session because no normal window is open, opens on the saved
+    // sidebar state. A window next to another keeps the defaults.
+    if !adoptedSavedSidebarState || isRestored {
       adoptedSavedSidebarState = true
       controller.adoptSavedSidebarState()
-    } else {
-      controller.savesSidebarState = false
     }
     return controller
   }

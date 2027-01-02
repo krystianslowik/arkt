@@ -65,22 +65,29 @@ public enum SessionWindowOrigin: Equatable, Sendable {
   case shell
   /// The engine asked for it on a Dock click, a menu command or a link from another app, with no opener.
   case dockReopen
-  /// Any other engine request: an extension's window, a page's popup or new window.
+  /// A page opened it as a full-size window: a request with an opener that is no popup.
+  case pageWindow
+  /// Any other engine request: an extension's window or a popup.
   case engineRequested
   /// Dragged out of a window's sidebar.
   case dragOut
 }
 
-/// The session (frame, Space, tabs) belongs to the main window the shell opens: the first one, and the next one when
-/// that window has closed. A window the engine builds for its own request never owns it.
+/// The session (frame, Space, tabs) belongs to the main window the shell opens: the first one. When that window closes,
+/// another open window takes over, or the next one the shell opens. An extension's window or a popup never owns it.
 enum SessionWindowPolicy {
   static func origin(for request: EngineWindowRequest) -> SessionWindowOrigin {
-    request.opensLikeADockReopen ? .dockReopen : .engineRequested
+    if request.opensLikeADockReopen { return .dockReopen }
+    return request.kind == .reopen && !request.isPopup ? .pageWindow : .engineRequested
   }
 
   static func takesSession(_ origin: SessionWindowOrigin, ownerIsAlive: Bool) -> Bool {
     !ownerIsAlive && (origin == .shell || origin == .dockReopen)
   }
+
+  /// Whether an open window can take over from an owner that closed; one dragged out of a sidebar or opened by a page
+  /// is a main window by then.
+  static func canTakeOver(_ origin: SessionWindowOrigin) -> Bool { origin != .engineRequested }
 }
 
 /// The user-defaults side of `WindowSessionState`, injected like `SidebarWindowStateStore`: one JSON value, written

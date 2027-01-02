@@ -184,10 +184,20 @@ struct WindowSessionTests {
       let origin = SessionWindowPolicy.origin(for: request(kind, bounds: CGRect(x: 0, y: 0, width: 400, height: 300)))
       #expect(origin == .engineRequested)
       #expect(!SessionWindowPolicy.takesSession(origin, ownerIsAlive: false))
+      #expect(!SessionWindowPolicy.canTakeOver(origin))
     }
-    // A page's new window without features is a reopen request with an opener.
-    #expect(SessionWindowPolicy.origin(for: request(.reopen, opener: EngineWindowID())) == .engineRequested)
     #expect(SessionWindowPolicy.origin(for: request(.startupURL, opener: EngineWindowID())) == .engineRequested)
+  }
+
+  /// A page's new window without features is a reopen request with an opener: it restores nothing, but it can take over
+  /// from an owner that closed. A popup cannot.
+  @Test func aFullSizeWindowOfAPageCanOnlyTakeTheSessionOver() {
+    var opened = request(.reopen, opener: EngineWindowID())
+    let origin = SessionWindowPolicy.origin(for: opened)
+    #expect(!SessionWindowPolicy.takesSession(origin, ownerIsAlive: false))
+    #expect(SessionWindowPolicy.canTakeOver(origin))
+    opened.isPopup = true
+    #expect(!SessionWindowPolicy.canTakeOver(SessionWindowPolicy.origin(for: opened)))
   }
 
   /// #328 (maintainer decision 2026-11-24): a link from another app with no window is reported as `.startupURL`, not

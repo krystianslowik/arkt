@@ -388,6 +388,22 @@ final class PrivateWindowTargetTests: XCTestCase {
     XCTAssertEqual(shared(rig), before)
   }
 
+  /// That Peek closed like any other: Reopen Closed Tab brings it back in the private window.
+  func testAPrivatePeekThatGaveWayToANewPageReopens() throws {
+    let rig = try makeRig()
+    let hidden = try openPrivate(.incognito, in: rig)
+    let before = shared(rig)
+    let peek = try openPeek(privatePage, in: hidden, rig)
+    let next = URL(string: "https://example.org/next")!
+    XCTAssertEqual(rig.engine.simulateLinkActivation(in: peek, url: next, modifiers: .shift), .cancel)
+    waitUntil("the link opens") { hidden.peek.session == nil }
+
+    hidden.reopenClosed()
+    XCTAssertEqual(hidden.peek.session?.url, privatePage)
+    XCTAssertEqual(hidden.privatePageOrder.pages.count, 2)
+    XCTAssertEqual(shared(rig), before)
+  }
+
   func testTheToolbarsNewTabsStayPrivate() throws {
     let ways: [(String, Bool, @MainActor (ContentToolbarView) -> Void)] = [
       ("duplicate", true, { $0.onDuplicateTab?() }),

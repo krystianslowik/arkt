@@ -1187,6 +1187,31 @@ final class TabActionsTests: XCTestCase {
     harness.controller.close()
   }
 
+  /// A hidden Peek that would ask before it closes: it goes with its source without a question, so the source stays,
+  /// next to other rows and alone.
+  func testClearTodayTabsKeepsATabWhoseHiddenPeekWouldAsk() throws {
+    let world = try Self.makeWorld()
+    let harness = Harness(world.sidebar)
+    harness.controller.activate(node: world.today[1])
+    let source = try XCTUnwrap(harness.tab(world.today[1]))
+    harness.controller.peek.open(Self.url("peek"), from: source)
+    let peek = try XCTUnwrap(harness.controller.peek.session).tab
+    harness.controller.activate(node: world.today[0])
+    XCTAssertEqual(harness.controller.peek.hiddenPeeks[source]?.tab, peek)
+    harness.engine.holdClose(peek)
+    XCTAssertGreaterThan(harness.children(.today(world.work)).count, 2)
+
+    harness.controller.clearTodayTabs(nil)
+    harness.controller.settlePendingClear()
+    XCTAssertEqual(harness.children(.today(world.work)), [world.today[0], world.today[1]])
+    XCTAssertFalse(harness.controller.canClearToday)
+    harness.controller.clearTodayTabs(nil)
+    harness.controller.settlePendingClear()
+    XCTAssertEqual(harness.children(.today(world.work)), [world.today[0], world.today[1]])
+    XCTAssertNotNil(harness.engine.snapshot(of: peek), "the Peek is still there")
+    harness.controller.close()
+  }
+
   /// BH-076 through a container: a folder holding a playing tab stays whole, its page never closes.
   func testClearTodayTabsKeepsAFolderHoldingAPlayingTab() throws {
     var world = try Self.makeWorld()
