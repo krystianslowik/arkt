@@ -113,6 +113,8 @@ final class SpaceSwipeHitchTests: XCTestCase {
   /// land in one of them. Both are half more than the most measured in Debug. `usual` limits the median pass, which a
   /// longest one hides, of the frames that follow the fingers and of all others: 0.5 to 0.7 million.
   ///
+  /// The first round is limited by itself, at twice the most measured in Debug (23 and 28).
+  ///
   /// In a batch only `usual` is asserted: work that earlier tests left behind lands in one pass or another.
   private func checkInstructions(_ name: String, _ kinds: [[[Pass]]], usual: Double = 2, moving: Double,
                                  atRest: Double) {
@@ -127,9 +129,13 @@ final class SpaceSwipeHitchTests: XCTestCase {
     let usualPass = max(median(million(all) { $0.frame != nil }),
                         median(million(all) { $0.frame == nil && !$0.atRest }))
     let longestMoving = longest { !$0.atRest }, longestAtRest = longest(\.atRest)
-    print(String(format: "%@.instructions million usual=%.2f moving=%.1f atRest=%.1f atRestMaxMs=%.2f asserted=%@",
-                 name, usualPass, longestMoving, longestAtRest, (all.filter(\.atRest).map(\.cpu).max() ?? 0) * 1000,
-                 instructionsAsserted))
+    // The medians do not show what only the first round does.
+    func first(_ kind: (Pass) -> Bool) -> Double { kinds.compactMap { million($0.first ?? [], kind).max() }.max() ?? 0 }
+    let firstMoving = first { !$0.atRest }, firstAtRest = first(\.atRest)
+    print(String(format: "%@.instructions million usual=%.2f moving=%.1f atRest=%.1f firstMoving=%.1f firstAtRest=%.1f "
+                   + "atRestMaxMs=%.2f asserted=%@",
+                 name, usualPass, longestMoving, longestAtRest, firstMoving, firstAtRest,
+                 (all.filter(\.atRest).map(\.cpu).max() ?? 0) * 1000, instructionsAsserted))
     guard countsInstructions else { return }
     XCTAssertGreaterThan(usualPass, 0, "\(name): the passes were counted")
     XCTAssertGreaterThan(longestAtRest, 0, "\(name): the passes at rest were counted")
@@ -137,6 +143,8 @@ final class SpaceSwipeHitchTests: XCTestCase {
     guard runsAlone else { return }
     XCTAssertLessThan(longestMoving, moving, "\(name): a pass while the Spaces move runs more instructions (millions)")
     XCTAssertLessThan(longestAtRest, atRest, "\(name): the pass that comes to rest runs more instructions (millions)")
+    XCTAssertLessThan(firstMoving, 45, "\(name): a moving pass of the first round runs more instructions (millions)")
+    XCTAssertLessThan(firstAtRest, 55, "\(name): the first pass at rest runs more instructions (millions)")
   }
 
   private var countsInstructions: Bool { ThreadInstructions.now() > 0 }
@@ -568,7 +576,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
 
     let start = ThreadInstructions.now()
     XCTAssertNotNil(PageSymbolView.image(visit.drawing.symbol, color: PageSymbolView.onLight,
-                                         pixels: visit.drawing.pixels))
+                                         pixels: 1080))   // as on a 2x screen, whatever this one is
     let symbol = ThreadInstructions.now() - start
     print(String(format: "emptyspace.instructions million visit=%.1f atRest=%.1f symbol=%.1f asserted=%@",
                  Double(visit.instructions) / 1e6, Double(visit.atRest) / 1e6, Double(symbol) / 1e6,
@@ -686,12 +694,18 @@ final class SpaceSwipeHitchTests: XCTestCase {
   /// draws and commits the whole window for the first time: about 70 ms of main-thread CPU in Debug, the same with an
   /// empty Space as with 300 tabs (#676). In the app that pass is over long before a swipe can start; a swipe begun
   /// inside it would be charged for it. Bounded by turns, not by time.
-  private func finishPendingPasses(maxTurns: Int = 10) async {
+  ///
+  /// The rows of hidden Spaces are part of it: a new window builds them after its first frame. A switch before that
+  /// builds them itself; `StartSpeedTests` measures that one.
+  private func finishPendingPasses(maxTurns: Int = 200) async {
     let probe = MainThreadBusyProbe(capacity: 8)
     probe.start()
-    for _ in 0..<maxTurns where probe.spans.count < 2 { await turnTheRunLoop() }
+    for _ in 0..<maxTurns where probe.spans.count < 2 || !controller.pager.rowsAhead.isEmpty {
+      await turnTheRunLoop()
+    }
     probe.stop()
     XCTAssertGreaterThanOrEqual(probe.spans.count, 2, "the fixture's pending passes finished")
+    XCTAssertTrue(controller.pager.rowsAhead.isEmpty, "every hidden Space has its rows")
   }
 
   /// #605: the first swipe into a Space of 300 imported tabs draws every visible favicon for the first time inside
@@ -764,6 +778,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
   /// moment, and a page shown between a row reload and AppKit's clean-up keeps the rows it was about to lose. It
   /// runs only while the app is active, so whether it did here depended on the tests before.
   private func holdDrawAhead() {
+    controller.pager.rowsAhead.finishForTesting()          // the hidden pages a new window leaves for after its frame
     controller.pager.drawAhead.isInUse = { _ in false }
   }
 
@@ -935,6 +950,7 @@ final class SpaceSwipeHitchTests: XCTestCase {
     let pager = controller.pager
     let dev = sidebar.spaceOrder[2]
     let page = pager.pages[2]
+    pager.rowsAhead.finishForTesting()
     let before = try realizedRows(page)
     let restFrame = pager.strip.frame
     pager.reduceMotionForTesting = true
