@@ -43,8 +43,8 @@ extension ShellWindowController {
   func pageHasOpenTools(_ node: NodeID) -> Bool { engineTab(of: node).map(hasOpenTools) ?? false }
 
   /// Whether the page of `tab` is being inspected, by docked tools or by tools in their own window. Clear Today,
-  /// auto-archive and Close Oldest leave it alone: they would close the tools with their console without a word. The
-  /// Peek it keeps hidden counts too: that one closes with the page.
+  /// auto-archive, Close Oldest and the unloading of Favorites leave it alone: they would close the tools with their
+  /// console without a word. The Peek it keeps hidden counts too: that one closes with the page.
   func hasOpenTools(_ tab: TabID) -> Bool {
     guard let service = engine.dockedTools else { return false }
     return service.hasOpenTools(tab) || peek.hiddenPeeks[tab].map { service.hasOpenTools($0.tab) } == true

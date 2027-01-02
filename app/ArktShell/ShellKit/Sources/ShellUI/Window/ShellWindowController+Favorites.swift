@@ -19,7 +19,7 @@ extension ShellWindowController {
         return self.move(nodes, to: location, at: self.sidebar.children(of: location).count)
       }
     }
-    sidebarController.nodesInUse = { [weak self] in self?.nodesPlayingMedia ?? [] }
+    sidebarController.isPageInUse = { [weak self] node in self?.pageIsInUse(node) ?? false }
     sidebarController.onFavoriteUnload = { [weak self] node in self?.close(node: node) }
   }
 
